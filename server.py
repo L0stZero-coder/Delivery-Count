@@ -382,9 +382,11 @@ class Handler(BaseHTTPRequestHandler):
                 rows = [row for row in rows if str(row["boxes"]) == boxes]
             query = key(filters.get("q", [""])[0]).split()
             if query:
-                rows = [row for row in rows if all(
-                    term in row["search_text"] for term in query
-                )]
+                matching_products = {
+                    (row["id"], row["product_id"]) for row in rows
+                    if all(term in row["search_text"] + " " + key(row["barcode"]) for term in query)
+                }
+                rows = [row for row in rows if (row["id"], row["product_id"]) in matching_products]
             rows = grouped_history(rows)
             for row in rows:
                 row["delivery_box_count"] = delivery_counts[row["id"]]

@@ -63,6 +63,19 @@ class DeliveryStatusTests(unittest.TestCase):
                 process.terminate(); process.wait()
                 process = start()
                 self.assertEqual(request('/api/history')[1]['rows'][0]['status'], 'expected')
+                for query in ('001', 'case%20001', 'model%20black%20001'):
+                    matches = request('/api/history?q=' + query)[1]['rows']
+                    self.assertEqual(len(matches), 1)
+                    self.assertEqual(matches[0]['qty'], 50)
+                self.assertEqual(request('/api/history?q=00999')[1]['rows'], [])
+                db = sqlite3.connect(database)
+                db.execute("INSERT INTO delivery_lines VALUES (2, 1, 10, 'A2', '002', '{}')")
+                db.commit(); db.close()
+                self.assertEqual(request('/api/history?q=001')[1]['rows'][0]['qty'], 60)
+                db = sqlite3.connect(database)
+                db.execute("DELETE FROM delivery_lines WHERE barcode='002'")
+                db.commit(); db.close()
+
                 payload = dict(status='delayed', arrival=today, previous_status='expected', previous_arrival=today)
                 self.assertEqual(request('/api/deliveries/2/status', payload)[0], 400)
                 payload['arrival'] = future
