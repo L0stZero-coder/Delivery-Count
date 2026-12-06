@@ -29,6 +29,18 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS maintenance_units (
             id INTEGER PRIMARY KEY, unit_key TEXT NOT NULL UNIQUE, details TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS maintenance_contacts (
+            id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('manager','gm')),
+            name TEXT NOT NULL, name_key TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
+            active INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(role,name_key)
+        );
+        CREATE TABLE IF NOT EXISTS maintenance_migrations (name TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS maintenance_unit_photos (
+            unit INTEGER PRIMARY KEY REFERENCES maintenance_units(id), name TEXT NOT NULL,
+            mime TEXT NOT NULL, content BLOB NOT NULL, digest TEXT NOT NULL,
+            revision INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS maintenance_issues (
             id INTEGER PRIMARY KEY, unit INTEGER NOT NULL REFERENCES maintenance_units(id),
             description TEXT NOT NULL, assigned_to TEXT NOT NULL DEFAULT '',
@@ -69,6 +81,126 @@ def initialize(db):
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS maintenance_unit_request ON maintenance_units(request_id)")
+    seed_contacts(db)
+
+
+def contact_key(value):
+    return " ".join(value.split()).casefold()
+
+
+def seed_contacts(db):
+    if db.execute("SELECT 1 FROM maintenance_migrations WHERE name='contacts-seeded'").fetchone():
+        return
+    rows = db.execute("SELECT details FROM maintenance_units").fetchall()
+    if not rows:
+        return
+    for row in rows:
+        details = json.loads(row[0])
+        for field,role in (("Manager","manager"),("GM","gm")):
+            name = details.get(field, "").strip()
+            if name:
+                db.execute("INSERT INTO maintenance_contacts(role,name,name_key) VALUES(?,?,?) ON CONFLICT(role,name_key) DO NOTHING",(role,name,contact_key(name)))
+    db.execute("INSERT INTO maintenance_migrations(name) VALUES('contacts-seeded')")
+
+
+def read_contacts(database):
+    with closing(sqlite3.connect(database)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        assignments = {}
+        for unit in db.execute("SELECT id,details FROM maintenance_units"):
+            details = json.loads(unit["details"])
+            for field,role in (("Manager","manager"),("GM","gm")):
+                assignments.setdefault((role,contact_key(details.get(field,""))),[]).append(unit["id"])
+        return [dict(row) | {"unit_ids":assignments.get((row["role"],row["name_key"]),[])}
+                for row in db.execute("SELECT * FROM maintenance_contacts ORDER BY name COLLATE NOCASE,id")]
+
+
+def save_contact(database, contact_id, values):
+    role = values.get("role")
+    name = " ".join(str(values.get("name","")).split())
+    phone = str(values.get("phone","")).strip()
+    selected = values.get("unit_ids",[])
+    revisions = values.get("unit_revisions",{})
+    if role not in ("manager","gm") or not name or len(name)>200:
+        raise ValueError("Choose Manager or General Manager and enter a name of up to 200 characters.")
+    if not re.fullmatch(r"[+()\d\s.\-]{3,60}",phone) or len(re.sub(r"\D","",phone))<3:
+        raise ValueError("Enter a valid phone number, including its area or country code.")
+    if not isinstance(selected,list) or any(type(item) is not int for item in selected) or not isinstance(revisions,dict):
+        raise ValueError("Choose valid units for this contact.")
+    selected = set(selected)
+    key = contact_key(name)
+    field = "Manager" if role=="manager" else "GM"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN IMMEDIATE")
+        old = db.execute("SELECT * FROM maintenance_contacts WHERE id=?",(contact_id,)).fetchone() if contact_id else None
+        if contact_id and (not old or not old["active"] or old["revision"]!=values.get("revision")):
+            return False
+        if old and old["role"]!=role:
+            raise ValueError("Keep this contact's role or create a separate contact for the other role.")
+        duplicate = db.execute("SELECT * FROM maintenance_contacts WHERE role=? AND name_key=? AND id<>?",(role,key,contact_id or 0)).fetchone()
+        if duplicate:
+            if duplicate["active"] and duplicate["name"]==name and duplicate["phone"]==phone and not contact_id:
+                # A repeated create request may safely return the existing contact.
+                current_units = {row["id"] for row in db.execute("SELECT id,details FROM maintenance_units") if contact_key(json.loads(row["details"]).get(field,""))==key}
+                if current_units==selected:
+                    return duplicate["id"]
+            raise ValueError("That name already exists for this role. Edit or restore the existing contact.")
+        unit_rows = db.execute("SELECT id,details,revision FROM maintenance_units").fetchall()
+        if not selected.issubset({row["id"] for row in unit_rows}):
+            raise ValueError("One of these units no longer exists. Reload the page.")
+        changes = []
+        for unit in unit_rows:
+            details = json.loads(unit["details"])
+            current = details.get(field,"")
+            desired = name if unit["id"] in selected else "" if old and contact_key(current)==old["name_key"] else current
+            if current != desired:
+                if revisions.get(str(unit["id"])) != unit["revision"]:
+                    return False
+                details[field]=desired
+                changes.append((json.dumps(details),unit["id"]))
+        if old:
+            db.execute("UPDATE maintenance_contacts SET name=?,name_key=?,phone=?,revision=revision+1 WHERE id=?",(name,key,phone,contact_id))
+        else:
+            contact_id = db.execute("INSERT INTO maintenance_contacts(role,name,name_key,phone) VALUES(?,?,?,?)",(role,name,key,phone)).lastrowid
+        db.executemany("UPDATE maintenance_units SET details=?,revision=revision+1 WHERE id=?",changes)
+    return contact_id
+
+
+def set_contact_active(database, contact_id, values):
+    active = values.get("active")
+    if type(active) is not bool or type(values.get("revision")) is not int:
+        raise ValueError("Reload the contact before changing its status.")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.row_factory=sqlite3.Row
+        db.execute("BEGIN IMMEDIATE")
+        contact=db.execute("SELECT * FROM maintenance_contacts WHERE id=?",(contact_id,)).fetchone()
+        if not contact or contact["revision"]!=values["revision"]:
+            return False
+        if not active:
+            field="Manager" if contact["role"]=="manager" else "GM"
+            for unit in db.execute("SELECT id,details FROM maintenance_units").fetchall():
+                details=json.loads(unit["details"])
+                if contact_key(details.get(field,""))==contact["name_key"]:
+                    details[field]=""
+                    db.execute("UPDATE maintenance_units SET details=?,revision=revision+1 WHERE id=?",(json.dumps(details),unit["id"]))
+        db.execute("UPDATE maintenance_contacts SET active=?,revision=revision+1 WHERE id=?",(int(active),contact_id))
+    return True
+
+
+def sync_unit_contacts(db, details):
+    for field,role in (("Manager","manager"),("GM","gm")):
+        name=details.get(field,"")
+        if not name:
+            continue
+        row=db.execute("SELECT name,active FROM maintenance_contacts WHERE role=? AND name_key=?",(role,contact_key(name))).fetchone()
+        if row and not row[1]:
+            raise ValueError("This contact was removed. Choose an active contact or leave the field blank.")
+        if row:
+            details[field]=row[0]
+        else:
+            db.execute("INSERT INTO maintenance_contacts(role,name,name_key) VALUES(?,?,?)",(role,name,contact_key(name)))
 
 
 def import_units(database, source):
@@ -82,6 +214,7 @@ def import_units(database, source):
                 raise ValueError("Every unit needs a unit number.")
             db.execute("INSERT INTO maintenance_units(unit_key, details) VALUES (?, ?) ON CONFLICT(unit_key) DO NOTHING",
                        (number.casefold(), json.dumps(row)))
+        seed_contacts(db)
     return len(rows)
 
 
@@ -93,6 +226,7 @@ def read_units(database):
         for row in db.execute("SELECT id, issue, name, mime, kind, length(content) AS size, created_at FROM maintenance_attachments ORDER BY id"):
             attachments.setdefault(row["issue"], []).append(dict(row))
         issues = {}
+        photos = {row["unit"]:dict(row) for row in db.execute("SELECT unit,name,mime,digest,revision,length(content) AS size FROM maintenance_unit_photos")}
         for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
             record = dict(row)
             record["raised_date"] = record["raised_date"] or record["created_at"][:10]
@@ -102,7 +236,7 @@ def read_units(database):
             record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
             record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"]) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"]
             issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
-        return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]),
+        return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]), "photo":photos.get(row["id"]),
                  "issues": issues.get(row["id"], [])}
                 for row in db.execute("SELECT * FROM maintenance_units ORDER BY id")]
 
@@ -252,10 +386,12 @@ def save_unit(database, unit_id, values):
         if unit_id is None:
             expected_fields = set(UNIT_FIELDS)
         else:
-            row = db.execute("SELECT details FROM maintenance_units WHERE id=?", (unit_id,)).fetchone()
+            row = db.execute("SELECT details,revision FROM maintenance_units WHERE id=?", (unit_id,)).fetchone()
             if not row:
                 raise ValueError("Unit not found.")
             expected_fields = set(json.loads(row[0]))
+            if row[1]!=revision:
+                return False
         if set(details) != expected_fields or any(not isinstance(v, str) or len(v) > 2000 for v in details.values()):
             raise ValueError("Keep all unit fields and use up to 2,000 characters per field.")
         details = {k: v.strip() for k, v in details.items()}
@@ -278,6 +414,7 @@ def save_unit(database, unit_id, values):
             postponed = details["postponded"].casefold() in ("yes", "true", "postponed", "1")
             if details["Issue"] and postponed and not planned:
                 raise ValueError("Set a planned date for the postponed issue.")
+            sync_unit_contacts(db,details)
             created_id = db.execute("INSERT INTO maintenance_units(unit_key, details, request_id) VALUES (?, ?, ?)",
                                     (details["Units number"].casefold(), json.dumps(details), request_id)).lastrowid
             if details["Issue"]:
@@ -290,6 +427,7 @@ def save_unit(database, unit_id, values):
                                (details["Units number"].casefold(), unit_id)).fetchone()
         if duplicate:
             raise ValueError("That unit number is already in use.")
+        sync_unit_contacts(db,details)
         return db.execute("UPDATE maintenance_units SET details=?, unit_key=?, revision=revision+1 WHERE id=? AND revision=?",
                           (json.dumps(details), details["Units number"].casefold(), unit_id, revision)).rowcount > 0
 
@@ -337,4 +475,41 @@ def read_attachment(database, attachment_id):
     with closing(sqlite3.connect(database)) as db:
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT name, mime, content FROM maintenance_attachments WHERE id=?", (attachment_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def save_unit_photo(database, unit_id, name, content, revision):
+    if not content or len(content)>10*1024*1024:
+        raise ValueError("Choose an image up to 10 MB.")
+    mime=None
+    for signature,detected in ((b"\x89PNG\r\n\x1a\n","image/png"),(b"\xff\xd8\xff","image/jpeg"),(b"GIF87a","image/gif"),(b"GIF89a","image/gif")):
+        if content.startswith(signature):
+            mime=detected
+            break
+    if content[:4]==b"RIFF" and content[8:12]==b"WEBP":
+        mime="image/webp"
+    if not mime:
+        raise ValueError("Choose a JPG, PNG, GIF or WebP image.")
+    name=name.replace("\\","/").split("/")[-1].strip()
+    if not name or len(name)>200 or any(ord(char)<32 for char in name):
+        raise ValueError("Choose a valid image filename of up to 200 characters.")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?",(unit_id,)).fetchone():
+            raise ValueError("Unit not found.")
+        old=db.execute("SELECT revision,digest FROM maintenance_unit_photos WHERE unit=?",(unit_id,)).fetchone()
+        current=old[0] if old else 0
+        digest=hashlib.sha256(content).hexdigest()
+        if revision!=current:
+            return bool(old and old[1]==digest)  # Safe retry after a lost upload response.
+        db.execute("""INSERT INTO maintenance_unit_photos(unit,name,mime,content,digest,revision) VALUES(?,?,?,?,?,?)
+            ON CONFLICT(unit) DO UPDATE SET name=excluded.name,mime=excluded.mime,content=excluded.content,digest=excluded.digest,revision=excluded.revision""",
+            (unit_id,name,mime,content,digest,current+1))
+    return True
+
+
+def read_unit_photo(database, unit_id):
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory=sqlite3.Row
+        row=db.execute("SELECT name,mime,content FROM maintenance_unit_photos WHERE unit=?",(unit_id,)).fetchone()
         return dict(row) if row else None

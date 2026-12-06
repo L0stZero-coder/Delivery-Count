@@ -309,6 +309,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        unit_photo = re.fullmatch(r"/api/maintenance/units/(\d+)/photo",url.path)
+        if unit_photo:
+            photo=maintenance.read_unit_photo(self.server.database,int(unit_photo[1]))
+            if not photo:
+                self.json(404,{"error":"No unit image has been uploaded."})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type",photo["mime"])
+            self.send_header("Content-Length",str(len(photo["content"])))
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Cache-Control","no-store")
+            self.end_headers()
+            self.wfile.write(photo["content"])
+            return
         assets = {"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
@@ -323,7 +337,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.serve_maintenance_attachment(attachment, parse_qs(url.query).get("preview") == ["1"])
         elif url.path == "/api/maintenance":
-            self.json(200, {"units": maintenance.read_units(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
+            self.json(200, {"units": maintenance.read_units(self.server.database), "contacts":maintenance.read_contacts(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
         elif url.path == "/api/deliveries":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
@@ -613,6 +627,40 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.json(503,{"error":"Could not save the issue outcome. Try again."})
 
+    def maintenance_contact(self, contact_id, status=False):
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            if self.headers.get("Content-Type")!="application/json" or not 0<length<=100000:
+                raise ValueError("Invalid contact details.")
+            values=json.loads(self.rfile.read(length))
+            if not isinstance(values,dict):
+                raise ValueError("Invalid contact details.")
+            saved=maintenance.set_contact_active(self.server.database,contact_id,values) if status else maintenance.save_contact(self.server.database,contact_id,values)
+            if not saved:
+                self.json(409,{"error":"The contact or one of its units has changed. Close this form and reload before saving."})
+                return
+            self.json(200,{"saved":True,"contact_id":contact_id if status else saved})
+        except (ValueError,UnicodeDecodeError) as error:
+            self.json(400,{"error":str(error)})
+        except sqlite3.Error:
+            self.json(503,{"error":"Could not save the contact. Try again."})
+
+    def maintenance_unit_photo(self, unit_id, query):
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0<length<=10*1024*1024:
+                raise ValueError("Choose an image up to 10 MB.")
+            options=parse_qs(query)
+            revision=int(options.get("revision",[""])[0])
+            if not maintenance.save_unit_photo(self.server.database,unit_id,options.get("name",[""])[0],self.rfile.read(length),revision):
+                self.json(409,{"error":"This unit image has changed. Reload before replacing it."})
+                return
+            self.json(200,{"saved":True})
+        except ValueError as error:
+            self.json(400,{"error":str(error)})
+        except sqlite3.Error:
+            self.json(503,{"error":"Could not save the unit image. Try again."})
+
     def maintenance_travel(self, operation):
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -655,6 +703,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
+        photo=re.fullmatch(r"/api/maintenance/units/(\d+)/photo",url.path)
+        if photo:
+            self.maintenance_unit_photo(int(photo[1]),url.query)
+            return
+        contact=re.fullmatch(r"/api/maintenance/contacts(?:/(\d+))?(?:/(status))?",url.path)
+        if contact:
+            contact_id=int(contact[1]) if contact[1] else None
+            if contact[2] and not contact_id:
+                self.json(404,{"error":"Contact not found."})
+                return
+            self.maintenance_contact(contact_id,status=bool(contact[2]))
+            return
         issue_status = re.fullmatch(r"/api/maintenance/issues/(\d+)/status", url.path)
         if issue_status:
             self.maintenance_status(int(issue_status[1]))
@@ -806,6 +866,7 @@ def main():
             CREATE INDEX IF NOT EXISTS delivery_activity_snapshot ON delivery_activity_lines(activity);
         """)
         maintenance.initialize(db)
+        db.commit()  # Finish contact seeding before the delivery migration transaction.
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='items'").fetchone():
             db.execute("INSERT INTO delivery_lines(delivery, product, qty) SELECT delivery, product, qty FROM items")

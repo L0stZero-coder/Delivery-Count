@@ -3,6 +3,13 @@ const states = {open: 'Open', postponed: 'Postponed', solved: 'Resolved'};
 const dateFormat = new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium', timeZone: 'UTC'});
 const showDate = (value) => value ? dateFormat.format(new Date(value)) : 'Not set';
 let units = [];
+let contacts = [];
+let editingContact = null;
+let contactUnitSelection = new Set();
+let savingContact = false;
+let contactStatusTarget = null;
+let savingContactStatus = false;
+let photoUploads = 0;
 let editing;
 let saving = false;
 let travelSettings = {};
@@ -181,12 +188,12 @@ function renderUnits() {
         const select = row.insertCell();
         select.append(selectionBox(selectedUnits, unit.id, 'Select unit ' + unit.details['Units number']));
         row.className = 'unit-directory-row';
-        for (const field of ['Units number', 'Unit name', 'Kiosk type', 'Town / City', 'Manager']) {
+        for (const field of ['Units number', 'Unit name', 'Kiosk type', 'Town / City', 'Post code', 'Manager', 'GM']) {
             const cell = row.insertCell();
             if (field === 'Units number') cell.append(textElement('span',unit.details[field] || '—','unit-number-label'));
             else if (field === 'Unit name') {
                 cell.append(textElement('strong',unit.details[field] || 'Unnamed unit','unit-directory-name'));
-                cell.append(textElement('span',[unit.details['Units number'],unit.details['Town / City']].filter(Boolean).join(' · '),'unit-mobile-meta'));
+                cell.append(textElement('span',[unit.details['Units number'],unit.details['Town / City'],unit.details['Post code']].filter(Boolean).join(' · '),'unit-mobile-meta'));
             } else cell.textContent = unit.details[field] || '—';
         }
         const unresolved = unit.issues.filter((issue) => issue.status !== 'solved').length;
@@ -210,7 +217,7 @@ function renderUnits() {
         detailRow.hidden = !expandedUnits.has(unit.id);
         detailRow.className = 'unit-detail-row';
         const detailCell = detailRow.insertCell();
-        detailCell.colSpan = 8;
+        detailCell.colSpan = 10;
         const card = textElement('div', '', 'unit-expanded');
         detailCell.append(card);
         toggle.addEventListener('click', () => {
@@ -226,6 +233,7 @@ function renderUnits() {
         details.className = 'unit-information-panel';
         details.open = openSections.get(detailRow.id)?.[0] ?? true;
         details.append(textElement('summary', 'Unit information'));
+        details.append(unitPhotoPanel(unit));
         const information = unitInformation(unit);
         const sections = [
             ['People & ownership',['Unit in-charge','Manager','GM','TG/PRTNR']],
@@ -249,6 +257,10 @@ function renderUnits() {
                     field.replaceChildren(link);
                 }
                 pair.append(textElement('dt',name),field);
+                if (['Manager','GM'].includes(name)) {
+                    const contact = findUnitContact(name,value);
+                    if (contact?.phone) field.append(phoneLink(contact.phone,'unit-contact-phone'));
+                }
                 fields.append(pair);
             }
             section.append(fields);
@@ -318,7 +330,7 @@ function renderUnits() {
     if (!matches.length) {
         const empty = document.createElement('tr');
         const cell = empty.insertCell();
-        cell.colSpan = 8;
+        cell.colSpan = 10;
         cell.textContent = 'No units match these filters.';
         fragment.append(empty);
     }
@@ -330,9 +342,13 @@ function renderUnits() {
     el('repairs').hidden = view !== 'repairs';
     el('repair-workspace').hidden = view !== 'repairs';
     el('resolved').hidden = view !== 'resolved';
+    el('contacts').hidden = view !== 'contacts';
+    el('maintenance-unit-filters').hidden = view === 'contacts';
+    el('maintenance-report-actions').hidden = view === 'contacts';
     renderRepairs(false);
     renderRepairs(true);
     renderIssueSchedule();
+    renderContacts();
     updateSelection();
 }
 
@@ -351,6 +367,7 @@ async function loadUnits(auto = false) {
     unitsSnapshot = snapshot;
     snapshotDay = today;
     units = result.units;
+    contacts = result.contacts || [];
     unitFields = result.unit_fields;
     travelSettings = result.travel_settings || {};
     el('add-unit').disabled = false;
@@ -776,9 +793,15 @@ function openUnit(unit = null) {
     const details = unit ? unit.details : Object.fromEntries(unitFields.map((name) => [name, '']));
     for (const [name, value] of Object.entries(details)) {
         if (legacyUnitIssueFields.has(name)) continue;
-        const label = textElement('label', name);
-        const input = document.createElement('input');
-        input.maxLength = 2000;
+        const label = textElement('label', name === 'GM' ? 'General Manager' : name);
+        const input = document.createElement(['Manager','GM'].includes(name) ? 'select' : 'input');
+        if (['Manager','GM'].includes(name)) {
+            input.add(new Option('Not assigned',''));
+            for (const contact of contacts.filter(contact => contact.active && contact.role === (name === 'Manager' ? 'manager' : 'gm'))) {
+                input.add(new Option(contact.name + (contact.phone ? ' · ' + contact.phone : ''),contact.name));
+            }
+            if (value && ![...input.options].some(option => option.value === value)) input.add(new Option(value,value));
+        } else input.maxLength = 2000;
         input.value = value;
         input.dataset.field = name;
         input.required = name === 'Units number';
@@ -902,12 +925,13 @@ el('clear-filters').addEventListener('click', () => {
 el('clear-selected').addEventListener('click', () => {
     selectedUnits.clear(); selectedIssues.clear(); renderUnits();
 });
-for (const name of ['units','repairs','resolved']) {
+for (const name of ['units','repairs','resolved','contacts']) {
     el('view-' + name).addEventListener('click', () => {
         view = name;
         el('view-units').setAttribute('aria-pressed', String(view === 'units'));
         el('view-repairs').setAttribute('aria-pressed', String(view === 'repairs'));
         el('view-resolved').setAttribute('aria-pressed', String(view === 'resolved'));
+        el('view-contacts').setAttribute('aria-pressed', String(view === 'contacts'));
         renderUnits();
     });
 }
@@ -1317,10 +1341,222 @@ el('save-mileage-rate').addEventListener('click', async () => {
     } finally { button.disabled = false; }
 });
 
+function findUnitContact(field, name) {
+    const key = String(name || '').trim().replace(/\s+/g,' ').toLocaleLowerCase();
+    return contacts.find(contact => contact.active && contact.role === (field === 'GM' ? 'gm' : 'manager') && contact.name_key === key);
+}
+function phoneLink(phone, className = '') {
+    const link = textElement('a',phone,className);
+    link.href = 'tel:' + phone.replace(/[\s().-]/g,'');
+    return link;
+}
+function unitPhotoPanel(unit) {
+    const panel = textElement('section','','unit-photo-panel');
+    panel.setAttribute('aria-label','Unit image');
+    if (unit.photo) {
+        const url = '/api/maintenance/units/' + unit.id + '/photo?v=' + unit.photo.digest;
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.setAttribute('aria-label','Open image of ' + (unit.details['Unit name'] || unit.details['Units number']));
+        const image = document.createElement('img');
+        image.src = url;
+        image.alt = 'Unit image: ' + (unit.details['Unit name'] || unit.details['Units number']);
+        image.loading = 'lazy';
+        link.append(image);
+        panel.append(link);
+    } else panel.append(textElement('div','No unit image added','unit-photo-placeholder'));
+    const controls = textElement('div','','unit-photo-controls');
+    const button = textElement('button',unit.photo ? 'Replace image' : 'Upload image','secondary');
+    button.type = 'button';
+    const file = document.createElement('input');
+    file.type = 'file';
+    file.accept = '.jpg,.jpeg,.png,.gif,.webp';
+    file.hidden = true;
+    const message = textElement('p','','issue-meta');
+    message.setAttribute('role','status');
+    button.addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+        const image = file.files[0];
+        if (!image) return;
+        if (!image.size || image.size > 10*1024*1024) { message.textContent = 'Choose an image up to 10 MB.'; return; }
+        photoUploads++;
+        button.disabled = true;
+        button.textContent = 'Uploading…';
+        message.textContent = '';
+        try {
+            const query = new URLSearchParams({name:image.name,revision:unit.photo?.revision || 0});
+            const response = await fetch('/api/maintenance/units/' + unit.id + '/photo?' + query,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:image});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error);
+            try { await loadUnits(); } catch { message.textContent = 'Image saved. Refresh to see the updated photo.'; }
+        } catch (error) {
+            message.textContent = error.message || 'Could not upload the image. Try again.';
+        } finally {
+            photoUploads--;
+            button.disabled = false;
+            button.textContent = unit.photo ? 'Replace image' : 'Upload image';
+            file.value = '';
+        }
+    });
+    controls.append(button,textElement('span','JPG, PNG, GIF or WebP · up to 10 MB','issue-meta'));
+    panel.append(controls,file,message);
+    return panel;
+}
+function renderContacts() {
+    const query = el('contact-search').value.trim().toLocaleLowerCase();
+    const compactQuery = query.replace(/\s+/g,'');
+    const role = el('contact-filter').value;
+    const removed = el('contact-show-removed').checked;
+    const matches = contacts.filter(contact => (removed || contact.active) && (!role || role === contact.role)
+        && (!query || contact.name.toLocaleLowerCase().includes(query) || contact.phone.replace(/\s+/g,'').includes(compactQuery)))
+        .sort((a,b) => b.active-a.active || a.name.localeCompare(b.name,'en',{numeric:true}));
+    el('contact-count').textContent = matches.length + ' shown · ' + contacts.filter(contact => contact.active).length + ' active';
+    const fragment = document.createDocumentFragment();
+    for (const contact of matches) {
+        const row = document.createElement('tr');
+        if (!contact.active) row.className = 'contact-removed-row';
+        const name = row.insertCell();
+        name.append(textElement('strong',contact.name));
+        const roleText = contact.role === 'manager' ? 'Manager' : 'General Manager';
+        name.append(textElement('span',roleText + (contact.active ? '' : ' · Removed'),'contact-role-mobile'));
+        const roleCell = row.insertCell();
+        roleCell.append(textElement('span',roleText,'contact-role-tag contact-role-' + contact.role));
+        if (!contact.active) roleCell.append(textElement('span','Removed','contact-removed-tag'));
+        const phone = row.insertCell();
+        phone.append(contact.phone ? phoneLink(contact.phone) : textElement('span','Not added','contact-phone-empty'));
+        const assigned = row.insertCell();
+        assigned.append(textElement('strong',String(contact.unit_ids.length)));
+        assigned.append(textElement('span',contact.unit_ids.length === 1 ? ' unit' : ' units','issue-meta'));
+        const actions = textElement('div','','contact-row-actions');
+        if (contact.active) {
+            const edit = textElement('button','Edit','secondary');
+            edit.type = 'button';
+            edit.setAttribute('aria-label','Edit contact ' + contact.name);
+            edit.addEventListener('click', () => openContact(contact));
+            const remove = textElement('button','Remove','contact-remove');
+            remove.type = 'button';
+            remove.setAttribute('aria-label','Remove contact ' + contact.name);
+            remove.addEventListener('click', () => openContactStatus(contact,false));
+            actions.append(edit,remove);
+        } else {
+            const restore = textElement('button','Restore','secondary');
+            restore.type = 'button';
+            restore.setAttribute('aria-label','Restore contact ' + contact.name);
+            restore.addEventListener('click', () => openContactStatus(contact,true));
+            actions.append(restore);
+        }
+        row.insertCell().append(actions);
+        fragment.append(row);
+    }
+    if (!matches.length) {
+        const row = document.createElement('tr');
+        row.className = 'contact-empty-row';
+        const cell = row.insertCell();
+        cell.colSpan = 5;
+        cell.append(textElement('strong','No contacts in this view.'),textElement('p','Add a contact or adjust your search and role filter.','issue-meta'));
+        fragment.append(row);
+    }
+    el('contact-rows').replaceChildren(fragment);
+}
+function renderContactUnits() {
+    const query = el('contact-unit-search').value.trim().toLocaleLowerCase();
+    const roleField = el('contact-role').value === 'gm' ? 'GM' : 'Manager';
+    const fragment = document.createDocumentFragment();
+    for (const unit of units.filter(unit => [unitLabel(unit),unit.details['Town / City']].join(' ').toLocaleLowerCase().includes(query))) {
+        const label = textElement('label','','contact-unit-option');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = contactUnitSelection.has(unit.id);
+        checkbox.setAttribute('aria-label','Assign unit ' + unitLabel(unit));
+        checkbox.addEventListener('change', () => {
+            if (checkbox.checked) contactUnitSelection.add(unit.id);
+            else contactUnitSelection.delete(unit.id);
+            el('contact-selected-count').textContent = contactUnitSelection.size + ' units selected';
+        });
+        const text = textElement('span');
+        text.append(textElement('strong',unitLabel(unit)),textElement('small','Current ' + (roleField === 'GM' ? 'GM' : 'manager') + ': ' + (unit.details[roleField] || 'Unassigned')));
+        label.append(checkbox,text);
+        fragment.append(label);
+    }
+    if (!fragment.childNodes.length) fragment.append(textElement('p','No units match this search.','issue-meta'));
+    el('contact-unit-options').replaceChildren(fragment);
+    el('contact-selected-count').textContent = contactUnitSelection.size + ' units selected';
+}
+function openContact(contact = null) {
+    editingContact = contact;
+    contactUnitSelection = new Set(contact?.unit_ids || []);
+    el('contact-edit-title').textContent = contact ? 'Edit contact' : 'Add contact';
+    el('contact-role').value = contact?.role || 'manager';
+    el('contact-role').disabled = Boolean(contact);
+    el('contact-name').value = contact?.name || '';
+    el('contact-phone').value = contact?.phone || '';
+    el('contact-unit-search').value = '';
+    el('contact-message').textContent = '';
+    renderContactUnits();
+    el('contact-dialog').showModal();
+}
+function openContactStatus(contact,active) {
+    contactStatusTarget = {contact,active};
+    el('contact-status-title').textContent = active ? 'Restore contact?' : 'Remove contact?';
+    el('contact-status-save').textContent = active ? 'Restore contact' : 'Remove contact';
+    el('contact-status-description').textContent = active ? 'Restore ' + contact.name + ' to the contact directory. Unit assignments can be added afterwards.'
+        : 'Remove ' + contact.name + ' from the active directory and unassign ' + contact.unit_ids.length + (contact.unit_ids.length === 1 ? ' unit?' : ' units?') + ' Issue histories remain saved. You can restore this contact from Show removed.';
+    el('contact-status-message').textContent = '';
+    el('contact-status-dialog').showModal();
+}
+for (const id of ['contact-filter','contact-show-removed']) el(id).addEventListener('change',renderContacts);
+el('contact-search').addEventListener('input',renderContacts);
+el('add-contact').addEventListener('click', () => openContact());
+el('contact-unit-search').addEventListener('input',renderContactUnits);
+el('contact-role').addEventListener('change',renderContactUnits);
+el('contact-cancel').addEventListener('click', () => { if (!savingContact) el('contact-dialog').close(); });
+el('contact-dialog').addEventListener('cancel',event => { if (savingContact) event.preventDefault(); });
+el('contact-form').addEventListener('submit',async event => {
+    event.preventDefault();
+    if (savingContact) return;
+    savingContact = true;
+    const controls = [...el('contact-form').elements];
+    controls.forEach(control => { control.disabled = true; });
+    el('contact-message').textContent = 'Saving…';
+    try {
+        const response = await fetch('/api/maintenance/contacts' + (editingContact ? '/' + editingContact.id : ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            role:el('contact-role').value,name:el('contact-name').value,phone:el('contact-phone').value,
+            unit_ids:[...contactUnitSelection],unit_revisions:Object.fromEntries(units.map(unit => [unit.id,unit.revision])),revision:editingContact?.revision})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        el('contact-dialog').close();
+        try { await loadUnits(); } catch { el('page-message').textContent = 'Contact saved. Refresh to load updated details.'; }
+    } catch (error) { el('contact-message').textContent = error.message || 'Could not save the contact. Try again.'; }
+    finally {
+        savingContact = false;
+        controls.forEach(control => { control.disabled = false; });
+        el('contact-role').disabled = Boolean(editingContact);
+    }
+});
+el('contact-status-cancel').addEventListener('click', () => { if (!savingContactStatus) el('contact-status-dialog').close(); });
+el('contact-status-dialog').addEventListener('cancel',event => { if (savingContactStatus) event.preventDefault(); });
+el('contact-status-save').addEventListener('click',async () => {
+    if (savingContactStatus) return;
+    savingContactStatus = true;
+    el('contact-status-save').disabled = true;
+    el('contact-status-cancel').disabled = true;
+    const {contact,active} = contactStatusTarget;
+    try {
+        const response = await fetch('/api/maintenance/contacts/' + contact.id + '/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({active,revision:contact.revision})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        el('contact-status-dialog').close();
+        try { await loadUnits(); } catch { el('page-message').textContent = 'Contact updated. Refresh to load the directory.'; }
+    } catch (error) { el('contact-status-message').textContent = error.message || 'Could not update the contact.'; }
+    finally { savingContactStatus = false; el('contact-status-save').disabled = false; el('contact-status-cancel').disabled = false; }
+});
+
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
-    return saving || savingUnit || savingOutcome || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open;
+    return saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
 }
 
 async function refreshMaintenance() {

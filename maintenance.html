@@ -15,9 +15,9 @@
 <div><span>Resolved</span><strong id="count-solved">—</strong></div>
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
-<button id="view-repairs" aria-pressed="true">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button><button id="view-units" aria-pressed="false">Units</button></div>
-<div class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
-<section class="card maintenance-filters" aria-label="Find units">
+<button id="view-repairs" aria-pressed="true">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button><button id="view-units" aria-pressed="false">Units</button><button id="view-contacts" aria-pressed="false">M/GM</button></div>
+<div id="maintenance-report-actions" class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
+<section id="maintenance-unit-filters" class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
 <label>Issue status<select id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Resolved issues</option></select></label>
 <label>Priority<select id="priority-filter"><option value="">All priorities</option><option>Urgent</option><option>High</option><option>Medium</option><option>Low</option></select></label>
@@ -37,7 +37,7 @@
 <button type="button" data-unit-focus="clear" aria-pressed="false">No open issues <span id="unit-focus-clear">0</span></button>
 </div><label class="repair-sort">Sort by<select id="unit-directory-sort"><option value="number">Unit number</option><option value="name">Unit name A–Z</option><option value="town">Town / City</option></select></label></div>
 <div class="table-scroll units-list" tabindex="0" aria-label="Units list">
-<table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Kiosk type</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
+<table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Kiosk type</th><th>Town / City</th><th>Postcode</th><th>Manager</th><th>General Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
 </div><div class="repair-queue-footer">Select View details for unit information and maintenance history.</div></section><div id="repair-workspace" class="repair-workspace" hidden>
 <section id="repairs" class="card" aria-labelledby="repair-title">
 <div class="repair-queue-header"><div><p class="repair-eyebrow">MAINTENANCE WORK QUEUE</p><h2 id="repair-title">Planned repairs</h2><p>Track outstanding work. Keep every unit moving.</p></div><span id="repair-queue-count" class="repair-queue-count"></span></div>
@@ -61,6 +61,16 @@
 <label class="repair-sort">Sort by<select id="resolved-sort"><option value="recent">Latest resolution</option><option value="unit">Unit name A–Z</option></select></label></div>
 <div class="repair-queue-caption"><span>UNIT / COMPLETED WORK</span><span>RESOLUTION DATE</span></div>
 <div id="resolved-list"></div><div class="repair-queue-footer">Select a unit to review completed issues, repair costs and supporting evidence.</div></section>
+<section id="contacts" class="card contacts-directory" aria-labelledby="contacts-title" hidden>
+<div class="repair-queue-header"><div><p class="repair-eyebrow">PEOPLE &amp; UNIT OWNERSHIP</p><h2 id="contacts-title">M/GM</h2><p>Manager and General Manager contacts, with their assigned units.</p></div><span id="contact-count" class="repair-queue-count"></span></div>
+<div class="repair-queue-toolbar contacts-controls">
+<label>Search contacts<input id="contact-search" type="search" placeholder="Name or phone number"></label>
+<label>Role<select id="contact-filter"><option value="">All roles</option><option value="manager">Managers</option><option value="gm">General Managers</option></select></label>
+<label class="contact-removed-toggle"><input id="contact-show-removed" type="checkbox"><span>Show removed</span></label>
+<button id="add-contact" type="button">Add contact</button>
+</div>
+<div class="table-scroll contacts-table-scroll" tabindex="0" aria-label="Manager and General Manager contacts"><table><thead><tr><th>Name</th><th>Role</th><th>Phone number</th><th>Assigned units</th><th>Actions</th></tr></thead><tbody id="contact-rows"></tbody></table></div>
+<div class="repair-queue-footer">Assign contacts here or in Edit unit information. Removed contacts can be restored.</div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
@@ -138,4 +148,14 @@
 <label id="issue-check-planned-label" hidden>New planned resolution date<input id="issue-check-planned" type="date"></label>
 <p id="issue-check-message" role="status"></p><div class="issue-actions"><button id="issue-check-cancel" type="button" class="secondary">Cancel</button><button type="submit">Save outcome</button></div>
 </form></dialog>
+<dialog id="contact-dialog" aria-labelledby="contact-edit-title"><h2 id="contact-edit-title">Add contact</h2>
+<form id="contact-form" class="issue-form">
+<div class="issue-dates"><label>Role<select id="contact-role"><option value="manager">Manager</option><option value="gm">General Manager</option></select></label><label>Name<input id="contact-name" maxlength="200" autocomplete="name" required></label></div>
+<label>Phone number<input id="contact-phone" type="tel" maxlength="60" autocomplete="tel" placeholder="e.g. 07700 900000" required></label>
+<section class="contact-assignments" aria-label="Assigned units"><h3>Assign units</h3><p class="issue-meta">Selecting a unit replaces its current contact for this role. Untick a unit to unassign it.</p>
+<label>Find units<input id="contact-unit-search" type="search" placeholder="Unit number, name or town"></label><p id="contact-selected-count" class="issue-meta"></p><div id="contact-unit-options"></div></section>
+<p id="contact-message" role="status"></p><div class="issue-actions"><button id="contact-cancel" class="secondary" type="button">Cancel</button><button id="contact-save" type="submit">Save contact</button></div>
+</form></dialog>
+<dialog id="contact-status-dialog" aria-labelledby="contact-status-title"><h2 id="contact-status-title">Remove contact?</h2><p id="contact-status-description"></p>
+<p id="contact-status-message" role="status"></p><div class="issue-actions"><button id="contact-status-cancel" type="button" class="secondary">Cancel</button><button id="contact-status-save" type="button">Remove contact</button></div></dialog>
 </body></html>
