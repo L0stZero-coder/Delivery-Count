@@ -28,3 +28,45 @@
 .issue-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
 .issue-actions { display: flex; justify-content: end; gap: .7rem; }
 @media (max-width: 580px) { .issue-dates { grid-template-columns: 1fr; } .main-nav { gap: .75rem; flex-wrap: wrap; } }
+.maintenance-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:white; border:1px solid #d8e4e6; border-radius:12px; margin-bottom:1rem; padding:1rem 0; }
+.maintenance-summary > div { padding:0 1.25rem; border-left:1px solid #e4ecee; }
+.maintenance-summary > div:first-child { border:0; }
+.maintenance-summary span { display:block; font-size:.8rem; color:#4c626a; }
+.maintenance-summary strong { display:block; font-size:1.6rem; margin-top:.25rem; font-variant-numeric:tabular-nums; }
+#count-overdue { color:#982c25; }
+.maintenance-toolbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin:1rem 0; }
+.maintenance-toolbar .report-actions { margin:0; }
+.view-tabs { display:flex; background:#e3eeee; padding:4px; border-radius:10px; gap:4px; }
+.view-tabs button { background:transparent; color:#174d44; min-height:36px; }
+.view-tabs button[aria-pressed="true"] { background:white; color:#12313b; box-shadow:0 1px 4px #12313b22; }
+.maintenance-filters label { flex:1 1 145px; }
+.maintenance-filters label:first-child { flex:2 1 260px; }
+.unit-heading h2 { flex:1; }
+.maintenance-select { width:18px; height:18px; min-height:18px; flex-shrink:0; margin:.15rem .4rem .15rem 0; accent-color:#116758; vertical-align:middle; }
+.unit-issues .delivery-tag { margin-right:.35rem; }
+.priority-urgent { background:#ffe0de; color:#982c25; }
+.priority-high { background:#ffebd4; color:#854000; }
+.priority-medium { background:#e5eff9; color:#21527c; }
+.priority-low { background:#edf2f3; color:#4c626a; }
+.attachment-link { display:block; margin:.35rem 0; font-size:.85rem; overflow-wrap:anywhere; }
+.attachment-panel { padding:1rem; background:#f3f7f7; border-radius:8px; display:grid; gap:.7rem; }
+.attachment-panel h3 { margin:0; font-size:1rem; }
+.attachment-panel ul { margin:0; padding-left:1rem; }
+.issue-costs summary { cursor:pointer; font-weight:650; padding:.5rem 0; }
+#issue-dialog, #unit-dialog { width:min(720px,calc(100vw - 2rem)); max-height:90vh; border:1px solid #adbec3; border-radius:12px; padding:1.5rem; }
+#unit-dialog::backdrop { background:#12313b80; }
+.repair-row { display:grid; grid-template-columns:auto 140px 1fr auto; gap:1rem; align-items:start; padding:1rem 0; border-top:1px solid #d8e4e6; }
+.repair-row p { margin:.35rem 0; white-space:pre-wrap; }
+.overdue-text { color:#982c25; }
+@media(max-width:650px) {
+ .maintenance-summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem 0; }
+ .maintenance-summary > div:nth-child(3) { border:0; }
+ .repair-row { grid-template-columns:auto 1fr; }
+ .repair-row > div, .repair-row > button { grid-column:2; }
+}
+@media print {
+ body > header, body > main, dialog { display:none !important; }
+ #maintenance-print[hidden] { display:block !important; padding:1rem; background:white; }
+ .print-issue { break-inside:avoid; border-top:1px solid #aaa; padding:.5rem 0; }
+ #maintenance-print h1 { font-size:24pt; }
+}

@@ -1,5 +1,7 @@
 """Unit records and maintenance issue histories, stored with the delivery database."""
 import csv
+import hashlib
+from decimal import Decimal, InvalidOperation
 import json
 import re
 import sqlite3
@@ -21,7 +23,29 @@ def initialize(db):
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
         );
         CREATE INDEX IF NOT EXISTS maintenance_unit_issues ON maintenance_issues(unit, id);
+        CREATE TABLE IF NOT EXISTS maintenance_attachments (
+            id INTEGER PRIMARY KEY, issue INTEGER NOT NULL REFERENCES maintenance_issues(id),
+            name TEXT NOT NULL, mime TEXT NOT NULL, kind TEXT NOT NULL,
+            content BLOB NOT NULL, digest TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            UNIQUE(issue, digest, kind)
+        );
     """)
+    additions = {
+        "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0"},
+        "maintenance_issues": {
+            "priority": "TEXT NOT NULL DEFAULT 'medium'",
+            "cost_pence": "INTEGER",
+            "contractor": "TEXT NOT NULL DEFAULT ''",
+            "contractor_contact": "TEXT NOT NULL DEFAULT ''",
+            "invoice_reference": "TEXT NOT NULL DEFAULT ''",
+        },
+    }
+    for table, columns in additions.items():
+        existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        for column, definition in columns.items():
+            if column not in existing:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def import_units(database, source):
@@ -41,10 +65,14 @@ def import_units(database, source):
 def read_units(database):
     with closing(sqlite3.connect(database)) as db, db:
         db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        attachments = {}
+        for row in db.execute("SELECT id, issue, name, mime, kind, length(content) AS size, created_at FROM maintenance_attachments ORDER BY id"):
+            attachments.setdefault(row["issue"], []).append(dict(row))
         issues = {}
         for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
-            issues.setdefault(row["unit"], []).append(dict(row))
-        return [{"id": row["id"], "details": json.loads(row["details"]),
+            issues.setdefault(row["unit"], []).append(dict(row) | {"attachments": attachments.get(row["id"], [])})
+        return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]),
                  "issues": issues.get(row["id"], [])}
                 for row in db.execute("SELECT * FROM maintenance_units ORDER BY id")]
 
@@ -71,18 +99,34 @@ def save_issue(database, unit_id, issue_id, values):
         raise ValueError("Set the solved date to today or an earlier date.")
     if status != "solved":
         solved = ""
+    priority = values.get("priority", "medium")
+    if priority not in ("low", "medium", "high", "urgent"):
+        raise ValueError("Choose a valid priority.")
+    cost = str(values.get("cost", "")).strip()
+    cost_pence = None
+    if cost:
+        try:
+            amount = Decimal(cost)
+            if not amount.is_finite() or amount < 0 or amount > 999999999 or amount.as_tuple().exponent < -2:
+                raise ValueError()
+            cost_pence = int(amount * 100)
+        except (InvalidOperation, ValueError):
+            raise ValueError("Enter a non-negative GBP cost with up to two decimal places.") from None
+    extra = tuple(str(values.get(field, "")).strip() for field in ("contractor", "contractor_contact", "invoice_reference"))
+    if any(len(value) > 500 for value in extra):
+        raise ValueError("Contractor and invoice details must be under 500 characters.")
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?", (unit_id,)).fetchone():
             raise ValueError("Unit not found.")
-        fields = (description, assigned, status, planned, solved)
+        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra)
         if issue_id:
             revision = values.get("revision")
             if not isinstance(revision, int):
                 raise ValueError("Reload the issue before saving.")
             changed = db.execute("""
                 UPDATE maintenance_issues SET description=?, assigned_to=?, status=?, planned_date=?,
-                    solved_date=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
+                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
             """, (*fields, issue_id, unit_id, revision)).rowcount
             if not changed:
                 return False
@@ -94,7 +138,66 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError("Reload the page before adding an issue.") from None
             db.execute("""
                 INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date,
-                    solved_date, request_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(request_id) DO NOTHING
             """, (unit_id, *fields, request_id))
-    return True
+            issue_id = db.execute("SELECT id FROM maintenance_issues WHERE request_id=?", (request_id,)).fetchone()[0]
+    return issue_id
+
+
+def save_unit(database, unit_id, values):
+    details = values.get("details")
+    revision = values.get("revision")
+    if not isinstance(details, dict) or not isinstance(revision, int):
+        raise ValueError("Invalid unit information.")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT details FROM maintenance_units WHERE id=?", (unit_id,)).fetchone()
+        if not row:
+            raise ValueError("Unit not found.")
+        if set(details) != set(json.loads(row[0])) or any(not isinstance(v, str) or len(v) > 2000 for v in details.values()):
+            raise ValueError("Keep all unit fields and use up to 2,000 characters per field.")
+        details = {k: v.strip() for k, v in details.items()}
+        if not details["Units number"]:
+            raise ValueError("Unit number is required.")
+        duplicate = db.execute("SELECT id FROM maintenance_units WHERE unit_key=? AND id<>?",
+                               (details["Units number"].casefold(), unit_id)).fetchone()
+        if duplicate:
+            raise ValueError("That unit number is already in use.")
+        return db.execute("UPDATE maintenance_units SET details=?, unit_key=?, revision=revision+1 WHERE id=? AND revision=?",
+                          (json.dumps(details), details["Units number"].casefold(), unit_id, revision)).rowcount > 0
+
+
+def save_attachment(database, issue_id, name, kind, content):
+    if not content or len(content) > 10 * 1024 * 1024:
+        raise ValueError("Choose a file up to 10 MB.")
+    if kind not in ("photo", "document", "invoice", "completion"):
+        raise ValueError("Choose an attachment category.")
+    mime = None
+    for signature, detected in ((b"%PDF-", "application/pdf"), (b"\x89PNG\r\n\x1a\n", "image/png"),
+                                (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif")):
+        if content.startswith(signature):
+            mime = detected
+            break
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        mime = "image/webp"
+    if mime is None:
+        raise ValueError("Use a PDF, JPG, PNG, GIF or WebP file.")
+    name = name.replace("\\", "/").split("/")[-1].strip()
+    if not name or len(name) > 200 or any(ord(c) < 32 for c in name):
+        raise ValueError("Choose a valid filename under 200 characters.")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM maintenance_issues WHERE id=?", (issue_id,)).fetchone():
+            raise ValueError("Issue not found.")
+        db.execute("""INSERT INTO maintenance_attachments(issue, name, mime, kind, content, digest)
+                   VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(issue, digest, kind) DO NOTHING""",
+                   (issue_id, name, mime, kind, content, hashlib.sha256(content).hexdigest()))
+
+
+def read_attachment(database, attachment_id):
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute("SELECT name, mime, content FROM maintenance_attachments WHERE id=?", (attachment_id,)).fetchone()
+        return dict(row) if row else None

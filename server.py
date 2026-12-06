@@ -9,7 +9,7 @@ import zipfile
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, quote
 
 import xlrd
 from defusedxml.ElementTree import fromstring
@@ -315,6 +315,20 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in assets:
             filename, mime = assets[url.path]
             self.reply(200, (ROOT / filename).read_bytes(), mime + "; charset=utf-8")
+        elif re.fullmatch(r"/api/maintenance/attachments/\d+", url.path):
+            attachment = maintenance.read_attachment(self.server.database, int(url.path.rsplit("/", 1)[1]))
+            if attachment is None:
+                self.json(404, {"error": "Attachment not found."})
+                return
+            content = attachment["content"]
+            self.send_response(200)
+            self.send_header("Content-Type", attachment["mime"])
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(attachment["name"]))
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(content)
         elif url.path == "/api/maintenance":
             self.json(200, {"units": maintenance.read_units(self.server.database)})
         elif url.path == "/api/deliveries":
@@ -528,28 +542,54 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.json(503, {"error": "Could not update delivery status. Try again."})
 
-    def maintenance_issue(self, unit_id, issue_id):
+    def maintenance_issue(self, unit_id, issue_id, edit_unit=False):
         try:
             if self.headers.get("Content-Type") != "application/json":
                 self.json(415, {"error": "Expected JSON."})
                 return
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 20000:
+            if not 0 < length <= 100000:
                 raise ValueError("Issue details are too large.")
             values = json.loads(self.rfile.read(length))
             if not isinstance(values, dict):
                 raise ValueError("Invalid issue details.")
-            if not maintenance.save_issue(self.server.database, unit_id, issue_id, values):
-                self.json(409, {"error": "This issue has changed. Reload the page before editing it."})
+            if edit_unit:
+                saved = maintenance.save_unit(self.server.database, unit_id, values)
+            else:
+                saved = maintenance.save_issue(self.server.database, unit_id, issue_id, values)
+            if not saved:
+                self.json(409, {"error": "This record has changed. Reload the page before editing it."})
                 return
-            self.json(200, {"saved": True})
+            self.json(200, {"saved": True, "issue_id": saved if not edit_unit else None})
         except (ValueError, UnicodeDecodeError) as error:
             self.json(400, {"error": str(error)})
         except sqlite3.Error:
             self.json(503, {"error": "Could not save the issue. Try again."})
 
+    def maintenance_attachment(self, issue_id, query):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 10 * 1024 * 1024:
+                raise ValueError("Choose a file up to 10 MB.")
+            options = parse_qs(query)
+            maintenance.save_attachment(self.server.database, issue_id,
+                options.get("name", [""])[0], options.get("kind", ["document"])[0], self.rfile.read(length))
+            self.json(200, {"saved": True})
+        except ValueError as error:
+            self.json(400, {"error": str(error)})
+        except sqlite3.Error:
+            self.json(503, {"error": "Could not save attachment. Try again."})
+
     def do_POST(self):
         url = urlsplit(self.path)
+        attachment = re.fullmatch(r"/api/maintenance/issues/(\d+)/attachments", url.path)
+        if attachment:
+            self.maintenance_attachment(int(attachment[1]), url.query)
+            return
+        unit = re.fullmatch(r"/api/maintenance/units/(\d+)/edit", url.path)
+        if unit:
+            self.maintenance_issue(int(unit[1]), None, edit_unit=True)
+            return
         issue = re.fullmatch(r"/api/maintenance/units/(\d+)/issues(?:/(\d+))?", url.path)
         if issue:
             self.maintenance_issue(int(issue[1]), int(issue[2]) if issue[2] else None)

@@ -5,6 +5,15 @@ const showDate = (value) => value ? dateFormat.format(new Date(value)) : 'Not se
 let units = [];
 let editing;
 let saving = false;
+let view = 'units';
+let matchedUnits = [];
+let matchedIssues = [];
+let editingUnit;
+const selectedUnits = new Set();
+const selectedIssues = new Set();
+const money = new Intl.NumberFormat('en-GB', {style:'currency', currency:'GBP'});
+const todayIso = () => new Date().toLocaleDateString('sv-SE');
+const priorities = {low:'Low', medium:'Medium', high:'High', urgent:'Urgent'};
 
 function textElement(tag, text, className) {
     const node = document.createElement(tag);
@@ -26,6 +35,20 @@ function openIssue(unit, issue = null) {
     editing = {unit, issue, requestId: makeRequestId()};
     el('issue-title').textContent = issue ? 'Update issue' : 'Record an issue';
     el('issue-unit').textContent = unit.details['Units number'] + ' · ' + unit.details['Unit name'];
+    el('issue-priority').value = issue?.priority || 'medium';
+    el('issue-contractor').value = issue?.contractor || '';
+    el('issue-contact').value = issue?.contractor_contact || '';
+    el('issue-invoice').value = issue?.invoice_reference || '';
+    el('issue-cost').value = issue?.cost_pence == null ? '' : (issue.cost_pence / 100).toFixed(2);
+    el('issue-files').value = '';
+    el('issue-attachments').replaceChildren();
+    for (const file of issue?.attachments || []) {
+        const li = document.createElement('li');
+        const link = textElement('a', file.name + ' · ' + file.kind);
+        link.href = '/api/maintenance/attachments/' + file.id;
+        li.append(link);
+        el('issue-attachments').append(li);
+    }
     el('issue-description').value = issue?.description || '';
     el('issue-assignee').value = issue?.assigned_to || '';
     el('issue-status').value = issue?.status || 'open';
@@ -49,14 +72,43 @@ function makeRequestId() {
 function renderUnits() {
     const search = el('unit-search').value.trim().toLocaleLowerCase();
     const status = el('issue-filter').value;
-    const matches = units.filter((unit) => {
-        const searchable = [...Object.values(unit.details), ...unit.issues.map((issue) => issue.description + ' ' + issue.assigned_to)].join(' ').toLocaleLowerCase();
-        return (!search || searchable.includes(search)) && (!status || unit.issues.some((issue) => issue.status === status));
+    const priority = el('priority-filter').value.toLowerCase();
+    const assignee = el('assignee-filter').value;
+    const manager = el('manager-filter').value;
+    const gm = el('gm-filter').value;
+    const from = el('planned-from').value;
+    const to = el('planned-to').value;
+    if (from && to && from > to) {
+        el('page-message').textContent = 'Planned from must be on or before Planned to.';
+        return;
+    }
+    el('page-message').textContent = '';
+    const issueFilter = status || priority || assignee || from || to;
+    matchedIssues = [];
+    matchedUnits = units.filter((unit) => {
+        if ((manager && unit.details.Manager !== manager) || (gm && unit.details.GM !== gm)) return false;
+        const unitText = Object.values(unit.details).join(' ').toLocaleLowerCase();
+        const issues = unit.issues.filter((issue) => {
+            const text = [unitText, issue.description, issue.assigned_to, issue.contractor, issue.invoice_reference].join(' ').toLocaleLowerCase();
+            return (!search || text.includes(search)) && (!status || issue.status === status)
+                && (!priority || issue.priority === priority) && (!assignee || issue.assigned_to === assignee)
+                && (!from || issue.planned_date >= from) && (!to || (issue.planned_date && issue.planned_date <= to));
+        });
+        const matches = issues.length || (!issueFilter && (!search || unitText.includes(search)));
+        if (matches) matchedIssues.push(...issues.map((issue) => ({unit, issue})));
+        return matches;
     });
+    const matches = matchedUnits;
+    const allIssues = units.flatMap((unit) => unit.issues);
+    for (const statusName of ['open', 'postponed', 'solved']) {
+        el('count-' + statusName).textContent = allIssues.filter((issue) => issue.status === statusName).length;
+    }
+    el('count-overdue').textContent = allIssues.filter(isOverdue).length;
     const fragment = document.createDocumentFragment();
     for (const unit of matches) {
         const card = textElement('article', '', 'card unit-card');
         const heading = textElement('div', '', 'unit-heading');
+        heading.append(selectionBox(selectedUnits, unit.id, 'Select unit ' + unit.details['Units number']));
         heading.append(textElement('h2', unit.details['Unit name'] || unit.details['Units number']));
         const add = textElement('button', 'Record issue');
         add.type = 'button';
@@ -78,20 +130,37 @@ function renderUnits() {
             }
             fields.append(field);
         }
-        details.append(fields);
+        const editUnit = textElement('button', 'Edit unit information', 'secondary issue-edit');
+        editUnit.addEventListener('click', () => openUnit(unit));
+        const print = textElement('button', 'Print unit history', 'secondary issue-edit');
+        print.addEventListener('click', () => printUnit(unit));
+        details.append(fields, editUnit, print);
         card.append(details);
         const history = document.createElement('details');
         const unresolved = unit.issues.filter((issue) => issue.status !== 'solved').length;
         history.append(textElement('summary', 'Issues (' + unit.issues.length + ') · ' + unresolved + ' unresolved'));
         history.open = unit.issues.length > 0;
         const list = textElement('ul', '', 'unit-issues');
-        for (const issue of unit.issues) {
+        for (const {issue} of matchedIssues.filter((entry) => entry.unit.id === unit.id)) {
             const item = document.createElement('li');
+            item.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
+            item.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
+            if (isOverdue(issue)) item.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
             item.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             item.append(textElement('p', issue.description));
             item.append(textElement('div', 'Raised ' + showDate(issue.created_at) + ' · Who can do it: ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
             item.append(textElement('div', 'Planned: ' + showDate(issue.planned_date) + (issue.status === 'solved' ? ' · Solved: ' + showDate(issue.solved_date) : ''), 'issue-meta'));
-            const edit = textElement('button', 'Update issue', 'secondary issue-edit');
+            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.invoice_reference) {
+                item.append(textElement('div', [issue.contractor, issue.contractor_contact,
+                    issue.cost_pence == null ? '' : money.format(issue.cost_pence / 100),
+                    issue.invoice_reference ? 'Invoice ' + issue.invoice_reference : ''].filter(Boolean).join(' · '), 'issue-meta'));
+            }
+            for (const file of issue.attachments) {
+                const link = textElement('a', file.name + ' (' + file.kind + ')', 'attachment-link');
+                link.href = '/api/maintenance/attachments/' + file.id;
+                item.append(link);
+            }
+            const edit = textElement('button', 'Update issue' , 'secondary issue-edit');
             edit.type = 'button';
             edit.addEventListener('click', () => openIssue(unit, issue));
             item.append(edit);
@@ -103,7 +172,11 @@ function renderUnits() {
         fragment.append(card);
     }
     el('units').replaceChildren(fragment);
-    el('unit-count').textContent = matches.length + ' of ' + units.length + ' units';
+    el('unit-count').textContent = matches.length + ' of ' + units.length + ' units · ' + matchedIssues.length + ' matching issues';
+    el('units').hidden = view !== 'units';
+    el('repairs').hidden = view !== 'repairs';
+    renderRepairs();
+    updateSelection();
 }
 
 async function loadUnits() {
@@ -111,6 +184,7 @@ async function loadUnits() {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not load units.');
     units = result.units;
+    populateFilters();
     renderUnits();
     el('page-message').textContent = '';
 }
@@ -123,12 +197,21 @@ el('issue-dialog').addEventListener('cancel', (event) => { if (saving) event.pre
 el('issue-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (saving) return;
+    if ([...el('issue-files').files].some((file) => !file.size || file.size > 10 * 1024 * 1024)) {
+        el('issue-message').textContent = 'Choose non-empty files up to 10 MB each.';
+        return;
+    }
     saving = true;
     const controls = [...el('issue-form').elements];
     controls.forEach((control) => { control.disabled = true; });
     el('issue-message').textContent = 'Saving…';
     try {
         const body = {
+            priority: el('issue-priority').value,
+            cost: el('issue-cost').value,
+            contractor: el('issue-contractor').value,
+            contractor_contact: el('issue-contact').value,
+            invoice_reference: el('issue-invoice').value,
             description: el('issue-description').value,
             assigned_to: el('issue-assignee').value,
             status: el('issue-status').value,
@@ -141,6 +224,15 @@ el('issue-form').addEventListener('submit', async (event) => {
         const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not save issue.');
+        editing.issue = {...body, id: result.issue_id, revision: editing.issue ? editing.issue.revision + 1 : 0};
+        for (const file of el('issue-files').files) {
+            const query = new URLSearchParams({name:file.name, kind:el('attachment-kind').value});
+            const upload = await fetch('/api/maintenance/issues/' + result.issue_id + '/attachments?' + query, {
+                method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file,
+            });
+            const uploaded = await upload.json();
+            if (!upload.ok) throw new Error('Issue saved. Attachment failed: ' + uploaded.error + ' Retry Save issue.');
+        }
         el('issue-dialog').close();
         try { await loadUnits(); } catch { el('page-message').textContent = 'Issue saved. Refresh to load the updated history.'; }
     } catch (error) {
@@ -150,4 +242,182 @@ el('issue-form').addEventListener('submit', async (event) => {
         controls.forEach((control) => { control.disabled = false; });
     }
 });
+
+function isOverdue(issue) {
+    return issue.status !== 'solved' && issue.planned_date && issue.planned_date < todayIso();
+}
+
+function selectionBox(selection, id, label) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'maintenance-select';
+    input.checked = selection.has(id);
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', () => {
+        if (input.checked) selection.add(id);
+        else selection.delete(id);
+        updateSelection();
+    });
+    return input;
+}
+
+function updateSelection() {
+    el('clear-selected').hidden = !selectedUnits.size && !selectedIssues.size;
+    el('export-units').textContent = selectedUnits.size ? 'Export ' + selectedUnits.size + ' units CSV' : 'Export matching units CSV';
+    el('export-issues').textContent = selectedIssues.size ? 'Export ' + selectedIssues.size + ' issues CSV' : 'Export matching issues CSV';
+}
+
+function populateFilters() {
+    for (const [id, values, label] of [
+        ['assignee-filter', units.flatMap((unit) => unit.issues.map((issue) => issue.assigned_to)), 'All assignees'],
+        ['manager-filter', units.map((unit) => unit.details.Manager), 'All managers'],
+        ['gm-filter', units.map((unit) => unit.details.GM), 'All GMs'],
+    ]) {
+        const select = el(id);
+        const previous = select.value;
+        select.replaceChildren(new Option(label, ''));
+        for (const value of [...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b))) {
+            select.add(new Option(value, value));
+        }
+        select.value = previous;
+    }
+}
+
+function renderRepairs() {
+    const repairs = matchedIssues.filter(({issue}) => issue.status !== 'solved' && issue.planned_date)
+        .sort((a,b) => a.issue.planned_date.localeCompare(b.issue.planned_date) || a.issue.id - b.issue.id);
+    const fragment = document.createDocumentFragment();
+    for (const {unit, issue} of repairs) {
+        const row = textElement('article', '', 'repair-row');
+        row.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
+        row.append(textElement('strong', showDate(issue.planned_date), isOverdue(issue) ? 'overdue-text' : ''));
+        const description = document.createElement('div');
+        description.append(textElement('strong', unit.details['Unit name'] || unit.details['Units number']));
+        description.append(textElement('p', issue.description));
+        description.append(textElement('span', priorities[issue.priority] + ' · ' + states[issue.status] + ' · ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
+        row.append(description);
+        const button = textElement('button', 'Update issue', 'secondary');
+        button.addEventListener('click', () => openIssue(unit, issue));
+        row.append(button);
+        fragment.append(row);
+    }
+    if (!repairs.length) fragment.append(textElement('p', 'No planned repairs match these filters.'));
+    el('repair-list').replaceChildren(fragment);
+}
+
+function openUnit(unit) {
+    editingUnit = unit;
+    el('unit-fields').replaceChildren();
+    for (const [name, value] of Object.entries(unit.details)) {
+        const label = textElement('label', name);
+        const input = document.createElement('input');
+        input.value = value;
+        input.maxLength = 2000;
+        input.dataset.field = name;
+        input.required = name === 'Units number';
+        label.append(input);
+        el('unit-fields').append(label);
+    }
+    el('unit-message').textContent = '';
+    el('unit-dialog').showModal();
+}
+
+el('unit-cancel').addEventListener('click', () => el('unit-dialog').close());
+let savingUnit = false;
+el('unit-dialog').addEventListener('cancel', (event) => { if (savingUnit) event.preventDefault(); });
+el('unit-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (savingUnit) return;
+    savingUnit = true;
+    const controls = [...el('unit-form').elements];
+    controls.forEach((control) => { control.disabled = true; });
+    const details = Object.fromEntries([...el('unit-fields').querySelectorAll('input')].map((input) => [input.dataset.field, input.value]));
+    try {
+        const response = await fetch('/api/maintenance/units/' + editingUnit.id + '/edit', {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({details, revision:editingUnit.revision}),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        el('unit-dialog').close();
+        try { await loadUnits(); } catch { el('page-message').textContent = 'Unit saved. Refresh to load updated information.'; }
+    } catch (error) {
+        el('unit-message').textContent = error.message || 'Could not save unit.';
+    } finally {
+        savingUnit = false;
+        controls.forEach((control) => { control.disabled = false; });
+    }
+});
+
+function csvCell(value) {
+    let text = String(value ?? '');
+    if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
+    return '"' + text.replaceAll('"', '""') + '"';
+}
+
+function downloadCsv(name, headings, rows) {
+    const csv = [headings, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], {type:'text/csv;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+el('export-units').addEventListener('click', () => {
+    const report = selectedUnits.size ? units.filter((unit) => selectedUnits.has(unit.id)) : matchedUnits;
+    const headings = [...new Set(units.flatMap((unit) => Object.keys(unit.details)))];
+    downloadCsv('maintenance-units.csv', headings, report.map((unit) => headings.map((heading) => unit.details[heading] || '')));
+});
+
+el('export-issues').addEventListener('click', () => {
+    const report = selectedIssues.size
+        ? units.flatMap((unit) => unit.issues.filter((issue) => selectedIssues.has(issue.id)).map((issue) => ({unit,issue})))
+        : matchedIssues;
+    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Solved date','Contractor','Contractor contact','Repair cost GBP','Invoice reference','Attachments'];
+    downloadCsv('maintenance-issues.csv', headings, report.map(({unit,issue}) => [
+        unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
+        issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.created_at,issue.planned_date,issue.solved_date,
+        issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : (issue.cost_pence/100).toFixed(2),
+        issue.invoice_reference,issue.attachments.map((file) => file.name).join('; '),
+    ]));
+});
+
+function printUnit(unit) {
+    const output = el('maintenance-print');
+    output.replaceChildren(textElement('h1', unit.details['Unit name'] || unit.details['Units number']));
+    const info = textElement('dl', '', 'unit-data');
+    for (const [name,value] of Object.entries(unit.details)) info.append(textElement('dt',name),textElement('dd',value || '—'));
+    output.append(info, textElement('h2','Maintenance history'));
+    for (const issue of unit.issues) {
+        const item = textElement('article','','print-issue');
+        item.append(textElement('h3',issue.description));
+        item.append(textElement('p', priorities[issue.priority] + ' · ' + states[issue.status] + ' · ' + (issue.assigned_to || 'Unassigned')));
+        item.append(textElement('p','Raised ' + showDate(issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Solved ' + showDate(issue.solved_date)));
+        item.append(textElement('p',[issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : money.format(issue.cost_pence/100),issue.invoice_reference].filter(Boolean).join(' · ')));
+        item.append(textElement('p',issue.attachments.map((file) => file.name).join(', ')));
+        output.append(item);
+    }
+    if (!unit.issues.length) output.append(textElement('p','No issues recorded.'));
+    window.print();
+}
+
+for (const id of ['priority-filter','assignee-filter','manager-filter','gm-filter','planned-from','planned-to']) {
+    el(id).addEventListener('change',renderUnits);
+}
+el('clear-filters').addEventListener('click', () => {
+    for (const id of ['unit-search','issue-filter','priority-filter','assignee-filter','manager-filter','gm-filter','planned-from','planned-to']) el(id).value = '';
+    renderUnits();
+});
+el('clear-selected').addEventListener('click', () => {
+    selectedUnits.clear(); selectedIssues.clear(); renderUnits();
+});
+for (const name of ['units','repairs']) {
+    el('view-' + name).addEventListener('click', () => {
+        view = name;
+        el('view-units').setAttribute('aria-pressed', String(view === 'units'));
+        el('view-repairs').setAttribute('aria-pressed', String(view === 'repairs'));
+        renderUnits();
+    });
+}
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });

@@ -48,6 +48,41 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(issue["solved_date"], date.today().isoformat())
             self.assertEqual(issue["planned_date"], date.today().isoformat())
 
+    def test_priorities_costs_unit_edits_and_attachments(self):
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "test.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                import json
+                db.execute("INSERT INTO maintenance_units(unit_key, details) VALUES ('a1', ?)",
+                           (json.dumps({"Units number":"A1", "Manager":"Manager"}),))
+            values = dict(description="Repair", priority="urgent", cost="12.34", contractor="Company",
+                          contractor_contact="01234", invoice_reference="INV1", request_id=str(uuid.uuid4()))
+            issue_id = maintenance.save_issue(database, 1, None, values)
+            issue = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual((issue["priority"], issue["cost_pence"], issue["contractor"]), ("urgent", 1234, "Company"))
+            for invalid in ("-1", "NaN", "1.001", "Infinity"):
+                with self.assertRaises(ValueError):
+                    maintenance.save_issue(database, 1, None, dict(values, cost=invalid))
+            details = {"Units number":"A1", "Manager":"New manager"}
+            self.assertTrue(maintenance.save_unit(database, 1, {"details":details, "revision":0}))
+            self.assertFalse(maintenance.save_unit(database, 1, {"details":details, "revision":0}))
+            self.assertEqual(maintenance.read_units(database)[0]["details"], details)
+            content = b"%PDF-1.4 test"
+            maintenance.save_attachment(database, issue_id, "invoice.pdf", "invoice", content)
+            maintenance.save_attachment(database, issue_id, "invoice.pdf", "invoice", content)
+            files = maintenance.read_units(database)[0]["issues"][0]["attachments"]
+            self.assertEqual(len(files), 1)
+            self.assertEqual(maintenance.read_attachment(database, files[0]["id"])["content"], content)
+            with self.assertRaises(ValueError):
+                maintenance.save_attachment(database, issue_id, "bad.html", "document", b"<html>")
+            # Migration can safely run again and retains saved records and blobs.
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+            self.assertEqual(len(maintenance.read_units(database)[0]["issues"]), 1)
+
+
 
 if __name__ == "__main__":
     unittest.main()

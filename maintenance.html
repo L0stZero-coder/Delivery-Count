@@ -5,29 +5,57 @@
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/maintenance.css">
 <script src="/maintenance.js" defer></script></head>
 <body>
-<header><div class="wrap"><span class="brand">Delivery Count</span><a class="nav-link" href="/">Delivery tracker</a></div></header>
+<header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/maintenance" aria-current="page">Unit maintanance</a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
 <main class="wrap">
 <section class="intro"><p class="eyebrow">UNIT OPERATIONS</p><h1>Unit maintanance</h1><p>Record issues, plan repairs and keep each unit’s maintenance history together.</p></section>
+<section class="maintenance-summary" aria-label="Maintenance summary">
+<div><span>Open issues</span><strong id="count-open">—</strong></div>
+<div><span>Overdue repairs</span><strong id="count-overdue">—</strong></div>
+<div><span>Postponed</span><strong id="count-postponed">—</strong></div>
+<div><span>Solved</span><strong id="count-solved">—</strong></div>
+</section>
+<div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
+<button id="view-units" aria-pressed="true">Units</button><button id="view-repairs" aria-pressed="false">Planned repairs</button></div>
+<div class="report-actions"><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
 <label>Issue status<select id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Solved issues</option></select></label>
+<label>Priority<select id="priority-filter"><option value="">All priorities</option><option>Urgent</option><option>High</option><option>Medium</option><option>Low</option></select></label>
+<label>Assigned to<select id="assignee-filter"><option value="">All assignees</option></select></label>
+<label>Manager<select id="manager-filter"><option value="">All managers</option></select></label>
+<label>GM<select id="gm-filter"><option value="">All GMs</option></select></label>
+<label>Planned from<input type="date" id="planned-from"></label><label>Planned to<input type="date" id="planned-to"></label>
+<button id="clear-filters" class="secondary" type="button">Clear filters</button>
 <p id="unit-count" role="status"></p>
 </section>
 <p id="page-message" role="status">Loading units…</p>
-<div id="units" class="unit-grid"></div>
+<div id="units" class="unit-grid"></div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Unresolved repairs in date order, including overdue work.</p><div id="repair-list"></div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
 <form id="issue-form" class="issue-form">
 <label>Issue<textarea id="issue-description" rows="4" maxlength="5000" required></textarea></label>
+<label>Priority<select id="issue-priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
 <label>Who can do it<input id="issue-assignee" maxlength="200"></label>
 <div class="issue-dates">
 <label>Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Solved</option></select></label>
 <label>Planned resolution date<input id="issue-planned" type="date"></label>
 <label id="solved-label" hidden>Solved date<input id="issue-solved" type="date"></label>
 </div>
+<details class="issue-costs"><summary>Contractor, cost and invoice</summary><div class="issue-dates">
+<label>Contractor<input id="issue-contractor" maxlength="500"></label><label>Contractor contact<input id="issue-contact" maxlength="500"></label>
+<label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label><label>Invoice reference<input id="issue-invoice" maxlength="500"></label>
+</div></details>
+<section class="attachment-panel"><h3>Photos and documents</h3><ul id="issue-attachments"></ul>
+<label>Category<select id="attachment-kind"><option value="photo">Damage photo</option><option value="completion">Completion evidence</option><option value="document">Document</option><option value="invoice">Invoice</option></select></label>
+<label>Add files<input id="issue-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"></label>
+<p class="issue-meta">PDF, JPG, PNG, GIF or WebP · up to 10 MB per file. Files upload when you save.</p></section>
 <p id="issue-message" role="status"></p>
 <div class="issue-actions"><button type="button" class="secondary" id="issue-cancel">Cancel</button><button id="issue-save" type="submit">Save issue</button></div>
 </form>
 </dialog>
+<dialog id="unit-dialog" aria-labelledby="unit-edit-title"><h2 id="unit-edit-title">Edit unit information</h2>
+<form id="unit-form" class="issue-form"><div id="unit-fields" class="issue-dates"></div><p id="unit-message" role="status"></p>
+<div class="issue-actions"><button type="button" id="unit-cancel" class="secondary">Cancel</button><button type="submit">Save unit</button></div></form></dialog>
+<section id="maintenance-print" hidden></section>
 </body></html>

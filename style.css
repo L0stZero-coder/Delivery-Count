@@ -153,3 +153,7 @@ tfoot { background: #e3f2ee; border-top: 1px solid #cddedb; font-weight: 750; }
 }
 
 .main-nav { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
+.main-nav .nav-link { display:inline-flex; align-items:center; min-height:40px; padding:.5rem .9rem; border:1px solid #54737c; border-radius:8px; color:#effaf8; background:#20434d; text-decoration:none; font-size:.88rem; font-weight:650; transition:background .15s; }
+.main-nav .nav-link:hover { background:#315b64; border-color:#a3c7ce; }
+.main-nav .nav-link[aria-current="page"] { background:#e4f3ef; color:#123e35; border-color:#e4f3ef; }
+header .wrap { flex-wrap:wrap; padding-block:.65rem; }
