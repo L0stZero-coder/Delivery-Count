@@ -543,6 +543,34 @@ for (const button of document.querySelectorAll('[data-repair-focus]')) {
 }
 el('repair-sort').addEventListener('change', () => { repairOrder = el('repair-sort').value; renderUnits(); });
 
+function plannedUnitInformation(unit) {
+    const panel = textElement('section','','repair-unit-context');
+    panel.setAttribute('aria-label','Unit address and contacts');
+    const fields = textElement('dl','','repair-unit-context-fields');
+    const location = textElement('div','','repair-unit-context-address');
+    const address = textElement('address');
+    const addressParts = ['Address line 1','Town / City','County','Post code','Country']
+        .map(field => (unit.details[field] || '').trim()).filter(Boolean);
+    address.textContent = addressParts.filter((part,index) => addressParts.findIndex(value => value.toLocaleLowerCase() === part.toLocaleLowerCase()) === index).join(', ') || 'Address not added';
+    const addressValue = textElement('dd');
+    addressValue.append(address);
+    location.append(textElement('dt','Full address'),addressValue);
+    fields.append(location);
+    for (const [field,title] of [['Manager','Manager'],['GM','General Manager']]) {
+        const item = textElement('div');
+        const value = textElement('dd','','repair-unit-context-person');
+        const name = unit.details[field];
+        value.append(textElement('span',name || 'Not assigned','repair-unit-contact-name'));
+        const contact = findUnitContact(field,name);
+        if (contact?.phone) value.append(phoneLink(contact.phone,'unit-phone-tag'));
+        else if (name) value.append(textElement('span','Phone not added','issue-meta'));
+        item.append(textElement('dt',title),value);
+        fields.append(item);
+    }
+    panel.append(fields);
+    return panel;
+}
+
 function renderRepairs(resolved) {
     const expanded = resolved ? expandedResolved : expandedRepairs;
     const groups = new Map();
@@ -615,6 +643,7 @@ function renderRepairs(resolved) {
         }
         group.append(summary);
         const list = textElement('div', '', 'repair-issues');
+        if (!resolved) list.append(plannedUnitInformation(unit));
         issues.sort((a,b) => resolved ? b.solved_date.localeCompare(a.solved_date) || b.id-a.id
             : (repairOrder === 'attention' ? repairAttention(a)-repairAttention(b) : 0)
                 || (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id-a.id);

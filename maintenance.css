@@ -418,6 +418,15 @@ button.contact-remove:hover { background:#f9e4dc; }
 .unit-staff-name { line-height:1.5; }
 .unit-phone-tag { display:inline-flex; padding:.2rem .5rem; border:1px solid #cfe3dc; border-radius:5px; background:#ecf6f1; color:#286352; font-size:.75rem; font-weight:600; line-height:1.5; text-decoration:none; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .unit-phone-tag:hover { background:#dcefe6; border-color:#a8cebd; color:#184f3d; }
+.repair-unit-context { padding:1rem 1.1rem; margin:1rem 0; background:#fff; border:1px solid #d9e3e7; border-radius:8px; }
+.repair-unit-context-fields { display:grid; grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr)); gap:1rem; margin:0; }
+.repair-unit-context-fields > div { min-width:0; }
+.repair-unit-context-fields dt { color:#6c828d; font-size:.75rem; margin-bottom:.45rem; }
+.repair-unit-context-fields dd { margin:0; color:#284b5b; font-size:.875rem; line-height:1.6; overflow-wrap:anywhere; }
+.repair-unit-context address { font:inherit; white-space:pre-line; }
+.repair-unit-context-person { display:flex; flex-direction:column; align-items:flex-start; gap:.4rem; }
+.repair-unit-contact-name { font-weight:600; }
+@media(max-width:650px) { .repair-unit-context-fields { grid-template-columns:minmax(0,1fr); } .repair-unit-context { padding:1rem .8rem; } }
 .unit-photo-panel { padding:1rem; border-bottom:1px solid #e3ebee; }
 .unit-photo-panel img { display:block; width:100%; height:auto; max-height:240px; object-fit:contain; background:#f4f8fa; border:1px solid #e0e8ec; border-radius:6px; }
 .unit-photo-placeholder { padding:1.3rem 1rem; color:#8397a0; background:#f5f8fa; text-align:center; border:1px dashed #cfdee5; border-radius:6px; font-size:.8125rem; }
