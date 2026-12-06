@@ -9,6 +9,9 @@ let view = 'units';
 let matchedUnits = [];
 let matchedIssues = [];
 let editingUnit;
+const expandedUnits = new Set();
+let pickerMatches = [];
+let pickerIndex = -1;
 const selectedUnits = new Set();
 const selectedIssues = new Set();
 const money = new Intl.NumberFormat('en-GB', {style:'currency', currency:'GBP'});
@@ -30,11 +33,15 @@ function updateDateFields() {
     if (solved && !el('issue-solved').value) el('issue-solved').value = new Date().toLocaleDateString('sv-SE');
 }
 
-function openIssue(unit, issue = null) {
+function openIssue(unit = null, issue = null) {
     if (saving) return;
     editing = {unit, issue, requestId: makeRequestId()};
     el('issue-title').textContent = issue ? 'Update issue' : 'Record an issue';
-    el('issue-unit').textContent = unit.details['Units number'] + ' · ' + unit.details['Unit name'];
+    el('issue-unit').textContent = issue ? unitLabel(unit) : 'Choose a unit to record an issue.';
+    el('issue-unit-search').value = unit ? unitLabel(unit) : '';
+    el('issue-unit-search').readOnly = Boolean(issue);
+    el('issue-unit-search').setCustomValidity('');
+    closeUnitPicker();
     el('issue-priority').value = issue?.priority || 'medium';
     el('issue-contractor').value = issue?.contractor || '';
     el('issue-contact').value = issue?.contractor_contact || '';
@@ -106,15 +113,36 @@ function renderUnits() {
     el('count-overdue').textContent = allIssues.filter(isOverdue).length;
     const fragment = document.createDocumentFragment();
     for (const unit of matches) {
-        const card = textElement('article', '', 'card unit-card');
-        const heading = textElement('div', '', 'unit-heading');
-        heading.append(selectionBox(selectedUnits, unit.id, 'Select unit ' + unit.details['Units number']));
-        heading.append(textElement('h2', unit.details['Unit name'] || unit.details['Units number']));
-        const add = textElement('button', 'Record issue');
-        add.type = 'button';
-        add.addEventListener('click', () => openIssue(unit));
-        heading.append(add);
-        card.append(heading, textElement('p', 'Unit ' + unit.details['Units number'] + ' · ' + unit.details['Town / City'], 'unit-subtitle'));
+        const row = document.createElement('tr');
+        const select = row.insertCell();
+        select.append(selectionBox(selectedUnits, unit.id, 'Select unit ' + unit.details['Units number']));
+        for (const field of ['Units number', 'Unit name', 'Town / City', 'Manager']) {
+            row.insertCell().textContent = unit.details[field] || '—';
+        }
+        const unresolved = unit.issues.filter((issue) => issue.status !== 'solved').length;
+        row.insertCell().textContent = unit.issues.length ? unresolved + ' unresolved / ' + unit.issues.length + ' total' : 'No issues';
+        const toggle = textElement('button', expandedUnits.has(unit.id) ? 'Hide details' : 'View details', 'secondary unit-toggle');
+        toggle.type = 'button';
+        toggle.setAttribute('aria-label', 'View details for unit ' + unit.details['Units number']);
+        toggle.setAttribute('aria-expanded', String(expandedUnits.has(unit.id)));
+        toggle.setAttribute('aria-controls', 'unit-detail-' + unit.id);
+        row.insertCell().append(toggle);
+        const detailRow = document.createElement('tr');
+        detailRow.id = 'unit-detail-' + unit.id;
+        detailRow.hidden = !expandedUnits.has(unit.id);
+        detailRow.className = 'unit-detail-row';
+        const detailCell = detailRow.insertCell();
+        detailCell.colSpan = 7;
+        const card = textElement('div', '', 'unit-expanded');
+        detailCell.append(card);
+        toggle.addEventListener('click', () => {
+            const open = detailRow.hidden;
+            detailRow.hidden = !open;
+            if (open) expandedUnits.add(unit.id);
+            else expandedUnits.delete(unit.id);
+            toggle.textContent = open ? 'Hide details' : 'View details';
+            toggle.setAttribute('aria-expanded', String(open));
+        });
         const details = document.createElement('details');
         details.append(textElement('summary', 'Unit information'));
         const fields = textElement('dl', '', 'unit-data');
@@ -137,7 +165,6 @@ function renderUnits() {
         details.append(fields, editUnit, print);
         card.append(details);
         const history = document.createElement('details');
-        const unresolved = unit.issues.filter((issue) => issue.status !== 'solved').length;
         history.append(textElement('summary', 'Issues (' + unit.issues.length + ') · ' + unresolved + ' unresolved'));
         history.open = unit.issues.length > 0;
         const list = textElement('ul', '', 'unit-issues');
@@ -169,9 +196,16 @@ function renderUnits() {
         history.append(list);
         if (!unit.issues.length) history.append(textElement('p', 'No issues recorded.', 'issue-meta'));
         card.append(history);
-        fragment.append(card);
+        fragment.append(row, detailRow);
     }
-    el('units').replaceChildren(fragment);
+    if (!matches.length) {
+        const empty = document.createElement('tr');
+        const cell = empty.insertCell();
+        cell.colSpan = 7;
+        cell.textContent = 'No units match these filters.';
+        fragment.append(empty);
+    }
+    el('unit-rows').replaceChildren(fragment);
     el('unit-count').textContent = matches.length + ' of ' + units.length + ' units · ' + matchedIssues.length + ' matching issues';
     el('units').hidden = view !== 'units';
     el('repairs').hidden = view !== 'repairs';
@@ -184,6 +218,7 @@ async function loadUnits() {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not load units.');
     units = result.units;
+    el('record-issue').disabled = false;
     populateFilters();
     renderUnits();
     el('page-message').textContent = '';
@@ -197,6 +232,11 @@ el('issue-dialog').addEventListener('cancel', (event) => { if (saving) event.pre
 el('issue-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (saving) return;
+    if (!editing.unit) {
+        el('issue-unit-search').setCustomValidity('Choose a unit from the dropdown.');
+        el('issue-unit-search').reportValidity();
+        return;
+    }
     if ([...el('issue-files').files].some((file) => !file.size || file.size > 10 * 1024 * 1024)) {
         el('issue-message').textContent = 'Choose non-empty files up to 10 MB each.';
         return;
@@ -420,4 +460,84 @@ for (const name of ['units','repairs']) {
         renderUnits();
     });
 }
+function unitLabel(unit) {
+    return unit.details['Units number'] + ' · ' + (unit.details['Unit name'] || 'Unnamed unit');
+}
+
+function closeUnitPicker() {
+    el('unit-options').hidden = true;
+    el('issue-unit-search').setAttribute('aria-expanded', 'false');
+    el('issue-unit-search').removeAttribute('aria-activedescendant');
+    pickerIndex = -1;
+}
+
+function chooseUnit(unit) {
+    editing.unit = unit;
+    el('issue-unit-search').value = unitLabel(unit);
+    el('issue-unit-search').setCustomValidity('');
+    el('issue-unit').textContent = unitLabel(unit);
+    closeUnitPicker();
+    el('issue-unit-search').focus();
+}
+
+function showUnitOptions() {
+    if (!editing || editing.issue) return;
+    const query = el('issue-unit-search').value.trim().toLocaleLowerCase();
+    pickerMatches = units.filter((unit) => !query || unitLabel(unit).toLocaleLowerCase().includes(query))
+        .sort((a,b) => unitLabel(a).localeCompare(unitLabel(b), 'en', {numeric:true}));
+    pickerIndex = -1;
+    el('issue-unit-search').removeAttribute('aria-activedescendant');
+    const fragment = document.createDocumentFragment();
+    for (const unit of pickerMatches) {
+        const option = textElement('button', unitLabel(unit), 'unit-option');
+        option.type = 'button';
+        option.id = 'unit-option-' + unit.id;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        option.tabIndex = -1;
+        option.addEventListener('mousedown', (event) => event.preventDefault());
+        option.addEventListener('click', () => chooseUnit(unit));
+        fragment.append(option);
+    }
+    if (!pickerMatches.length) fragment.append(textElement('p', 'No matching units.', 'issue-meta'));
+    el('unit-options').replaceChildren(fragment);
+    el('unit-options').hidden = false;
+    el('issue-unit-search').setAttribute('aria-expanded', 'true');
+}
+
+el('record-issue').addEventListener('click', () => openIssue());
+el('issue-unit-search').addEventListener('focus', showUnitOptions);
+el('issue-unit-search').addEventListener('click', showUnitOptions);
+el('issue-unit-search').addEventListener('input', () => {
+    editing.unit = null;
+    el('issue-unit-search').setCustomValidity('');
+    el('issue-unit').textContent = 'Choose a unit to record an issue.';
+    showUnitOptions();
+});
+el('issue-unit-search').addEventListener('blur', closeUnitPicker);
+el('issue-unit-search').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !el('unit-options').hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeUnitPicker();
+        return;
+    }
+    if (event.key === 'Enter' && !el('unit-options').hidden) {
+        event.preventDefault();
+        if (pickerMatches.length) chooseUnit(pickerMatches[Math.max(0, pickerIndex)]);
+        return;
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    if (editing.issue) return;
+    event.preventDefault();
+    if (el('unit-options').hidden) showUnitOptions();
+    if (!pickerMatches.length) return;
+    const direction = event.key === 'ArrowDown' ? 1 : -1;
+    pickerIndex = (pickerIndex + direction + pickerMatches.length) % pickerMatches.length;
+    for (const option of el('unit-options').querySelectorAll('[role="option"]')) option.setAttribute('aria-selected', 'false');
+    const active = el('unit-option-' + pickerMatches[pickerIndex].id);
+    active.setAttribute('aria-selected', 'true');
+    active.scrollIntoView({block:'nearest'});
+    el('issue-unit-search').setAttribute('aria-activedescendant', active.id);
+});
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });

@@ -16,7 +16,7 @@
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
 <button id="view-units" aria-pressed="true">Units</button><button id="view-repairs" aria-pressed="false">Planned repairs</button></div>
-<div class="report-actions"><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
+<div class="report-actions"><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
 <label>Issue status<select id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Solved issues</option></select></label>
@@ -29,11 +29,18 @@
 <p id="unit-count" role="status"></p>
 </section>
 <p id="page-message" role="status">Loading units…</p>
-<div id="units" class="unit-grid"></div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Unresolved repairs in date order, including overdue work.</p><div id="repair-list"></div></section>
+<div id="units" class="table-scroll units-list" tabindex="0" aria-label="Units list">
+<table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
+</div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Unresolved repairs in date order, including overdue work.</p><div id="repair-list"></div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
 <form id="issue-form" class="issue-form">
+<div class="unit-picker">
+<label for="issue-unit-search">Unit</label>
+<input id="issue-unit-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="unit-options" autocomplete="off" placeholder="Search unit name or number" required>
+<div id="unit-options" role="listbox" aria-label="Matching units" hidden></div>
+</div>
 <label>Issue<textarea id="issue-description" rows="4" maxlength="5000" required></textarea></label>
 <label>Priority<select id="issue-priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
 <label>Who can do it<input id="issue-assignee" maxlength="200"></label>
