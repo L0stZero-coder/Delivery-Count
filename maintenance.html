@@ -15,7 +15,7 @@
 <div><span>Resolved</span><strong id="count-solved">—</strong></div>
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
-<button id="view-units" aria-pressed="true">Units</button><button id="view-repairs" aria-pressed="false">Planned repairs</button></div>
+<button id="view-units" aria-pressed="true">Units</button><button id="view-repairs" aria-pressed="false">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button></div>
 <div class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
@@ -31,7 +31,8 @@
 <p id="page-message" role="status">Loading units…</p>
 <div id="units" class="table-scroll units-list" tabindex="0" aria-label="Units list">
 <table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
-</div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Select a unit to view its issues and planned repairs.</p><div id="repair-list"></div></section>
+</div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Select a unit to view its open and postponed issues.</p><div id="repair-list"></div></section>
+<section id="resolved" class="card" hidden><h2>Resolved plans</h2><p class="issue-meta">Select a unit to view its resolved issues.</p><div id="resolved-list"></div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>

@@ -13,6 +13,7 @@ let unitFields = [];
 let newUnitRequest;
 const expandedUnits = new Set();
 const expandedRepairs = new Set();
+const expandedResolved = new Set();
 let pickerMatches = [];
 let pickerIndex = -1;
 const selectedUnits = new Set();
@@ -213,10 +214,14 @@ function renderUnits() {
         fragment.append(empty);
     }
     el('unit-rows').replaceChildren(fragment);
-    el('unit-count').textContent = matches.length + ' of ' + units.length + ' units · ' + matchedIssues.length + ' matching issues';
+    const visibleIssues = issuesInCurrentView();
+    const visibleCount = view === 'units' ? matches.length : new Set(visibleIssues.map(({unit}) => unit.id)).size;
+    el('unit-count').textContent = visibleCount + ' of ' + units.length + ' units · ' + visibleIssues.length + ' matching issues';
     el('units').hidden = view !== 'units';
     el('repairs').hidden = view !== 'repairs';
-    renderRepairs();
+    el('resolved').hidden = view !== 'resolved';
+    renderRepairs(false);
+    renderRepairs(true);
     updateSelection();
 }
 
@@ -332,9 +337,15 @@ function populateFilters() {
     }
 }
 
-function renderRepairs() {
+function issuesInCurrentView() {
+    return matchedIssues.filter(({issue}) => view === 'units' || (issue.status === 'solved') === (view === 'resolved'));
+}
+
+function renderRepairs(resolved) {
+    const expanded = resolved ? expandedResolved : expandedRepairs;
     const groups = new Map();
     for (const {unit, issue} of matchedIssues) {
+        if ((issue.status === 'solved') !== resolved) continue;
         if (!groups.has(unit.id)) groups.set(unit.id, {unit, issues: []});
         groups.get(unit.id).issues.push(issue);
     }
@@ -344,7 +355,7 @@ function renderRepairs() {
     const fragment = document.createDocumentFragment();
     for (const {unit, issues} of sorted) {
         const group = textElement('details', '', 'repair-unit');
-        group.open = expandedRepairs.has(unit.id);
+        group.open = expanded.has(unit.id);
         group.append(textElement('summary', unit.details['Unit name'] || unit.details['Units number']));
         const list = textElement('div', '', 'repair-issues');
         issues.sort((a,b) => (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id - a.id);
@@ -407,13 +418,13 @@ function renderRepairs() {
         group.append(list);
         const updateGroup = () => {
             if (group.open) {
-                expandedRepairs.add(unit.id);
+                expanded.add(unit.id);
                 for (const preview of group.querySelectorAll('[data-preview]')) {
                     preview.src = preview.dataset.preview;
                     delete preview.dataset.preview;
                 }
             } else {
-                expandedRepairs.delete(unit.id);
+                expanded.delete(unit.id);
                 for (const video of group.querySelectorAll('video')) video.pause();
             }
         };
@@ -421,8 +432,8 @@ function renderRepairs() {
         if (group.open) updateGroup();
         fragment.append(group);
     }
-    if (!sorted.length) fragment.append(textElement('p', 'No repair issues match these filters.'));
-    el('repair-list').replaceChildren(fragment);
+    if (!sorted.length) fragment.append(textElement('p', resolved ? 'No resolved issues match these filters.' : 'No planned repairs match these filters.'));
+    el(resolved ? 'resolved-list' : 'repair-list').replaceChildren(fragment);
 }
 
 function openUnit(unit = null) {
@@ -495,7 +506,9 @@ function downloadCsv(name, headings, rows) {
 }
 
 el('export-units').addEventListener('click', () => {
-    const report = selectedUnits.size ? units.filter((unit) => selectedUnits.has(unit.id)) : matchedUnits;
+    const visibleIds = new Set(issuesInCurrentView().map(({unit}) => unit.id));
+    const report = selectedUnits.size ? units.filter((unit) => selectedUnits.has(unit.id))
+        : matchedUnits.filter((unit) => view === 'units' || visibleIds.has(unit.id));
     const headings = [...new Set(units.flatMap((unit) => Object.keys(unit.details)))];
     downloadCsv('maintenance-units.csv', headings, report.map((unit) => headings.map((heading) => unit.details[heading] || '')));
 });
@@ -503,7 +516,7 @@ el('export-units').addEventListener('click', () => {
 el('export-issues').addEventListener('click', () => {
     const report = selectedIssues.size
         ? units.flatMap((unit) => unit.issues.filter((issue) => selectedIssues.has(issue.id)).map((issue) => ({unit,issue})))
-        : matchedIssues;
+        : issuesInCurrentView();
     const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Solved date','Contractor','Contractor contact','Repair cost GBP','Invoice reference','Attachments'];
     downloadCsv('maintenance-issues.csv', headings, report.map(({unit,issue}) => [
         unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
@@ -542,11 +555,12 @@ el('clear-filters').addEventListener('click', () => {
 el('clear-selected').addEventListener('click', () => {
     selectedUnits.clear(); selectedIssues.clear(); renderUnits();
 });
-for (const name of ['units','repairs']) {
+for (const name of ['units','repairs','resolved']) {
     el('view-' + name).addEventListener('click', () => {
         view = name;
         el('view-units').setAttribute('aria-pressed', String(view === 'units'));
         el('view-repairs').setAttribute('aria-pressed', String(view === 'repairs'));
+        el('view-resolved').setAttribute('aria-pressed', String(view === 'resolved'));
         renderUnits();
     });
 }
