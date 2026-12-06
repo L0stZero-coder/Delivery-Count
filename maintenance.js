@@ -785,6 +785,137 @@ el('issue-check-form').addEventListener('submit', async event => {
     }
 });
 
+function unitContactPicker(field, value) {
+    const title = field === 'GM' ? 'General Manager' : 'Manager';
+    const role = field === 'GM' ? 'gm' : 'manager';
+    const picker = textElement('div','','unit-contact-picker');
+    const label = textElement('label',title);
+    const search = document.createElement('input');
+    search.id = 'unit-' + role + '-search';
+    label.htmlFor = search.id;
+    search.type = 'text';
+    search.autocomplete = 'off';
+    search.spellcheck = false;
+    search.placeholder = 'Search name or phone number';
+    search.value = value || '';
+    search.setAttribute('role','combobox');
+    search.setAttribute('aria-autocomplete','list');
+    search.setAttribute('aria-expanded','false');
+    const selected = document.createElement('input');
+    selected.type = 'hidden';
+    selected.dataset.field = field;
+    selected.value = value || '';
+    const controls = textElement('div','','unit-contact-control');
+    const clear = textElement('button','×','unit-contact-clear');
+    clear.type = 'button';
+    clear.setAttribute('aria-label','Clear ' + title);
+    clear.hidden = !search.value;
+    const toggle = textElement('button','','unit-contact-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-label','Show ' + title + ' options');
+    const list = textElement('div','','unit-contact-options');
+    list.id = 'unit-' + role + '-options';
+    list.setAttribute('role','listbox');
+    list.setAttribute('aria-label','Matching ' + title + ' contacts');
+    list.hidden = true;
+    search.setAttribute('aria-controls',list.id);
+    let matches = [];
+    let activeIndex = -1;
+    const available = contacts.filter(contact => contact.active && contact.role === role)
+        .sort((a,b) => a.name.localeCompare(b.name,'en',{numeric:true}));
+    const close = () => {
+        list.hidden = true;
+        search.setAttribute('aria-expanded','false');
+        search.removeAttribute('aria-activedescendant');
+        activeIndex = -1;
+    };
+    const choose = contact => {
+        selected.value = contact?.name || '';
+        search.value = selected.value;
+        search.setCustomValidity('');
+        clear.hidden = !search.value;
+        search.focus();
+        close();
+    };
+    const show = () => {
+        const query = search.value === selected.value ? '' : search.value.trim().replace(/\s+/g,' ').toLocaleLowerCase();
+        const phoneQuery = query.replace(/[\s().-]/g,'');
+        matches = available.filter(contact => !query || contact.name.toLocaleLowerCase().includes(query)
+            || (phoneQuery && contact.phone.replace(/[\s().-]/g,'').includes(phoneQuery)));
+        if (!query) matches.unshift(null);
+        activeIndex = -1;
+        search.removeAttribute('aria-activedescendant');
+        const fragment = document.createDocumentFragment();
+        matches.forEach((contact,index) => {
+            const option = textElement('button','','unit-contact-option');
+            option.type = 'button';
+            option.id = list.id + '-' + index;
+            option.setAttribute('role','option');
+            option.setAttribute('aria-selected',String((contact?.name || '') === selected.value));
+            option.tabIndex = -1;
+            option.append(textElement('span',contact?.name || 'Not assigned'));
+            if (contact?.phone) option.append(textElement('small',contact.phone));
+            option.addEventListener('mousedown',event => event.preventDefault());
+            option.addEventListener('click',() => choose(contact));
+            fragment.append(option);
+        });
+        if (!matches.length) fragment.append(textElement('p','No matching contacts. Add contacts in M/GM.','issue-meta'));
+        list.replaceChildren(fragment);
+        list.hidden = false;
+        search.setAttribute('aria-expanded','true');
+    };
+    search.addEventListener('focus',show);
+    search.addEventListener('click',show);
+    search.addEventListener('input',() => {
+        selected.value = '';
+        clear.hidden = !search.value;
+        search.setCustomValidity(search.value.trim() ? 'Choose a ' + title + ' from the matching contacts, or clear this field.' : '');
+        show();
+    });
+    picker.addEventListener('focusout',event => {
+        if (picker.contains(event.relatedTarget)) return;
+        if (!search.value.trim()) {
+            selected.value = '';
+            search.value = '';
+            search.setCustomValidity('');
+            clear.hidden = true;
+        } else if (!selected.value) {
+            const exact = available.find(contact => contact.name.toLocaleLowerCase() === search.value.trim().toLocaleLowerCase());
+            if (exact) { selected.value = exact.name; search.value = exact.name; search.setCustomValidity(''); }
+        }
+        close();
+    });
+    search.addEventListener('keydown',event => {
+        if (event.key === 'Escape' && !list.hidden) {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+        } else if (event.key === 'Enter' && !list.hidden) {
+            event.preventDefault();
+            if (matches.length) choose(matches[Math.max(0,activeIndex)]);
+        } else if (['ArrowDown','ArrowUp'].includes(event.key)) {
+            event.preventDefault();
+            if (list.hidden) show();
+            if (!matches.length) return;
+            const direction = event.key === 'ArrowDown' ? 1 : -1;
+            activeIndex = activeIndex < 0 ? (direction > 0 ? 0 : matches.length-1) : (activeIndex+direction+matches.length)%matches.length;
+            const options = [...list.querySelectorAll('[role="option"]')];
+            options.forEach((option,index) => option.setAttribute('aria-selected',String(index === activeIndex)));
+            const active = options[activeIndex];
+            search.setAttribute('aria-activedescendant',active.id);
+            active.scrollIntoView({block:'nearest'});
+        }
+    });
+    toggle.addEventListener('click',() => {
+        if (!list.hidden) close();
+        else { search.focus(); show(); }
+    });
+    clear.addEventListener('click',() => choose(null));
+    controls.append(search,clear,toggle);
+    picker.append(label,controls,selected,list);
+    return picker;
+}
+
 function openUnit(unit = null) {
     editingUnit = unit;
     newUnitRequest = makeRequestId();
@@ -793,15 +924,13 @@ function openUnit(unit = null) {
     const details = unit ? unit.details : Object.fromEntries(unitFields.map((name) => [name, '']));
     for (const [name, value] of Object.entries(details)) {
         if (legacyUnitIssueFields.has(name)) continue;
-        const label = textElement('label', name === 'GM' ? 'General Manager' : name);
-        const input = document.createElement(['Manager','GM'].includes(name) ? 'select' : 'input');
         if (['Manager','GM'].includes(name)) {
-            input.add(new Option('Not assigned',''));
-            for (const contact of contacts.filter(contact => contact.active && contact.role === (name === 'Manager' ? 'manager' : 'gm'))) {
-                input.add(new Option(contact.name + (contact.phone ? ' · ' + contact.phone : ''),contact.name));
-            }
-            if (value && ![...input.options].some(option => option.value === value)) input.add(new Option(value,value));
-        } else input.maxLength = 2000;
+            el('unit-fields').append(unitContactPicker(name,value));
+            continue;
+        }
+        const label = textElement('label',name);
+        const input = document.createElement('input');
+        input.maxLength = 2000;
         input.value = value;
         input.dataset.field = name;
         input.required = name === 'Units number';
@@ -1460,29 +1589,40 @@ function renderContacts() {
     }
     el('contact-rows').replaceChildren(fragment);
 }
+function contactMergeTarget() {
+    if (!editingContact) return null;
+    const key=el('contact-name').value.trim().replace(/\s+/g,' ').toLocaleLowerCase();
+    return contacts.find(contact => contact.id!==editingContact.id && contact.role===el('contact-role').value && contact.name_key===key) || null;
+}
 function renderContactUnits() {
     const query = el('contact-unit-search').value.trim().toLocaleLowerCase();
     const roleField = el('contact-role').value === 'gm' ? 'GM' : 'Manager';
+    const merge=contactMergeTarget();
+    const keptUnits=new Set(merge?.unit_ids || []);
+    const selectionCount=() => new Set([...contactUnitSelection,...keptUnits]).size;
+    el('contact-merge-note').hidden=!merge;
+    el('contact-merge-note').textContent=merge ? 'This name already exists for this role. Saving will combine both entries, keep the existing contact’s units, and apply this name and phone number to all assigned units.' : '';
     const fragment = document.createDocumentFragment();
     for (const unit of units.filter(unit => [unitLabel(unit),unit.details['Town / City']].join(' ').toLocaleLowerCase().includes(query))) {
         const label = textElement('label','','contact-unit-option');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
-        checkbox.checked = contactUnitSelection.has(unit.id);
+        checkbox.checked = contactUnitSelection.has(unit.id) || keptUnits.has(unit.id);
+        checkbox.disabled = keptUnits.has(unit.id);
         checkbox.setAttribute('aria-label','Assign unit ' + unitLabel(unit));
         checkbox.addEventListener('change', () => {
             if (checkbox.checked) contactUnitSelection.add(unit.id);
             else contactUnitSelection.delete(unit.id);
-            el('contact-selected-count').textContent = contactUnitSelection.size + ' units selected';
+            el('contact-selected-count').textContent = selectionCount() + ' units selected';
         });
         const text = textElement('span');
-        text.append(textElement('strong',unitLabel(unit)),textElement('small','Current ' + (roleField === 'GM' ? 'GM' : 'manager') + ': ' + (unit.details[roleField] || 'Unassigned')));
+        text.append(textElement('strong',unitLabel(unit)),textElement('small','Current ' + (roleField === 'GM' ? 'GM' : 'manager') + ': ' + (unit.details[roleField] || 'Unassigned') + (keptUnits.has(unit.id) ? ' · retained when combined' : '')));
         label.append(checkbox,text);
         fragment.append(label);
     }
     if (!fragment.childNodes.length) fragment.append(textElement('p','No units match this search.','issue-meta'));
     el('contact-unit-options').replaceChildren(fragment);
-    el('contact-selected-count').textContent = contactUnitSelection.size + ' units selected';
+    el('contact-selected-count').textContent = selectionCount() + ' units selected';
 }
 function openContact(contact = null) {
     editingContact = contact;
@@ -1511,6 +1651,7 @@ el('contact-search').addEventListener('input',renderContacts);
 el('add-contact').addEventListener('click', () => openContact());
 el('contact-unit-search').addEventListener('input',renderContactUnits);
 el('contact-role').addEventListener('change',renderContactUnits);
+el('contact-name').addEventListener('input',renderContactUnits);
 el('contact-cancel').addEventListener('click', () => { if (!savingContact) el('contact-dialog').close(); });
 el('contact-dialog').addEventListener('cancel',event => { if (savingContact) event.preventDefault(); });
 el('contact-form').addEventListener('submit',async event => {
@@ -1523,7 +1664,8 @@ el('contact-form').addEventListener('submit',async event => {
     try {
         const response = await fetch('/api/maintenance/contacts' + (editingContact ? '/' + editingContact.id : ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
             role:el('contact-role').value,name:el('contact-name').value,phone:el('contact-phone').value,
-            unit_ids:[...contactUnitSelection],unit_revisions:Object.fromEntries(units.map(unit => [unit.id,unit.revision])),revision:editingContact?.revision})});
+            unit_ids:[...contactUnitSelection],unit_revisions:Object.fromEntries(units.map(unit => [unit.id,unit.revision])),revision:editingContact?.revision,
+            merge_revision:contactMergeTarget()?.revision})});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
         el('contact-dialog').close();
@@ -1533,6 +1675,7 @@ el('contact-form').addEventListener('submit',async event => {
         savingContact = false;
         controls.forEach(control => { control.disabled = false; });
         el('contact-role').disabled = Boolean(editingContact);
+        if (el('contact-dialog').open) renderContactUnits();
     }
 });
 el('contact-status-cancel').addEventListener('click', () => { if (!savingContactStatus) el('contact-status-dialog').close(); });

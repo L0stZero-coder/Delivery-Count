@@ -141,15 +141,24 @@ def save_contact(database, contact_id, values):
             raise ValueError("Keep this contact's role or create a separate contact for the other role.")
         duplicate = db.execute("SELECT * FROM maintenance_contacts WHERE role=? AND name_key=? AND id<>?",(role,key,contact_id or 0)).fetchone()
         if duplicate:
-            if duplicate["active"] and duplicate["name"]==name and duplicate["phone"]==phone and not contact_id:
+            if old:
+                merge_revision=values.get("merge_revision")
+                if merge_revision is not None and merge_revision!=duplicate["revision"]:
+                    return False
+            elif duplicate["active"] and duplicate["name"]==name and duplicate["phone"]==phone:
                 # A repeated create request may safely return the existing contact.
                 current_units = {row["id"] for row in db.execute("SELECT id,details FROM maintenance_units") if contact_key(json.loads(row["details"]).get(field,""))==key}
                 if current_units==selected:
                     return duplicate["id"]
-            raise ValueError("That name already exists for this role. Edit or restore the existing contact.")
+                raise ValueError("That name already exists for this role. Edit or restore the existing contact.")
+            else:
+                raise ValueError("That name already exists for this role. Edit or restore the existing contact.")
         unit_rows = db.execute("SELECT id,details,revision FROM maintenance_units").fetchall()
         if not selected.issubset({row["id"] for row in unit_rows}):
             raise ValueError("One of these units no longer exists. Reload the page.")
+        if old and duplicate:
+            # Keep the existing entry's assignments when a renamed contact is combined with it.
+            selected.update(unit["id"] for unit in unit_rows if contact_key(json.loads(unit["details"]).get(field,""))==duplicate["name_key"])
         changes = []
         for unit in unit_rows:
             details = json.loads(unit["details"])
@@ -160,7 +169,11 @@ def save_contact(database, contact_id, values):
                     return False
                 details[field]=desired
                 changes.append((json.dumps(details),unit["id"]))
-        if old:
+        if old and duplicate:
+            db.execute("UPDATE maintenance_contacts SET name=?,phone=?,active=1,revision=revision+1 WHERE id=?",(name,phone,duplicate["id"]))
+            db.execute("UPDATE maintenance_contacts SET active=0,revision=revision+1 WHERE id=?",(contact_id,))
+            contact_id=duplicate["id"]
+        elif old:
             db.execute("UPDATE maintenance_contacts SET name=?,name_key=?,phone=?,revision=revision+1 WHERE id=?",(name,key,phone,contact_id))
         else:
             contact_id = db.execute("INSERT INTO maintenance_contacts(role,name,name_key,phone) VALUES(?,?,?,?)",(role,name,key,phone)).lastrowid

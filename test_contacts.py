@@ -101,6 +101,8 @@ class ContactTests(unittest.TestCase):
             values=dict(role='manager',name='New Manager',phone='07700 900001',unit_ids=[1],unit_revisions={'1':0})
             manager_id=maintenance.save_contact(database,None,values)
             self.assertEqual(maintenance.save_contact(database,None,values),manager_id)  # Safe create retry.
+            with self.assertRaises(ValueError):
+                maintenance.save_contact(database,None,dict(values,unit_ids=[]))
             unit=maintenance.read_units(database)[0]
             changed=dict(unit['details'],Manager='Different Manager')
             self.assertTrue(maintenance.save_unit(database,1,dict(details=changed,revision=1)))
@@ -113,6 +115,37 @@ class ContactTests(unittest.TestCase):
             for changes in ({'role':'bad'},{'name':''},{'phone':'bad'},{'unit_ids':[999]},{'unit_ids':[True]}):
                 with self.assertRaises(ValueError):
                     maintenance.save_contact(database,None,dict(values,**changes))
+
+    def test_rename_to_existing_contact_combines_assignments_and_shared_updates(self):
+        for role in ('manager','gm'):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as folder:
+                database=self.make_database(folder)
+                if role=='gm':
+                    maintenance.save_contact(database,None,dict(role='gm',name='Other GM',phone='07700 900004',unit_ids=[2],unit_revisions={'2':0}))
+                contacts=[contact for contact in maintenance.read_contacts(database) if contact['role']==role]
+                source=next(contact for contact in contacts if contact['name'] in ('Original Manager','Original GM'))
+                target=next(contact for contact in contacts if contact['name'] in ('Other Manager','Other GM'))
+                issue_id=maintenance.save_issue(database,1,None,dict(description='Retain issue history',request_id=str(uuid.uuid4())))
+                units=maintenance.read_units(database)
+                values=dict(role=role,name=target['name'],phone='+44 7700 900005',unit_ids=[1],
+                            unit_revisions={str(unit['id']):unit['revision'] for unit in units},revision=source['revision'],merge_revision=target['revision'])
+                self.assertFalse(maintenance.save_contact(database,source['id'],dict(values,merge_revision=99)))
+                self.assertEqual(maintenance.save_contact(database,source['id'],values),target['id'])
+                field='Manager' if role=='manager' else 'GM'
+                units=maintenance.read_units(database)
+                self.assertTrue(all(unit['details'][field]==target['name'] for unit in units))
+                self.assertEqual(units[0]['issues'][0]['id'],issue_id)
+                contacts=maintenance.read_contacts(database)
+                combined=next(contact for contact in contacts if contact['id']==target['id'])
+                self.assertEqual(combined['unit_ids'],[1,2])
+                self.assertEqual(combined['phone'],values['phone'])
+                self.assertEqual(next(contact['active'] for contact in contacts if contact['id']==source['id']),0)
+                self.assertEqual(len([contact for contact in contacts if contact['active'] and contact['role']==role]),1)
+                changed=dict(values,name='Updated shared contact',phone='07700 900006',unit_ids=[1,2],revision=combined['revision'],
+                             unit_revisions={str(unit['id']):unit['revision'] for unit in units})
+                maintenance.save_contact(database,target['id'],changed)
+                self.assertTrue(all(unit['details'][field]=='Updated shared contact' for unit in maintenance.read_units(database)))
+                self.assertEqual(next(contact['phone'] for contact in maintenance.read_contacts(database) if contact['id']==target['id']),'07700 900006')
 
     def test_unit_photos_and_database_backup(self):
         with tempfile.TemporaryDirectory() as folder:

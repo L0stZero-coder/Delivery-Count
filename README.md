@@ -39,7 +39,7 @@ Maintenance opens on Planned repairs, followed by Resolved plans, Units and M/GM
 
 ## Managers, General Managers and unit images
 
-The **M/GM** tab beside Units holds manager and General Manager names, phone numbers and unit assignments. Existing names are populated once from the current units; use Edit to add their phone numbers. Add contacts, choose their role and tick the units they cover. Contacts can also be assigned using the Manager and General Manager lists in Edit unit information. Renaming a contact updates its assigned units. Unit edits and assignment changes detect concurrent edits before overwriting them.
+The **M/GM** tab beside Units holds manager and General Manager names, phone numbers and unit assignments. Existing names are populated once from the current units; use Edit to add their phone numbers. Add contacts, choose their role and tick the units they cover. Contacts can also be assigned using searchable Manager and General Manager dropdowns in Add Unit and Edit unit information. Search by name or phone number, then choose a match; arrow keys and Enter also work. Renaming a contact updates its assigned units. If an edited name matches an existing contact for the same role, the entries are combined, their unit assignments retained, and the updated phone number used across those units. The previous entry remains under Show removed. Unit edits and assignment changes detect concurrent edits before overwriting them.
 
 Remove unassigns a contact from its units and hides it from the active directory. Use **Show removed** and **Restore** to bring it back; then assign its units again. Issue histories are retained. A person may have separate Manager and General Manager entries.
 

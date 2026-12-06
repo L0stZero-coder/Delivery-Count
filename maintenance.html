@@ -152,6 +152,7 @@
 <form id="contact-form" class="issue-form">
 <div class="issue-dates"><label>Role<select id="contact-role"><option value="manager">Manager</option><option value="gm">General Manager</option></select></label><label>Name<input id="contact-name" maxlength="200" autocomplete="name" required></label></div>
 <label>Phone number<input id="contact-phone" type="tel" maxlength="60" autocomplete="tel" placeholder="e.g. 07700 900000" required></label>
+<p id="contact-merge-note" class="contact-merge-note" hidden></p>
 <section class="contact-assignments" aria-label="Assigned units"><h3>Assign units</h3><p class="issue-meta">Selecting a unit replaces its current contact for this role. Untick a unit to unassign it.</p>
 <label>Find units<input id="contact-unit-search" type="search" placeholder="Unit number, name or town"></label><p id="contact-selected-count" class="issue-meta"></p><div id="contact-unit-options"></div></section>
 <p id="contact-message" role="status"></p><div class="issue-actions"><button id="contact-cancel" class="secondary" type="button">Cancel</button><button id="contact-save" type="submit">Save contact</button></div>

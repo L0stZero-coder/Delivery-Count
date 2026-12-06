@@ -357,6 +357,22 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 }
 
 #maintenance-unit-filters[hidden], #maintenance-report-actions[hidden] { display:none; }
+.unit-contact-picker { position:relative; display:grid; gap:.35rem; min-width:0; align-self:start; }
+.unit-contact-control { position:relative; }
+.unit-contact-control > input { padding-right:4.5rem; }
+.unit-contact-control > button { position:absolute; top:3px; min-height:38px; width:30px; padding:0; border:0; background:transparent; color:#607d89; border-radius:5px; }
+.unit-contact-control > button:hover { color:#176a59; background:#eaf4f1; }
+.unit-contact-control > .unit-contact-clear { right:33px; font-size:1.2rem; }
+.unit-contact-clear[hidden] { display:none; }
+.unit-contact-control > .unit-contact-toggle { right:3px; }
+.unit-contact-toggle::after { content:''; display:block; margin:0 auto 4px; width:7px; height:7px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg); }
+.unit-contact-options { position:absolute; z-index:5; top:100%; left:0; right:0; max-height:220px; overflow-y:auto; padding:.3rem; background:#fff; border:1px solid #b8ccd4; border-radius:7px; box-shadow:0 7px 20px #12313b20; }
+.unit-contact-options[hidden] { display:none; }
+.unit-contact-option { display:block; width:100%; text-align:left; background:#fff; color:#254b5b; border-radius:5px; padding:.6rem .65rem; min-height:40px; font-size:.8125rem; font-weight:600; }
+.unit-contact-option small { display:block; color:#69818d; font-size:.75rem; font-weight:400; margin-top:.25rem; }
+.unit-contact-option:hover, .unit-contact-option[aria-selected="true"] { background:#eaf5ef; color:#165d4e; }
+.unit-contact-options p { padding:.6rem; margin:0; }
+.contact-merge-note { padding:.85rem 1rem; background:#edf5fa; border:1px solid #d2e3ed; border-radius:7px; color:#345f75; font-size:.8125rem; margin:0; }
 .contacts-directory { padding:0; overflow:hidden; border-color:#cbd9de; box-shadow:0 3px 14px #12313b06; }
 .contacts-controls { gap:1rem; }
 .contacts-controls > label:first-child { flex:1 1 220px; }
