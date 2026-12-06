@@ -190,5 +190,35 @@ class MaintenanceTests(unittest.TestCase):
 
 
 
+    def test_itemized_parts_calculation_and_legacy_records(self):
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "parts.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES ('test','{}')")
+            values = dict(description="Parts test", cost="10.00", request_id=str(uuid.uuid4()),
+                          parts=[{"name":"Hinge", "unit_cost":"2.15", "quantity":3},
+                                 {"name":"Bolt", "unit_cost":"0.10", "quantity":4}])
+            issue_id = maintenance.save_issue(database, 1, None, values)
+            record = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(record["parts_cost_pence"], 685)
+            self.assertEqual(record["final_cost_pence"], 1685)
+            self.assertEqual(record["parts"][0]["quantity"], 3)
+            self.assertEqual(record["parts"][1]["unit_cost_pence"], 10)
+            for quantity in (0, -1, 1.5, True):
+                with self.assertRaises(ValueError):
+                    maintenance.save_issue(database, 1, None, dict(values, parts=[{"name":"Part", "unit_cost":"1", "quantity":quantity}]))
+            maintenance.save_issue(database, 1, issue_id, dict(values, revision=0, parts=[]))
+            record = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(record["parts"], [])
+            self.assertEqual(record["final_cost_pence"], 1000)
+            legacy = dict(description="Existing", parts_used="Old part", parts_cost="12.34", request_id=str(uuid.uuid4()))
+            maintenance.save_issue(database, 1, None, legacy)
+            record = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(record["parts"], [{"name":"Old part", "quantity":1, "unit_cost_pence":1234}])
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -55,8 +55,9 @@ function openIssue(unit = null, issue = null) {
     el('issue-contact').value = issue?.contractor_contact || '';
     el('issue-instructions').value = issue?.instructions || '';
     el('issue-raised').value = issue?.raised_date || issue?.created_at?.slice(0,10) || todayIso();
-    el('issue-parts').value = issue?.parts_used || '';
-    el('issue-parts-cost').value = issue?.parts_cost_pence == null ? '' : (issue.parts_cost_pence / 100).toFixed(2);
+    el('issue-parts-list').replaceChildren();
+    for (const part of issue?.parts || []) addPartRow(part);
+    if (!issue?.parts?.length) addPartRow();
     el('invoice-files').value = '';
     el('invoice-attachments').replaceChildren();
     el('issue-cost').value = issue?.cost_pence == null ? '' : (issue.cost_pence / 100).toFixed(2);
@@ -296,8 +297,7 @@ el('issue-form').addEventListener('submit', async (event) => {
             invoice_reference: editing.issue?.invoice_reference || '',
             instructions: el('issue-instructions').value,
             raised_date: el('issue-raised').value,
-            parts_used: el('issue-parts').value,
-            parts_cost: el('issue-parts-cost').value,
+            parts: readPartRows(),
             description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
             assigned_to: el('issue-assignee').value,
             status: el('issue-status').value,
@@ -560,7 +560,7 @@ el('export-issues').addEventListener('click', () => {
         unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
         issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.raised_date || issue.created_at,issue.planned_date,issue.solved_date,
         issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : (issue.cost_pence/100).toFixed(2),
-        issue.parts_used, issue.parts_cost_pence == null ? '' : (issue.parts_cost_pence/100).toFixed(2),
+        issue.parts?.map(partDescription).join('; ') || '', issue.parts_cost_pence == null ? '' : (issue.parts_cost_pence/100).toFixed(2),
         issue.final_cost_pence == null ? '' : (issue.final_cost_pence/100).toFixed(2), issue.instructions,
         issue.attachments.map((file) => file.name).join('; '),
     ]));
@@ -711,19 +711,82 @@ el('issue-description').addEventListener('keydown', (event) => {
     input.setSelectionRange(caret, caret);
 });
 
+function addPartRow(part = null) {
+    const row = textElement('div', '', 'part-row');
+    const fields = [
+        ['Part name', 'part-name', 'text', part?.name || ''],
+        ['Unit cost (GBP)', 'part-unit-cost', 'number', part?.unit_cost_pence == null ? '' : (part.unit_cost_pence / 100).toFixed(2)],
+        ['Qty used', 'part-quantity', 'number', part?.quantity || 1],
+    ];
+    for (const [labelText, className, type, value] of fields) {
+        const label = textElement('label', labelText);
+        const input = document.createElement('input');
+        input.type = type;
+        input.className = className;
+        input.value = value;
+        if (className === 'part-name') input.maxLength = 500;
+        else {
+            input.min = className === 'part-quantity' ? '1' : '0';
+            input.max = className === 'part-quantity' ? '1000000' : '999999999';
+            input.step = className === 'part-quantity' ? '1' : '0.01';
+        }
+        input.addEventListener('input', updateFinalCost);
+        label.append(input);
+        row.append(label);
+    }
+    const total = textElement('div', '', 'part-line-total');
+    total.append(textElement('span', 'Line total'));
+    total.append(textElement('output', '£0.00'));
+    row.append(total);
+    const remove = textElement('button', 'Remove', 'secondary remove-part');
+    remove.type = 'button';
+    remove.addEventListener('click', () => { row.remove(); updateFinalCost(); });
+    row.append(remove);
+    el('issue-parts-list').append(row);
+}
+
+function readPartRows() {
+    return [...el('issue-parts-list').querySelectorAll('.part-row')].filter((row) =>
+        row.querySelector('.part-name').value.trim() || row.querySelector('.part-unit-cost').value || Number(row.querySelector('.part-quantity').value) !== 1
+    ).map((row) => ({
+        name: row.querySelector('.part-name').value,
+        unit_cost: row.querySelector('.part-unit-cost').value,
+        quantity: Number(row.querySelector('.part-quantity').value),
+    }));
+}
+
 function updateFinalCost() {
     const repair = Math.round(Number(el('issue-cost').value || 0) * 100);
-    const parts = Math.round(Number(el('issue-parts-cost').value || 0) * 100);
-    el('issue-final-cost').textContent = money.format((repair + parts) / 100);
+    let total = 0;
+    let incomplete = false;
+    for (const row of el('issue-parts-list').querySelectorAll('.part-row')) {
+        const name = row.querySelector('.part-name').value.trim();
+        const cost = row.querySelector('.part-unit-cost').value;
+        const quantity = Number(row.querySelector('.part-quantity').value);
+        const active = Boolean(name || cost || quantity !== 1);
+        const valid = !active || (name && cost !== '' && Number.isInteger(quantity) && quantity > 0 && Number(cost) >= 0);
+        const subtotal = active ? Math.round(Number(cost || 0) * 100) * quantity : 0;
+        row.querySelector('output').textContent = valid ? money.format(subtotal / 100) : 'Not set';
+        if (active && !valid) incomplete = true;
+        total += subtotal;
+    }
+    el('issue-parts-total').textContent = incomplete ? 'Not set' : money.format(total / 100);
+    el('issue-final-cost').textContent = incomplete ? 'Not set' : money.format((repair + total) / 100);
 }
 el('issue-cost').addEventListener('input', updateFinalCost);
-el('issue-parts-cost').addEventListener('input', updateFinalCost);
+el('add-part').addEventListener('click', () => { addPartRow(); updateFinalCost(); });
+
+function partDescription(part) {
+    return part.name + ' · ' + part.quantity + ' × ' + (part.unit_cost_pence == null ? 'cost not set' : money.format(part.unit_cost_pence / 100))
+        + (part.unit_cost_pence == null ? '' : ' = ' + money.format(part.quantity * part.unit_cost_pence / 100));
+}
 
 function issueCostText(issue) {
     const values = [];
     if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
-    if (issue.parts_used) values.push('Parts: ' + issue.parts_used);
+    if (issue.parts?.length) values.push('Parts: ' + issue.parts.map(partDescription).join('; '));
     if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
+    if (issue.parts_incomplete) values.push('Total not set — missing part cost');
     if (issue.final_cost_pence != null) values.push('Total ' + money.format(issue.final_cost_pence / 100));
     return values.join(' · ');
 }

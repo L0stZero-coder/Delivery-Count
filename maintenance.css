@@ -106,3 +106,19 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 .final-cost { align-self:end; padding:.7rem; background:#e4f3ef; border-radius:8px; display:flex; justify-content:space-between; gap:1rem; font-weight:650; }
 .invoice-upload { margin-top:1rem; }
 #invoice-attachments { padding-left:1rem; font-size:.85rem; }
+.parts-section { margin:1rem 0; border-top:1px solid #d8e4e6; padding-top:1rem; }
+.parts-heading { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.75rem; }
+.parts-heading h3 { font-size:1rem; margin:0; }
+.parts-heading button, .remove-part { min-height:34px; padding:.35rem .6rem; font-size:.8rem; }
+.part-row { display:grid; grid-template-columns:minmax(130px,2fr) minmax(95px,1fr) 75px minmax(85px,1fr) auto; gap:.65rem; align-items:end; padding:.75rem 0; border-top:1px solid #e3ebed; }
+.part-row label { font-size:.78rem; }
+.part-row input { min-height:38px; padding:.45rem; }
+.part-line-total { font-size:.78rem; display:grid; gap:.4rem; padding-bottom:.5rem; }
+.part-line-total output { font-weight:650; font-variant-numeric:tabular-nums; }
+.parts-total { display:flex; justify-content:flex-end; gap:1rem; margin-top:.75rem; font-size:.85rem; font-weight:650; }
+@media(max-width:650px) {
+ .part-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+ .part-row > label:first-child { grid-column:1 / -1; }
+ .part-line-total { align-self:center; padding:0; }
+ .remove-part { justify-self:end; }
+}

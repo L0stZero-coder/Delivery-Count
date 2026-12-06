@@ -43,6 +43,7 @@ def initialize(db):
         "maintenance_issues": {
             "instructions": "TEXT NOT NULL DEFAULT ''",
             "raised_date": "TEXT NOT NULL DEFAULT ''",
+            "parts": "TEXT",
             "parts_used": "TEXT NOT NULL DEFAULT ''",
             "parts_cost_pence": "INTEGER",
             "priority": "TEXT NOT NULL DEFAULT 'medium'",
@@ -86,7 +87,9 @@ def read_units(database):
         for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
             record = dict(row)
             record["raised_date"] = record["raised_date"] or record["created_at"][:10]
-            record["final_cost_pence"] = None if record["cost_pence"] is None and record["parts_cost_pence"] is None else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0)
+            record["parts"] = json.loads(record["parts"]) if record["parts"] is not None else legacy_parts(record)
+            record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
+            record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0)
             issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
         return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]),
                  "issues": issues.get(row["id"], [])}
@@ -112,6 +115,28 @@ def money_pence(value):
         raise ValueError("Enter a non-negative GBP cost with up to two decimal places.") from None
 
 
+def legacy_parts(record):
+    if not record["parts_used"] and record["parts_cost_pence"] is None:
+        return []
+    return [{"name": record["parts_used"] or "Previously recorded parts",
+             "quantity": 1, "unit_cost_pence": record["parts_cost_pence"]}]
+
+
+def parse_parts(values):
+    if not isinstance(values, list) or len(values) > 100:
+        raise ValueError("Use up to 100 parts.")
+    parts = []
+    for item in values:
+        if not isinstance(item, dict):
+            raise ValueError("Enter valid part details.")
+        name = str(item.get("name", "")).strip()
+        quantity = item.get("quantity")
+        if not name or len(name) > 500 or isinstance(quantity, bool) or not isinstance(quantity, int) or not 1 <= quantity <= 1000000:
+            raise ValueError("Each part needs a name and a positive whole-number quantity.")
+        parts.append({"name":name, "quantity":quantity, "unit_cost_pence":money_pence(item.get("unit_cost", ""))})
+    return parts
+
+
 def save_issue(database, unit_id, issue_id, values):
     description = str(values.get("description", "")).strip()
     assigned = str(values.get("assigned_to", "")).strip()
@@ -135,8 +160,16 @@ def save_issue(database, unit_id, issue_id, values):
     parts_cost = money_pence(values.get("parts_cost", ""))
     instructions = str(values.get("instructions", "")).strip()
     parts_used = str(values.get("parts_used", "")).strip()
+    parts_json = None
+    if "parts" in values:
+        parts = parse_parts(values["parts"])
+        parts_json = json.dumps(parts)
+        parts_used = ", ".join(part["name"] for part in parts)
+        parts_cost = None if not parts or any(part["unit_cost_pence"] is None for part in parts) else sum(part["quantity"] * part["unit_cost_pence"] for part in parts)
+        if (parts_cost or 0) + (cost_pence or 0) > 9007199254740991:
+            raise ValueError("The final cost is too large.")
     raised = valid_date(str(values.get("raised_date", date.today().isoformat())))
-    if not raised or len(instructions) > 5000 or len(parts_used) > 2000:
+    if not raised or len(instructions) > 5000 or (parts_json is None and len(parts_used) > 2000):
         raise ValueError("Enter a raised date, instructions up to 5,000 characters and parts up to 2,000 characters.")
     if not re.sub(r"(?m)^\s*\d+\.\s*", "", description).strip():
         raise ValueError("Describe at least one issue.")
@@ -147,14 +180,14 @@ def save_issue(database, unit_id, issue_id, values):
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?", (unit_id,)).fetchone():
             raise ValueError("Unit not found.")
-        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost)
+        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json)
         if issue_id:
             revision = values.get("revision")
             if not isinstance(revision, int):
                 raise ValueError("Reload the issue before saving.")
             changed = db.execute("""
                 UPDATE maintenance_issues SET description=?, assigned_to=?, status=?, planned_date=?,
-                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
+                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
             """, (*fields, issue_id, unit_id, revision)).rowcount
             if not changed:
                 return False
@@ -166,8 +199,8 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError("Reload the page before adding an issue.") from None
             db.execute("""
                 INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date,
-                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, request_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(request_id) DO NOTHING
             """, (unit_id, *fields, request_id))
             issue_id = db.execute("SELECT id FROM maintenance_issues WHERE request_id=?", (request_id,)).fetchone()[0]

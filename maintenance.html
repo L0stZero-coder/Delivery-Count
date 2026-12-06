@@ -54,10 +54,14 @@
 </div>
 <details class="issue-costs"><summary>Contractor, cost and invoice</summary><div class="issue-dates">
 <label>Contractor<input id="issue-contractor" maxlength="500"></label><label>Contractor contact<input id="issue-contact" maxlength="500"></label>
-<label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label><label>Part(s) used<input id="issue-parts" maxlength="2000" placeholder="Part name or description"></label>
-<label>Parts cost (GBP)<input id="issue-parts-cost" type="number" min="0" max="999999999" step="0.01"></label>
-<div class="final-cost"><span>Final total (GBP)</span><output id="issue-final-cost">£0.00</output></div>
+<label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label>
 </div>
+<section class="parts-section" aria-label="Parts used">
+<div class="parts-heading"><h3>Parts used</h3><button id="add-part" class="secondary" type="button">Add part</button></div>
+<div id="issue-parts-list"></div>
+<div class="parts-total"><span>Parts total (GBP)</span><output id="issue-parts-total">£0.00</output></div>
+</section>
+<div class="final-cost"><span>Final total (GBP)</span><output id="issue-final-cost">£0.00</output></div>
 <label class="invoice-upload">Invoice attachment<input id="invoice-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"></label>
 <ul id="invoice-attachments"></ul>
 </details>
