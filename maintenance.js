@@ -194,6 +194,16 @@ function renderUnits() {
             else if (field === 'Unit name') {
                 cell.append(textElement('strong',unit.details[field] || 'Unnamed unit','unit-directory-name'));
                 cell.append(textElement('span',[unit.details['Units number'],unit.details['Town / City'],unit.details['Post code']].filter(Boolean).join(' · '),'unit-mobile-meta'));
+            } else if (['Manager','GM'].includes(field)) {
+                const staff = textElement('div','','unit-staff-contact');
+                staff.append(textElement('span',unit.details[field] || '—','unit-staff-name'));
+                const contact = findUnitContact(field,unit.details[field]);
+                if (contact?.phone) {
+                    const phone = phoneLink(contact.phone,'unit-phone-tag');
+                    phone.setAttribute('aria-label','Call ' + contact.name + ' on ' + contact.phone);
+                    staff.append(phone);
+                }
+                cell.append(staff);
             } else cell.textContent = unit.details[field] || '—';
         }
         const unresolved = unit.issues.filter((issue) => issue.status !== 'solved').length;
