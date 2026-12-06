@@ -29,9 +29,16 @@
 <p id="unit-count" role="status"></p><p id="refresh-status" class="issue-meta" role="status">Updates every 3 seconds.</p>
 </section>
 <p id="page-message" role="status">Loading units…</p>
-<div id="units" class="table-scroll units-list" tabindex="0" aria-label="Units list">
-<table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
-</div><div id="repair-workspace" class="repair-workspace" hidden>
+<section id="units" class="card unit-directory" aria-labelledby="units-title" hidden>
+<div class="repair-queue-header"><div><p class="repair-eyebrow">UNIT DIRECTORY</p><h2 id="units-title">Units</h2><p>Unit information, ownership and maintenance history.</p></div><span id="unit-directory-count" class="repair-queue-count"></span></div>
+<div class="repair-queue-toolbar"><div class="repair-focus" role="group" aria-label="Unit directory view">
+<button type="button" data-unit-focus="all" aria-pressed="true">All units <span id="unit-focus-all">0</span></button>
+<button type="button" data-unit-focus="attention" aria-pressed="false">Needs attention <span id="unit-focus-attention">0</span></button>
+<button type="button" data-unit-focus="clear" aria-pressed="false">No open issues <span id="unit-focus-clear">0</span></button>
+</div><label class="repair-sort">Sort by<select id="unit-directory-sort"><option value="number">Unit number</option><option value="name">Unit name A–Z</option><option value="town">Town / City</option></select></label></div>
+<div class="table-scroll units-list" tabindex="0" aria-label="Units list">
+<table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Kiosk type</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
+</div><div class="repair-queue-footer">Select View details for unit information and maintenance history.</div></section><div id="repair-workspace" class="repair-workspace" hidden>
 <section id="repairs" class="card" aria-labelledby="repair-title">
 <div class="repair-queue-header"><div><p class="repair-eyebrow">MAINTENANCE WORK QUEUE</p><h2 id="repair-title">Planned repairs</h2><p>Track outstanding work. Keep every unit moving.</p></div><span id="repair-queue-count" class="repair-queue-count"></span></div>
 <div class="repair-queue-toolbar"><div class="repair-focus" role="group" aria-label="Repair queue view">
@@ -48,7 +55,12 @@
 <div class="issue-schedule-columns"><div><h3>Resolved</h3><ul id="schedule-resolved" class="issue-schedule-list"></ul></div><div><h3>Open / Postponed</h3><ul id="schedule-pending" class="issue-schedule-list"></ul></div></div>
 <p class="issue-meta">Latest 8 resolved issues and next 8 pending issues. Select a unit name to view its issue.</p>
 </section></div>
-<section id="resolved" class="card" hidden><h2>Resolved plans</h2><p class="issue-meta">Select a unit to view its resolved issues.</p><div id="resolved-list"></div></section>
+<section id="resolved" class="card" aria-labelledby="resolved-title" hidden>
+<div class="repair-queue-header"><div><p class="repair-eyebrow">COMPLETED MAINTENANCE</p><h2 id="resolved-title">Resolved plans</h2><p>A clear record of completed work and resolution dates.</p></div><span id="resolved-queue-count" class="repair-queue-count"></span></div>
+<div class="repair-queue-toolbar"><div class="resolved-overview"><div><span>Resolved issues</span><strong id="resolved-issue-count">0</strong></div><div><span>Units</span><strong id="resolved-unit-count">0</strong></div><div><span>Latest resolution</span><strong id="resolved-latest-date">—</strong></div></div>
+<label class="repair-sort">Sort by<select id="resolved-sort"><option value="recent">Latest resolution</option><option value="unit">Unit name A–Z</option></select></label></div>
+<div class="repair-queue-caption"><span>UNIT / COMPLETED WORK</span><span>RESOLUTION DATE</span></div>
+<div id="resolved-list"></div><div class="repair-queue-footer">Select a unit to review completed issues, repair costs and supporting evidence.</div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>

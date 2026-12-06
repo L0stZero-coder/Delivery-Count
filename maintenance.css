@@ -64,7 +64,7 @@
 .units-list th { background:#edf4f4; }
 .units-list th, .units-list td { padding:.65rem .85rem; }
 .units-list td { white-space:normal; }
-.units-list td:nth-child(2), .units-list td:nth-child(6), .units-list td:nth-child(7) { white-space:nowrap; }
+.units-list td:nth-child(2), .units-list td:nth-child(7), .units-list td:nth-child(8) { white-space:nowrap; }
 .units-list td:nth-child(3) { font-weight:650; }
 .unit-toggle { min-height:32px; padding:.3rem .65rem; font-size:.8rem; }
 .units-list .unit-detail-row > td { padding:0; background:#f7fafa; white-space:normal; }
@@ -152,7 +152,7 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 
 /* Planned repairs: an operational queue with expandable unit work orders. */
 .repair-workspace { grid-template-columns:minmax(0,1.65fr) minmax(360px,1fr); gap:1.25rem; }
-#repairs { padding:0; overflow:hidden; border-color:#cbd9de; box-shadow:0 3px 14px #12313b06; }
+:is(#repairs, #resolved) { padding:0; overflow:hidden; border-color:#cbd9de; box-shadow:0 3px 14px #12313b06; }
 .repair-queue-header { padding:1.5rem 1.6rem; background:#16343f; color:#fff; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; }
 .repair-queue-header .repair-eyebrow { color:#9ed4c8; font-size:.7rem; font-weight:750; letter-spacing:.13em; margin:0 0 .5rem; }
 .repair-queue-header h2 { font-size:1.55rem; letter-spacing:-.025em; color:#fff; }
@@ -168,42 +168,42 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 .repair-sort { display:flex; align-items:center; gap:.5rem; color:#5b6e77; font-size:.75rem; font-weight:500; }
 .repair-sort select { width:auto; min-height:36px; font-size:.8125rem; padding:.35rem .55rem; border-color:#cbd7dc; border-radius:6px; color:#243e48; }
 .repair-queue-caption { display:flex; justify-content:space-between; gap:1rem; background:#f7f9fa; padding:.7rem 1.5rem; border-bottom:1px solid #e1e8eb; color:#667c86; font-size:.6875rem; letter-spacing:.07em; font-weight:750; }
-#repairs .repair-unit { border:0; border-bottom:1px solid #e1e8eb; }
-#repairs .repair-unit:last-child { border-bottom:0; }
-#repairs .repair-unit-summary { display:grid; grid-template-columns:minmax(0,1fr) auto 12px; align-items:center; gap:1.25rem; list-style:none; padding:1.15rem 1.5rem; border-left:3px solid transparent; font-weight:400; transition:background .12s; }
-#repairs .repair-unit-summary::-webkit-details-marker { display:none; }
-#repairs .repair-unit-summary::marker { content:''; }
-#repairs .repair-unit-summary:hover { background:#f6faf9; }
-#repairs .repair-unit[open] > .repair-unit-summary { background:#eef6f4; border-left-color:#197562; }
-#repairs .repair-overdue > .repair-unit-summary { border-left-color:#bf4e3b; }
+:is(#repairs, #resolved) .repair-unit { border:0; border-bottom:1px solid #e1e8eb; }
+:is(#repairs, #resolved) .repair-unit:last-child { border-bottom:0; }
+:is(#repairs, #resolved) .repair-unit-summary { display:grid; grid-template-columns:minmax(0,1fr) auto 12px; align-items:center; gap:1.25rem; list-style:none; padding:1.15rem 1.5rem; border-left:3px solid transparent; font-weight:400; transition:background .12s; }
+:is(#repairs, #resolved) .repair-unit-summary::-webkit-details-marker { display:none; }
+:is(#repairs, #resolved) .repair-unit-summary::marker { content:''; }
+:is(#repairs, #resolved) .repair-unit-summary:hover { background:#f6faf9; }
+:is(#repairs, #resolved) .repair-unit[open] > .repair-unit-summary { background:#eef6f4; border-left-color:#197562; }
+:is(#repairs, #resolved) .repair-overdue > .repair-unit-summary { border-left-color:#bf4e3b; }
 .repair-unit-identity { display:grid; gap:.4rem; min-width:0; }
 .repair-unit-identity strong { font-size:.9375rem; font-weight:700; color:#153542; line-height:1.45; overflow-wrap:anywhere; }
 .repair-unit-subtitle { color:#677b85; font-size:.8125rem; line-height:1.5; }
 .repair-unit-schedule { display:grid; gap:.4rem; justify-items:end; }
-#repairs .delivery-tag { font-size:.75rem; padding:.25rem .45rem; border-radius:4px; }
+:is(#repairs, #resolved) .delivery-tag { font-size:.75rem; padding:.25rem .45rem; border-radius:4px; }
 .repair-next-date { color:#5a707c; font-size:.8125rem; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .repair-needs-attention { color:#a43929; font-weight:650; }
 .repair-disclosure { width:8px; height:8px; border-right:1.5px solid #71868f; border-bottom:1.5px solid #71868f; transform:rotate(-45deg); transition:transform .12s; }
 .repair-unit[open] .repair-disclosure { transform:rotate(45deg); }
-#repairs .repair-issues { padding:.1rem 1.5rem .25rem; background:#f6f8fa; border-top:1px solid #dce7e8; }
-#repairs .repair-issue { display:block; margin:1rem 0; padding:1.15rem; background:#fff; border:1px solid #d9e3e7; border-radius:8px; }
-#repairs .repair-issue-content { min-width:0; }
-#repairs .repair-issue-heading { gap:.5rem; margin-bottom:1rem; }
+:is(#repairs, #resolved) .repair-issues { padding:.1rem 1.5rem .25rem; background:#f6f8fa; border-top:1px solid #dce7e8; }
+:is(#repairs, #resolved) .repair-issue { display:block; margin:1rem 0; padding:1.15rem; background:#fff; border:1px solid #d9e3e7; border-radius:8px; }
+:is(#repairs, #resolved) .repair-issue-content { min-width:0; }
+:is(#repairs, #resolved) .repair-issue-heading { gap:.5rem; margin-bottom:1rem; }
 .repair-reference { color:#647b86; font-size:.75rem; font-weight:650; margin-right:.25rem; font-variant-numeric:tabular-nums; }
-#repairs .repair-issue-heading .issue-edit { margin:0 0 0 auto; min-height:34px; background:#176a59; color:white; font-size:.8125rem; border-radius:6px; }
-#repairs .repair-issue-heading .issue-edit:hover { background:#0f5245; }
-#repairs .repair-issue-content > .repair-description { font-size:1rem; line-height:1.7; color:#1b3441; margin:.5rem 0 1.1rem; }
+:is(#repairs, #resolved) .repair-issue-heading .issue-edit { margin:0 0 0 auto; min-height:34px; background:#176a59; color:white; font-size:.8125rem; border-radius:6px; }
+:is(#repairs, #resolved) .repair-issue-heading .issue-edit:hover { background:#0f5245; }
+:is(#repairs, #resolved) .repair-issue-content > .repair-description { font-size:1rem; line-height:1.7; color:#1b3441; margin:.5rem 0 1.1rem; }
 .repair-info { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.85rem; }
 .repair-info-field { display:grid; align-content:start; gap:.4rem; min-width:0; }
 .repair-info-field dt { font-size:.75rem; font-weight:500; }
 .repair-info-field dd { font-size:.875rem; font-weight:600; line-height:1.5; }
-#repairs .repair-info { margin:1rem 0; padding:1rem 0; border-block:1px solid #edf1f3; }
+:is(#repairs, #resolved) .repair-info { margin:1rem 0; padding:1rem 0; border-block:1px solid #edf1f3; }
 .repair-instructions { background:#f2f7fa; border-left:3px solid #6d99ae; border-radius:0 5px 5px 0; padding:.75rem 1rem; margin:1rem 0; }
 .repair-instructions strong { color:#365b6e; font-size:.75rem; }
 .repair-instructions .repair-description { margin:.35rem 0 0; font-size:.875rem; line-height:1.6; }
-#repairs .repair-media { padding-top:.75rem; gap:.75rem; }
-#repairs .repair-attachment { width:min(200px,100%); }
-#repairs .repair-attachment img, #repairs .repair-attachment video { width:100%; height:130px; }
+:is(#repairs, #resolved) .repair-media { padding-top:.75rem; gap:.75rem; }
+:is(#repairs, #resolved) .repair-attachment { width:min(200px,100%); }
+:is(#repairs, #resolved) .repair-attachment img, :is(#repairs, #resolved) .repair-attachment video { width:100%; height:130px; }
 .repair-queue-footer { border-top:1px solid #e1e8eb; padding:.85rem 1.5rem; background:#fbfcfc; color:#6c8089; font-size:.75rem; }
 .repair-empty { padding:2.5rem 1.5rem; text-align:center; }
 .repair-empty strong { font-size:1rem; color:#314e5b; }
@@ -215,15 +215,113 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 @media(max-width:650px) {
  .repair-queue-header { padding:1.25rem 1rem; }
  .repair-queue-toolbar, .repair-queue-caption, .repair-queue-footer { padding-inline:1rem; }
- #repairs .repair-unit-summary { padding:1rem; gap:.75rem; }
- #repairs .repair-issues { padding:.1rem .65rem; }
- #repairs .repair-issue { padding:1rem .8rem; }
+ :is(#repairs, #resolved) .repair-unit-summary { padding:1rem; gap:.75rem; }
+ :is(#repairs, #resolved) .repair-issues { padding:.1rem .65rem; }
+ :is(#repairs, #resolved) .repair-issue { padding:1rem .8rem; }
  .repair-info { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .repair-unit-schedule { max-width:145px; }
  .repair-next-date { white-space:normal; text-align:right; }
  .repair-queue-caption { font-size:.625rem; }
  .repair-focus { gap:.2rem; }
  .repair-focus button { padding:.4rem .5rem; }
- #repairs .repair-issue-heading .issue-edit { margin-left:0; }
+ :is(#repairs, #resolved) .repair-issue-heading .issue-edit { margin-left:0; }
 }
-@media(prefers-reduced-motion:reduce) { #repairs .repair-unit-summary, .repair-disclosure { transition:none; } }
+@media(prefers-reduced-motion:reduce) { :is(#repairs, #resolved) .repair-unit-summary, .repair-disclosure { transition:none; } }
+
+/* Completed work and the unit directory share the operational panel system. */
+.resolved-overview { display:flex; align-items:center; flex-wrap:wrap; gap:1.5rem; }
+.resolved-overview > div { display:grid; gap:.3rem; padding-right:1.5rem; border-right:1px solid #e0e8eb; }
+.resolved-overview > div:last-child { border:0; padding:0; }
+.resolved-overview span { color:#667c86; font-size:.75rem; }
+.resolved-overview strong { color:#234550; font-size:1rem; font-weight:700; font-variant-numeric:tabular-nums; }
+#resolved .repair-unit-schedule .tag-solved { background:#e0f2e8; color:#216348; }
+.unit-directory { padding:0; border-color:#cbd9de; overflow:hidden; box-shadow:0 3px 14px #12313b06; }
+.unit-directory .units-list { border:0; border-radius:0; }
+.unit-directory .units-list table { min-width:850px; }
+.unit-directory .units-list thead { font-size:.6875rem; letter-spacing:.06em; text-transform:uppercase; }
+.unit-directory .units-list th { color:#667c86; background:#f7f9fa; padding:1rem; border-bottom:1px solid #dae4e8; font-weight:750; }
+.unit-directory .units-list td { padding:1rem; font-size:.875rem; color:#4c6470; }
+.unit-directory .units-list tbody tr { background:#fff; }
+.unit-directory .units-list .unit-directory-row { transition:background .12s; }
+.unit-directory .units-list .unit-directory-row:hover { background:#f7fafb; }
+.unit-directory .units-list .unit-directory-row:has(input:checked) { background:#eaf5f1; }
+.unit-directory .unit-number-label { display:inline-block; padding:.25rem .5rem; border:1px solid #dce5e9; border-radius:5px; color:#335767; background:#f7f9fb; font-size:.8125rem; font-weight:650; font-variant-numeric:tabular-nums; }
+.unit-directory .unit-directory-name { color:#173c4a; font-size:.9375rem; font-weight:650; line-height:1.5; }
+.unit-mobile-meta { display:none; }
+.unit-state { display:inline-block; padding:.25rem .5rem; border-radius:4px; font-size:.75rem; font-weight:650; line-height:1.4; }
+.unit-state-attention { color:#92500c; background:#fff0da; }
+.unit-state-clear { color:#246448; background:#e8f4ed; }
+.unit-issue-total { display:block; color:#7b8e98; font-size:.75rem; margin-top:.3rem; font-weight:400; }
+.unit-directory button.unit-toggle { background:#f1f5f7; color:#385968; border:1px solid #d6e1e6; font-weight:650; border-radius:6px; min-height:34px; }
+.unit-directory button.unit-toggle:hover { background:#e4eef2; }
+.unit-directory button.unit-toggle.has-unresolved { background:#a55312; color:#fff; border-color:#a55312; box-shadow:none; }
+.unit-directory button.unit-toggle.has-unresolved:hover { background:#843e09; }
+.unit-directory .units-list .unit-row-expanded { background:#eef5f7; }
+.unit-directory .units-list .unit-directory-row > td:first-child { border-left:3px solid transparent; }
+.unit-directory .units-list .unit-row-expanded > td:first-child { border-left-color:#197562; }
+.unit-directory .units-list .unit-detail-row > td { padding:0; background:#f3f7f9; }
+.unit-directory .unit-expanded { grid-template-columns:minmax(260px,1fr) minmax(0,1.65fr); gap:1.25rem; padding:1.5rem; min-width:0; }
+.unit-profile-header { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; padding:.15rem 0 .4rem; }
+.unit-profile-eyebrow { display:block; font-size:.6875rem; letter-spacing:.12em; color:#64808d; font-weight:750; margin-bottom:.35rem; }
+.unit-profile-header h3 { margin:0; font-size:1.2rem; color:#173c4a; font-weight:700; line-height:1.5; }
+.unit-profile-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+.unit-directory .unit-expanded .unit-profile-actions button { margin:0; min-height:34px; border:1px solid #c9dce1; background:#fff; border-radius:6px; color:#315b69; }
+.unit-information-panel, .unit-history-panel { align-self:start; min-width:0; border:1px solid #d9e3e8; border-radius:8px; background:#fff; overflow:hidden; }
+.unit-directory .unit-expanded > details > summary { padding:1rem; font-size:.875rem; color:#284d5c; background:#f9fbfc; border-bottom:1px solid #e4ebee; }
+.unit-information-group { padding:1.1rem; border-bottom:1px solid #e7edef; }
+.unit-information-group:last-child { border:0; }
+.unit-information-group h3 { margin:0 0 .9rem; color:#365a69; font-size:.6875rem; letter-spacing:.07em; text-transform:uppercase; font-weight:750; }
+.unit-directory .unit-data { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin:0; }
+.unit-information-field { min-width:0; display:grid; gap:.35rem; align-content:start; }
+.unit-directory .unit-data dt { color:#748892; font-size:.75rem; line-height:1.5; }
+.unit-directory .unit-data dd { color:#284754; font-size:.875rem; font-weight:550; line-height:1.6; }
+.unit-directory .unit-data a { color:#176b5d; }
+.unit-directory .unit-issues { padding:0 1.1rem; }
+.unit-directory .unit-issues li { padding:1.2rem 0; }
+.unit-directory .unit-issues li:first-child { border-top:0; }
+.unit-history-heading { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; margin-bottom:.8rem; }
+.unit-directory .unit-history-heading .delivery-tag { margin:0; padding:.25rem .45rem; font-size:.75rem; border-radius:4px; }
+.unit-directory .unit-history-heading .issue-edit { margin:0 0 0 auto; background:#176a59; color:#fff; border-radius:6px; min-height:32px; }
+.unit-directory .unit-issues .unit-history-description { font-size:1rem; color:#243e4c; line-height:1.7; margin:.8rem 0; }
+.unit-directory .unit-issues .repair-info { margin:1rem 0; padding:1rem 0; border-block:1px solid #edf1f3; }
+.unit-directory .unit-issues .repair-instructions p { font-size:.875rem; line-height:1.6; margin:.35rem 0 0; }
+.unit-directory .unit-history-panel > .issue-meta { padding:1rem; margin:0; }
+@media(max-width:1100px) {
+ .unit-directory .unit-expanded { grid-template-columns:minmax(0,1fr); }
+ .unit-directory .unit-issues .repair-info { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:650px) {
+ .resolved-overview { gap:.75rem 1rem; }
+ .resolved-overview > div { padding-right:1rem; }
+ .resolved-overview strong { font-size:.875rem; }
+ .unit-directory .units-list table { min-width:0; table-layout:fixed; }
+ .unit-directory .units-list table, .unit-directory .units-list thead, .unit-directory .units-list tbody { display:block; width:100%; }
+ .unit-directory .units-list tr:not(.unit-detail-row) { display:grid; grid-template-columns:24px minmax(0,1fr) 46px 70px 62px; align-items:center; }
+ .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td) { min-width:0; width:auto; display:block; }
+ .unit-directory .units-list .unit-detail-row { display:block; width:100%; }
+ .unit-directory .units-list .unit-detail-row > td { display:block; width:100%; }
+ .unit-directory .units-list th { font-size:.625rem; padding:.75rem .45rem; letter-spacing:0; }
+ .unit-directory .units-list td { padding:.8rem .45rem; }
+ .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td):nth-child(2),
+ .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td):nth-child(5),
+ .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td):nth-child(6) { display:none; }
+ .unit-directory .units-list :is(th,td):first-child { width:32px; }
+ .unit-directory .units-list :is(th,td):nth-child(7) { width:auto; white-space:normal; }
+ .unit-directory .units-list :is(th,td):nth-child(8) { width:auto; }
+ .unit-directory .units-list th:first-child { font-size:0; }
+ .unit-directory .units-list :is(th,td):nth-child(4) { font-size:.6875rem; white-space:normal; overflow-wrap:anywhere; }
+ .unit-directory .units-list .unit-detail-row > td:first-child { width:auto; }
+ .unit-directory .unit-directory-name { font-size:.8125rem; overflow-wrap:anywhere; }
+ .unit-mobile-meta { display:block; font-size:.6875rem; color:#7a8e97; line-height:1.5; margin-top:.35rem; font-weight:400; overflow-wrap:anywhere; }
+ .unit-directory .unit-state { font-size:.6875rem; padding:.2rem .3rem; }
+ .unit-directory .unit-issue-total { font-size:.625rem; }
+ .unit-directory button.unit-toggle { font-size:.6875rem; padding:.3rem .4rem; white-space:normal; }
+ .unit-directory .unit-expanded { padding:1rem .65rem; gap:1rem; }
+ .unit-directory .unit-profile-header h3 { font-size:1rem; }
+ .unit-directory .unit-information-group { padding:1rem .8rem; }
+ .unit-directory .unit-data { gap:.85rem; }
+ .unit-directory .unit-issues { padding:0 .8rem; }
+ .unit-directory .unit-history-heading .issue-edit { margin-left:0; }
+ .unit-directory .unit-issues .repair-info { grid-template-columns:minmax(0,1fr); }
+}
+@media(prefers-reduced-motion:reduce) { .unit-directory .units-list .unit-directory-row { transition:none; } }

@@ -15,6 +15,9 @@ let refreshing = false;
 let view = 'repairs';
 let repairFocus = 'all';
 let repairOrder = 'attention';
+let resolvedOrder = 'recent';
+let unitFocus = 'all';
+let unitOrder = 'number';
 let matchedUnits = [];
 let matchedIssues = [];
 let editingUnit;
@@ -135,7 +138,20 @@ function renderUnits() {
         if (matches) matchedIssues.push(...issues.map((issue) => ({unit, issue})));
         return matches;
     });
-    const matches = matchedUnits;
+    const directoryMatches = matchedUnits;
+    for (const focus of ['all','attention','clear']) {
+        el('unit-focus-' + focus).textContent = directoryMatches.filter(unit => matchesUnitFocus(unit,focus)).length;
+    }
+    if (view === 'units') {
+        matchedUnits = matchedUnits.filter(unit => matchesUnitFocus(unit));
+        const ids = new Set(matchedUnits.map(unit => unit.id));
+        matchedIssues = matchedIssues.filter(({unit}) => ids.has(unit.id));
+    }
+    const unitSortField = {number:'Units number',name:'Unit name',town:'Town / City'}[unitOrder];
+    const matches = [...matchedUnits].sort((a,b) => (a.details[unitSortField] || '').localeCompare(b.details[unitSortField] || '', 'en', {numeric:true})
+        || a.details['Units number'].localeCompare(b.details['Units number'],'en',{numeric:true}));
+    if (view === 'units') matchedUnits = matches;
+    el('unit-directory-count').textContent = matches.length + ' of ' + units.length + ' units';
     const allIssues = units.flatMap((unit) => unit.issues);
     for (const statusName of ['open', 'postponed', 'solved']) {
         el('count-' + statusName).textContent = allIssues.filter((issue) => issue.status === statusName).length;
@@ -150,11 +166,21 @@ function renderUnits() {
         const row = document.createElement('tr');
         const select = row.insertCell();
         select.append(selectionBox(selectedUnits, unit.id, 'Select unit ' + unit.details['Units number']));
-        for (const field of ['Units number', 'Unit name', 'Town / City', 'Manager']) {
-            row.insertCell().textContent = unit.details[field] || '—';
+        row.className = 'unit-directory-row';
+        for (const field of ['Units number', 'Unit name', 'Kiosk type', 'Town / City', 'Manager']) {
+            const cell = row.insertCell();
+            if (field === 'Units number') cell.append(textElement('span',unit.details[field] || '—','unit-number-label'));
+            else if (field === 'Unit name') {
+                cell.append(textElement('strong',unit.details[field] || 'Unnamed unit','unit-directory-name'));
+                cell.append(textElement('span',[unit.details['Units number'],unit.details['Town / City']].filter(Boolean).join(' · '),'unit-mobile-meta'));
+            } else cell.textContent = unit.details[field] || '—';
         }
         const unresolved = unit.issues.filter((issue) => issue.status !== 'solved').length;
-        row.insertCell().textContent = unit.issues.length ? unresolved + ' unresolved / ' + unit.issues.length + ' total' : 'No issues';
+        if (unresolved) row.classList.add('unit-needs-attention');
+        if (expandedUnits.has(unit.id)) row.classList.add('unit-row-expanded');
+        const issueCell = row.insertCell();
+        issueCell.append(textElement('span',unresolved ? unresolved + ' unresolved' : 'All clear','unit-state ' + (unresolved ? 'unit-state-attention' : 'unit-state-clear')));
+        issueCell.append(textElement('span',unit.issues.length + ' recorded','unit-issue-total'));
         const toggle = textElement('button', expandedUnits.has(unit.id) ? 'Hide details' : 'View details', 'secondary unit-toggle');
         if (unresolved) {
             toggle.classList.add('has-unresolved');
@@ -170,7 +196,7 @@ function renderUnits() {
         detailRow.hidden = !expandedUnits.has(unit.id);
         detailRow.className = 'unit-detail-row';
         const detailCell = detailRow.insertCell();
-        detailCell.colSpan = 7;
+        detailCell.colSpan = 8;
         const card = textElement('div', '', 'unit-expanded');
         detailCell.append(card);
         toggle.addEventListener('click', () => {
@@ -180,46 +206,85 @@ function renderUnits() {
             else expandedUnits.delete(unit.id);
             toggle.textContent = open ? 'Hide details' : 'View details';
             toggle.setAttribute('aria-expanded', String(open));
+            row.classList.toggle('unit-row-expanded',open);
         });
         const details = document.createElement('details');
-        details.open = openSections.get(detailRow.id)?.[0] || false;
+        details.className = 'unit-information-panel';
+        details.open = openSections.get(detailRow.id)?.[0] ?? true;
         details.append(textElement('summary', 'Unit information'));
-        const fields = textElement('dl', '', 'unit-data');
-        for (const [name, value] of unitInformation(unit)) {
-            fields.append(textElement('dt', name));
-            const field = textElement('dd', value || '—');
-            if (name === 'Virtual view link' && /^https?:\/\//i.test(value)) {
-                const link = textElement('a', 'Open virtual view');
-                link.href = value;
-                link.target = '_blank';
-                link.rel = 'noopener noreferrer';
-                field.replaceChildren(link);
+        const information = unitInformation(unit);
+        const sections = [
+            ['People & ownership',['Unit in-charge','Manager','GM','TG/PRTNR']],
+            ['Location',['Address line 1','Town / City','County','Post code','Country']],
+            ['Unit details',information.map(([name]) => name).filter(name => !['Unit in-charge','Manager','GM','TG/PRTNR','Address line 1','Town / City','County','Post code','Country'].includes(name))],
+        ];
+        for (const [title,names] of sections) {
+            const entries = information.filter(([name]) => names.includes(name));
+            if (!entries.length) continue;
+            const section = textElement('section','','unit-information-group');
+            section.append(textElement('h3',title));
+            const fields = textElement('dl','','unit-data');
+            for (const [name,value] of entries) {
+                const pair = textElement('div','','unit-information-field');
+                const field = textElement('dd',value || '—');
+                if (name === 'Virtual view link' && /^https?:\/\//i.test(value)) {
+                    const link = textElement('a','Open virtual view');
+                    link.href = value;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    field.replaceChildren(link);
+                }
+                pair.append(textElement('dt',name),field);
+                fields.append(pair);
             }
-            fields.append(field);
+            section.append(fields);
+            details.append(section);
         }
         const editUnit = textElement('button', 'Edit unit information', 'secondary issue-edit');
         editUnit.addEventListener('click', () => openUnit(unit));
         const print = textElement('button', 'Print unit history', 'secondary issue-edit');
         print.addEventListener('click', () => printUnit(unit));
-        details.append(fields, editUnit, print);
+        const profileHeader = textElement('div','','unit-profile-header');
+        const profileIdentity = textElement('div');
+        profileIdentity.append(textElement('span','UNIT PROFILE','unit-profile-eyebrow'));
+        profileIdentity.append(textElement('h3',unit.details['Unit name'] || unit.details['Units number']));
+        const profileActions = textElement('div','','unit-profile-actions');
+        profileActions.append(editUnit,print);
+        profileHeader.append(profileIdentity,profileActions);
+        card.append(profileHeader);
         card.append(details);
         const history = document.createElement('details');
-        history.append(textElement('summary', 'Issues (' + unit.issues.length + ') · ' + unresolved + ' unresolved'));
+        history.className = 'unit-history-panel';
+        history.append(textElement('summary', 'Issue history · ' + unit.issues.length + ' recorded · ' + unresolved + ' unresolved'));
         history.open = openSections.get(detailRow.id)?.[1] ?? unit.issues.length > 0;
         const list = textElement('ul', '', 'unit-issues');
         for (const {issue} of matchedIssues.filter((entry) => entry.unit.id === unit.id)) {
             const item = document.createElement('li');
-            item.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
-            item.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
-            if (isOverdue(issue)) item.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
-            item.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
-            item.append(textElement('p', issue.description));
+            const heading = textElement('div','','unit-history-heading');
+            heading.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
+            heading.append(textElement('span','Issue #' + issue.id,'repair-reference'));
+            heading.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
+            heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
+            if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
+            const edit = textElement('button', 'Update issue' , 'secondary issue-edit');
+            edit.type = 'button';
+            edit.addEventListener('click', () => openIssue(unit, issue));
+            heading.append(edit);
+            item.append(heading,textElement('p', issue.description,'unit-history-description'));
             if (issue.instructions) {
-                item.append(textElement('strong', 'Instructions', 'issue-meta'), textElement('p', issue.instructions));
+                const instructions = textElement('div','','repair-instructions');
+                instructions.append(textElement('strong', 'Instructions', 'issue-meta'), textElement('p', issue.instructions));
+                item.append(instructions);
             }
-            item.append(textElement('div', 'Raised ' + showDate(issue.raised_date || issue.created_at) + ' · Who can do it: ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
+            const metadata = textElement('dl','','repair-info');
+            for (const [name,value] of [['Raised',showDate(issue.raised_date || issue.created_at)],['Planned',showDate(issue.planned_date)],
+                [issue.status === 'solved' ? 'Resolved' : 'Status',issue.status === 'solved' ? showDate(issue.solved_date) : states[issue.status]],['Assigned to',issue.assigned_to || 'Unassigned']]) {
+                const field = textElement('div','','repair-info-field');
+                field.append(textElement('dt',name),textElement('dd',value));
+                metadata.append(field);
+            }
+            item.append(metadata);
             if (issue.travel) item.append(textElement('p', travelDescription(issue.travel), 'issue-meta'));
-            item.append(textElement('div', 'Planned: ' + showDate(issue.planned_date) + (issue.status === 'solved' ? ' · Resolved: ' + showDate(issue.solved_date) : ''), 'issue-meta'));
             if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 item.append(textElement('div', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
@@ -229,10 +294,6 @@ function renderUnits() {
                 link.href = '/api/maintenance/attachments/' + file.id;
                 item.append(link);
             }
-            const edit = textElement('button', 'Update issue' , 'secondary issue-edit');
-            edit.type = 'button';
-            edit.addEventListener('click', () => openIssue(unit, issue));
-            item.append(edit);
             list.append(item);
         }
         history.append(list);
@@ -243,7 +304,7 @@ function renderUnits() {
     if (!matches.length) {
         const empty = document.createElement('tr');
         const cell = empty.insertCell();
-        cell.colSpan = 7;
+        cell.colSpan = 8;
         cell.textContent = 'No units match these filters.';
         fragment.append(empty);
     }
@@ -409,6 +470,21 @@ function matchesRepairFocus(issue, focus = repairFocus) {
     return true;
 }
 
+function matchesUnitFocus(unit, focus = unitFocus) {
+    const unresolved = unit.issues.some(issue => issue.status !== 'solved');
+    return focus === 'attention' ? unresolved : focus === 'clear' ? !unresolved : true;
+}
+
+for (const button of document.querySelectorAll('[data-unit-focus]')) {
+    button.addEventListener('click', () => {
+        unitFocus = button.dataset.unitFocus;
+        for (const item of document.querySelectorAll('[data-unit-focus]')) item.setAttribute('aria-pressed',String(item === button));
+        renderUnits();
+    });
+}
+el('unit-directory-sort').addEventListener('change', () => { unitOrder = el('unit-directory-sort').value; renderUnits(); });
+el('resolved-sort').addEventListener('change', () => { resolvedOrder = el('resolved-sort').value; renderUnits(); });
+
 function repairAttention(issue) {
     if (isOverdue(issue)) return 0;
     if (issue.planned_date === todayIso()) return 1;
@@ -438,8 +514,10 @@ function renderRepairs(resolved) {
     const nameOrder = (a,b) => (a.unit.details['Unit name'] || a.unit.details['Units number']).localeCompare(
         b.unit.details['Unit name'] || b.unit.details['Units number'], 'en', {numeric:true});
     const nextDate = group => group.issues.map(issue => issue.planned_date || '9999').sort()[0];
+    const latestResolution = group => group.issues.map(issue => issue.solved_date || '').sort().at(-1) || '';
     const sorted = [...groups.values()].sort((a,b) => {
-        if (resolved || repairOrder === 'unit') return nameOrder(a,b);
+        if (resolved) return (resolvedOrder === 'recent' ? latestResolution(b).localeCompare(latestResolution(a)) : 0) || nameOrder(a,b);
+        if (repairOrder === 'unit') return nameOrder(a,b);
         if (repairOrder === 'attention') {
             const attention = Math.min(...a.issues.map(repairAttention)) - Math.min(...b.issues.map(repairAttention));
             if (attention) return attention;
@@ -453,13 +531,27 @@ function renderRepairs(resolved) {
         }
         const count = sorted.reduce((total,group) => total + group.issues.length,0);
         el('repair-queue-count').textContent = sorted.length + (sorted.length === 1 ? ' unit' : ' units') + ' · ' + count + (count === 1 ? ' issue' : ' issues');
+    } else {
+        const count = sorted.reduce((total,group) => total + group.issues.length,0);
+        const latest = sorted.map(latestResolution).sort().at(-1);
+        el('resolved-queue-count').textContent = sorted.length + (sorted.length === 1 ? ' unit' : ' units') + ' · ' + count + (count === 1 ? ' resolved issue' : ' resolved issues');
+        el('resolved-issue-count').textContent = count;
+        el('resolved-unit-count').textContent = sorted.length;
+        el('resolved-latest-date').textContent = latest ? showDate(latest) : 'Not set';
     }
     const fragment = document.createDocumentFragment();
     for (const {unit, issues} of sorted) {
         const group = textElement('details', '', 'repair-unit');
         group.open = expanded.has(unit.id);
-        const summary = textElement('summary','',resolved ? '' : 'repair-unit-summary');
-        if (resolved) summary.textContent = unit.details['Unit name'] || unit.details['Units number'];
+        const summary = textElement('summary','','repair-unit-summary');
+        if (resolved) {
+            const identity = textElement('span','','repair-unit-identity');
+            identity.append(textElement('strong',unit.details['Unit name'] || unit.details['Units number']));
+            identity.append(textElement('span',issues.length + (issues.length === 1 ? ' resolved issue' : ' resolved issues'),'repair-unit-subtitle'));
+            const schedule = textElement('span','','repair-unit-schedule');
+            schedule.append(textElement('span','Resolved','delivery-tag tag-solved'),textElement('span',showDate(latestResolution({issues})),'repair-next-date'));
+            summary.append(identity,schedule,textElement('span','','repair-disclosure'));
+        }
         else {
             const identity = textElement('span','','repair-unit-identity');
             identity.append(textElement('strong',unit.details['Unit name'] || unit.details['Units number']));
@@ -482,21 +574,22 @@ function renderRepairs(resolved) {
         }
         group.append(summary);
         const list = textElement('div', '', 'repair-issues');
-        issues.sort((a,b) => (!resolved && repairOrder === 'attention' ? repairAttention(a)-repairAttention(b) : 0)
-            || (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id - a.id);
+        issues.sort((a,b) => resolved ? b.solved_date.localeCompare(a.solved_date) || b.id-a.id
+            : (repairOrder === 'attention' ? repairAttention(a)-repairAttention(b) : 0)
+                || (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id-a.id);
         for (const issue of issues) {
             const row = textElement('article', '', 'repair-issue');
             const content = textElement('div', '', 'repair-issue-content');
             const heading = textElement('div', '', 'repair-issue-heading');
             heading.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
-            if (!resolved) heading.append(textElement('span','Issue #' + issue.id,'repair-reference'));
+            heading.append(textElement('span','Issue #' + issue.id,'repair-reference'));
             heading.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
             if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
             const button = textElement('button', 'Update issue', 'secondary issue-edit');
             button.type = 'button';
             button.addEventListener('click', () => openIssue(unit, issue));
-            if (!resolved) heading.append(button);
+            heading.append(button);
             content.append(heading, textElement('p', issue.description, 'repair-description'));
             if (issue.instructions) {
                 const instructions = textElement('div','','repair-instructions');
@@ -546,7 +639,6 @@ function renderRepairs(resolved) {
             }
             if (issue.attachments.length) content.append(media);
             row.append(content);
-            if (resolved) row.append(button);
             list.append(row);
         }
         group.append(list);
@@ -783,8 +875,12 @@ for (const id of ['priority-filter','assignee-filter','manager-filter','gm-filte
 el('clear-filters').addEventListener('click', () => {
     for (const id of ['unit-search','issue-filter','priority-filter','assignee-filter','manager-filter','gm-filter','planned-from','planned-to']) el(id).value = '';
     repairFocus = 'all';
+    unitFocus = 'all';
     for (const button of document.querySelectorAll('[data-repair-focus]')) {
         button.setAttribute('aria-pressed',String(button.dataset.repairFocus === 'all'));
+    }
+    for (const button of document.querySelectorAll('[data-unit-focus]')) {
+        button.setAttribute('aria-pressed',String(button.dataset.unitFocus === 'all'));
     }
     renderUnits();
 });
