@@ -53,7 +53,12 @@ function openIssue(unit = null, issue = null) {
     el('issue-priority').value = issue?.priority || 'medium';
     el('issue-contractor').value = issue?.contractor || '';
     el('issue-contact').value = issue?.contractor_contact || '';
-    el('issue-invoice').value = issue?.invoice_reference || '';
+    el('issue-instructions').value = issue?.instructions || '';
+    el('issue-raised').value = issue?.raised_date || issue?.created_at?.slice(0,10) || todayIso();
+    el('issue-parts').value = issue?.parts_used || '';
+    el('issue-parts-cost').value = issue?.parts_cost_pence == null ? '' : (issue.parts_cost_pence / 100).toFixed(2);
+    el('invoice-files').value = '';
+    el('invoice-attachments').replaceChildren();
     el('issue-cost').value = issue?.cost_pence == null ? '' : (issue.cost_pence / 100).toFixed(2);
     el('issue-files').value = '';
     el('issue-attachments').replaceChildren();
@@ -62,9 +67,10 @@ function openIssue(unit = null, issue = null) {
         const link = textElement('a', file.name + ' · ' + file.kind);
         link.href = '/api/maintenance/attachments/' + file.id;
         li.append(link);
-        el('issue-attachments').append(li);
+        el(file.kind === 'invoice' ? 'invoice-attachments' : 'issue-attachments').append(li);
     }
-    el('issue-description').value = issue?.description || '';
+    el('issue-description').value = numberIssueLines(issue?.description || '');
+    updateFinalCost();
     el('issue-assignee').value = issue?.assigned_to || '';
     el('issue-status').value = issue?.status || 'open';
     el('issue-planned').value = issue?.planned_date || '';
@@ -104,7 +110,7 @@ function renderUnits() {
         if ((manager && unit.details.Manager !== manager) || (gm && unit.details.GM !== gm)) return false;
         const unitText = Object.values(unit.details).join(' ').toLocaleLowerCase();
         const issues = unit.issues.filter((issue) => {
-            const text = [unitText, issue.description, issue.assigned_to, issue.contractor, issue.invoice_reference].join(' ').toLocaleLowerCase();
+            const text = [unitText, issue.description, issue.assigned_to, issue.contractor, issue.instructions, issue.parts_used].join(' ').toLocaleLowerCase();
             return (!search || text.includes(search)) && (!status || issue.status === status)
                 && (!priority || issue.priority === priority) && (!assignee || issue.assigned_to === assignee)
                 && (!from || issue.planned_date >= from) && (!to || (issue.planned_date && issue.planned_date <= to));
@@ -192,12 +198,14 @@ function renderUnits() {
             if (isOverdue(issue)) item.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
             item.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             item.append(textElement('p', issue.description));
-            item.append(textElement('div', 'Raised ' + showDate(issue.created_at) + ' · Who can do it: ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
+            if (issue.instructions) {
+                item.append(textElement('strong', 'Instructions', 'issue-meta'), textElement('p', issue.instructions));
+            }
+            item.append(textElement('div', 'Raised ' + showDate(issue.raised_date || issue.created_at) + ' · Who can do it: ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
             item.append(textElement('div', 'Planned: ' + showDate(issue.planned_date) + (issue.status === 'solved' ? ' · Resolved: ' + showDate(issue.solved_date) : ''), 'issue-meta'));
-            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.invoice_reference) {
+            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null) {
                 item.append(textElement('div', [issue.contractor, issue.contractor_contact,
-                    issue.cost_pence == null ? '' : money.format(issue.cost_pence / 100),
-                    issue.invoice_reference ? 'Invoice ' + issue.invoice_reference : ''].filter(Boolean).join(' · '), 'issue-meta'));
+                    issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
             }
             for (const file of issue.attachments) {
                 const link = textElement('a', file.name + ' (' + file.kind + ')', 'attachment-link');
@@ -270,7 +278,8 @@ el('issue-form').addEventListener('submit', async (event) => {
         el('issue-unit-search').reportValidity();
         return;
     }
-    if ([...el('issue-files').files].some((file) => !file.size || file.size > 50 * 1024 * 1024)) {
+    const pendingFiles = [...el('issue-files').files, ...el('invoice-files').files];
+    if (pendingFiles.some((file) => !file.size || file.size > 50 * 1024 * 1024)) {
         el('issue-message').textContent = 'Choose non-empty files up to 50 MB each.';
         return;
     }
@@ -284,8 +293,12 @@ el('issue-form').addEventListener('submit', async (event) => {
             cost: el('issue-cost').value,
             contractor: el('issue-contractor').value,
             contractor_contact: el('issue-contact').value,
-            invoice_reference: el('issue-invoice').value,
-            description: el('issue-description').value,
+            invoice_reference: editing.issue?.invoice_reference || '',
+            instructions: el('issue-instructions').value,
+            raised_date: el('issue-raised').value,
+            parts_used: el('issue-parts').value,
+            parts_cost: el('issue-parts-cost').value,
+            description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
             assigned_to: el('issue-assignee').value,
             status: el('issue-status').value,
             planned_date: el('issue-planned').value,
@@ -298,8 +311,12 @@ el('issue-form').addEventListener('submit', async (event) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not save issue.');
         editing.issue = {...body, id: result.issue_id, revision: editing.issue ? editing.issue.revision + 1 : 0};
-        for (const file of el('issue-files').files) {
-            const query = new URLSearchParams({name:file.name, kind:el('attachment-kind').value});
+        const uploads = [
+            ...[...el('issue-files').files].map((file) => ({file,kind:el('attachment-kind').value})),
+            ...[...el('invoice-files').files].map((file) => ({file,kind:'invoice'})),
+        ];
+        for (const {file,kind} of uploads) {
+            const query = new URLSearchParams({name:file.name, kind});
             const upload = await fetch('/api/maintenance/issues/' + result.issue_id + '/attachments?' + query, {
                 method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file,
             });
@@ -387,9 +404,12 @@ function renderRepairs(resolved) {
             heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
             if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
             content.append(heading, textElement('p', issue.description, 'repair-description'));
+            if (issue.instructions) {
+                content.append(textElement('strong', 'Instructions', 'issue-meta'), textElement('p', issue.instructions, 'repair-description'));
+            }
             const info = textElement('dl', '', 'repair-info');
             for (const [label, value] of [
-                ['Raised', showDate(issue.created_at)],
+                ['Raised', showDate(issue.raised_date || issue.created_at)],
                 ['Planned', showDate(issue.planned_date)],
                 ['Resolved', issue.solved_date ? showDate(issue.solved_date) : '—'],
                 ['Who can do it', issue.assigned_to || 'Unassigned'],
@@ -397,10 +417,9 @@ function renderRepairs(resolved) {
                 info.append(textElement('dt', label), textElement('dd', value));
             }
             content.append(info);
-            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.invoice_reference) {
+            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null) {
                 content.append(textElement('p', [issue.contractor, issue.contractor_contact,
-                    issue.cost_pence == null ? '' : money.format(issue.cost_pence / 100),
-                    issue.invoice_reference ? 'Invoice ' + issue.invoice_reference : ''].filter(Boolean).join(' · '), 'issue-meta'));
+                    issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
             }
             const media = textElement('div', '', 'repair-media');
             for (const file of issue.attachments) {
@@ -536,12 +555,14 @@ el('export-issues').addEventListener('click', () => {
     const report = selectedIssues.size
         ? units.flatMap((unit) => unit.issues.filter((issue) => selectedIssues.has(issue.id)).map((issue) => ({unit,issue})))
         : issuesInCurrentView();
-    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Solved date','Contractor','Contractor contact','Repair cost GBP','Invoice reference','Attachments'];
+    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts cost GBP','Final cost GBP','Instructions','Attachments'];
     downloadCsv('maintenance-issues.csv', headings, report.map(({unit,issue}) => [
         unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
-        issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.created_at,issue.planned_date,issue.solved_date,
+        issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.raised_date || issue.created_at,issue.planned_date,issue.solved_date,
         issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : (issue.cost_pence/100).toFixed(2),
-        issue.invoice_reference,issue.attachments.map((file) => file.name).join('; '),
+        issue.parts_used, issue.parts_cost_pence == null ? '' : (issue.parts_cost_pence/100).toFixed(2),
+        issue.final_cost_pence == null ? '' : (issue.final_cost_pence/100).toFixed(2), issue.instructions,
+        issue.attachments.map((file) => file.name).join('; '),
     ]));
 });
 
@@ -554,9 +575,10 @@ function printUnit(unit) {
     for (const issue of unit.issues) {
         const item = textElement('article','','print-issue');
         item.append(textElement('h3',issue.description));
+        if (issue.instructions) item.append(textElement('h4','Instructions'),textElement('p',issue.instructions));
         item.append(textElement('p', priorities[issue.priority] + ' · ' + states[issue.status] + ' · ' + (issue.assigned_to || 'Unassigned')));
-        item.append(textElement('p','Raised ' + showDate(issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Resolved ' + showDate(issue.solved_date)));
-        item.append(textElement('p',[issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : money.format(issue.cost_pence/100),issue.invoice_reference].filter(Boolean).join(' · ')));
+        item.append(textElement('p','Raised ' + showDate(issue.raised_date || issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Resolved ' + showDate(issue.solved_date)));
+        item.append(textElement('p',[issue.contractor,issue.contractor_contact,issueCostText(issue)].filter(Boolean).join(' · ')));
         item.append(textElement('p',issue.attachments.map((file) => file.name).join(', ')));
         output.append(item);
     }
@@ -663,6 +685,49 @@ el('issue-unit-search').addEventListener('keydown', (event) => {
     active.scrollIntoView({block:'nearest'});
     el('issue-unit-search').setAttribute('aria-activedescendant', active.id);
 });
+function numberIssueLines(value) {
+    return value.replace(/\r\n?/g, '\n').split('\n')
+        .map((line, index) => (index + 1) + '. ' + line.replace(/^\s*\d+\.\s*/, '')).join('\n');
+}
+
+el('issue-description').addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    const input = event.target;
+    const previous = input.value;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const lineIndex = input.value.slice(0, start).split('\n').length;
+    input.setRangeText('\n', start, end, 'end');
+    const value = numberIssueLines(input.value);
+    if (value.length > input.maxLength) {
+        input.value = previous;
+        input.setSelectionRange(start, end);
+        return;
+    }
+    input.value = value;
+    const lines = value.split('\n');
+    const caret = lines.slice(0,lineIndex).reduce((length,line) => length + line.length + 1, 0) + (lineIndex + 1).toString().length + 2;
+    input.setSelectionRange(caret, caret);
+});
+
+function updateFinalCost() {
+    const repair = Math.round(Number(el('issue-cost').value || 0) * 100);
+    const parts = Math.round(Number(el('issue-parts-cost').value || 0) * 100);
+    el('issue-final-cost').textContent = money.format((repair + parts) / 100);
+}
+el('issue-cost').addEventListener('input', updateFinalCost);
+el('issue-parts-cost').addEventListener('input', updateFinalCost);
+
+function issueCostText(issue) {
+    const values = [];
+    if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
+    if (issue.parts_used) values.push('Parts: ' + issue.parts_used);
+    if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
+    if (issue.final_cost_pence != null) values.push('Total ' + money.format(issue.final_cost_pence / 100));
+    return values.join(' · ');
+}
+
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {

@@ -43,6 +43,8 @@
 <div id="unit-options" role="listbox" aria-label="Matching units" hidden></div>
 </div>
 <label>Issue<textarea id="issue-description" rows="4" maxlength="5000" required></textarea></label>
+<label>Instructions<textarea id="issue-instructions" rows="3" maxlength="5000" placeholder="Instructions for completing the repair"></textarea></label>
+<label>Raised issue date<input id="issue-raised" type="date" required></label>
 <label>Priority<select id="issue-priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
 <label>Who can do it<input id="issue-assignee" maxlength="200"></label>
 <div class="issue-dates">
@@ -52,8 +54,13 @@
 </div>
 <details class="issue-costs"><summary>Contractor, cost and invoice</summary><div class="issue-dates">
 <label>Contractor<input id="issue-contractor" maxlength="500"></label><label>Contractor contact<input id="issue-contact" maxlength="500"></label>
-<label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label><label>Invoice reference<input id="issue-invoice" maxlength="500"></label>
-</div></details>
+<label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label><label>Part(s) used<input id="issue-parts" maxlength="2000" placeholder="Part name or description"></label>
+<label>Parts cost (GBP)<input id="issue-parts-cost" type="number" min="0" max="999999999" step="0.01"></label>
+<div class="final-cost"><span>Final total (GBP)</span><output id="issue-final-cost">£0.00</output></div>
+</div>
+<label class="invoice-upload">Invoice attachment<input id="invoice-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"></label>
+<ul id="invoice-attachments"></ul>
+</details>
 <section class="attachment-panel"><h3>Photos, videos and documents</h3><ul id="issue-attachments"></ul>
 <label>Category<select id="attachment-kind"><option value="photo">Damage photo / video</option><option value="completion">Completion evidence</option><option value="document">Document</option><option value="invoice">Invoice</option></select></label>
 <label>Add files<input id="issue-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.mp4,.m4v,.mov,.webm"></label>

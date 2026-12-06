@@ -41,6 +41,10 @@ def initialize(db):
     additions = {
         "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT"},
         "maintenance_issues": {
+            "instructions": "TEXT NOT NULL DEFAULT ''",
+            "raised_date": "TEXT NOT NULL DEFAULT ''",
+            "parts_used": "TEXT NOT NULL DEFAULT ''",
+            "parts_cost_pence": "INTEGER",
             "priority": "TEXT NOT NULL DEFAULT 'medium'",
             "cost_pence": "INTEGER",
             "contractor": "TEXT NOT NULL DEFAULT ''",
@@ -80,7 +84,10 @@ def read_units(database):
             attachments.setdefault(row["issue"], []).append(dict(row))
         issues = {}
         for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
-            issues.setdefault(row["unit"], []).append(dict(row) | {"attachments": attachments.get(row["id"], [])})
+            record = dict(row)
+            record["raised_date"] = record["raised_date"] or record["created_at"][:10]
+            record["final_cost_pence"] = None if record["cost_pence"] is None and record["parts_cost_pence"] is None else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0)
+            issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
         return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]),
                  "issues": issues.get(row["id"], [])}
                 for row in db.execute("SELECT * FROM maintenance_units ORDER BY id")]
@@ -90,6 +97,19 @@ def valid_date(value):
     if value and (not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) or date.fromisoformat(value).isoformat() != value):
         raise ValueError("Enter a valid date.")
     return value
+
+
+def money_pence(value):
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        amount = Decimal(text)
+        if not amount.is_finite() or amount < 0 or amount > 999999999 or amount.as_tuple().exponent < -2:
+            raise ValueError()
+        return int(amount * 100)
+    except (InvalidOperation, ValueError):
+        raise ValueError("Enter a non-negative GBP cost with up to two decimal places.") from None
 
 
 def save_issue(database, unit_id, issue_id, values):
@@ -111,16 +131,15 @@ def save_issue(database, unit_id, issue_id, values):
     priority = values.get("priority", "medium")
     if priority not in ("low", "medium", "high", "urgent"):
         raise ValueError("Choose a valid priority.")
-    cost = str(values.get("cost", "")).strip()
-    cost_pence = None
-    if cost:
-        try:
-            amount = Decimal(cost)
-            if not amount.is_finite() or amount < 0 or amount > 999999999 or amount.as_tuple().exponent < -2:
-                raise ValueError()
-            cost_pence = int(amount * 100)
-        except (InvalidOperation, ValueError):
-            raise ValueError("Enter a non-negative GBP cost with up to two decimal places.") from None
+    cost_pence = money_pence(values.get("cost", ""))
+    parts_cost = money_pence(values.get("parts_cost", ""))
+    instructions = str(values.get("instructions", "")).strip()
+    parts_used = str(values.get("parts_used", "")).strip()
+    raised = valid_date(str(values.get("raised_date", date.today().isoformat())))
+    if not raised or len(instructions) > 5000 or len(parts_used) > 2000:
+        raise ValueError("Enter a raised date, instructions up to 5,000 characters and parts up to 2,000 characters.")
+    if not re.sub(r"(?m)^\s*\d+\.\s*", "", description).strip():
+        raise ValueError("Describe at least one issue.")
     extra = tuple(str(values.get(field, "")).strip() for field in ("contractor", "contractor_contact", "invoice_reference"))
     if any(len(value) > 500 for value in extra):
         raise ValueError("Contractor and invoice details must be under 500 characters.")
@@ -128,14 +147,14 @@ def save_issue(database, unit_id, issue_id, values):
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?", (unit_id,)).fetchone():
             raise ValueError("Unit not found.")
-        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra)
+        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost)
         if issue_id:
             revision = values.get("revision")
             if not isinstance(revision, int):
                 raise ValueError("Reload the issue before saving.")
             changed = db.execute("""
                 UPDATE maintenance_issues SET description=?, assigned_to=?, status=?, planned_date=?,
-                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
+                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
             """, (*fields, issue_id, unit_id, revision)).rowcount
             if not changed:
                 return False
@@ -147,8 +166,8 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError("Reload the page before adding an issue.") from None
             db.execute("""
                 INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date,
-                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, request_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(request_id) DO NOTHING
             """, (unit_id, *fields, request_id))
             issue_id = db.execute("SELECT id FROM maintenance_issues WHERE request_id=?", (request_id,)).fetchone()[0]

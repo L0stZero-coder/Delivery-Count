@@ -102,3 +102,7 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
  .repair-issue > button { justify-self:start; }
  .repair-info { grid-template-columns:auto minmax(0,1fr); }
 }
+
+.final-cost { align-self:end; padding:.7rem; background:#e4f3ef; border-radius:8px; display:flex; justify-content:space-between; gap:1rem; font-weight:650; }
+.invoice-upload { margin-top:1rem; }
+#invoice-attachments { padding-left:1rem; font-size:.85rem; }

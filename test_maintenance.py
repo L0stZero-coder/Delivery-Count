@@ -163,5 +163,32 @@ class MaintenanceTests(unittest.TestCase):
 
 
 
+    def test_instructions_raised_date_and_parts_total(self):
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "costs.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES ('test','{}')")
+            values = dict(description="1. Replace hinge\n2. Check door", instructions="Use matching hinge",
+                          raised_date="2026-11-01", cost="0.10", parts_used="Hinge", parts_cost="0.20",
+                          request_id=str(uuid.uuid4()))
+            issue_id = maintenance.save_issue(database, 1, None, values)
+            saved = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(saved["final_cost_pence"], 30)
+            self.assertEqual(saved["instructions"], values["instructions"])
+            self.assertEqual(saved["raised_date"], "2026-11-01")
+            self.assertEqual(saved["parts_used"], "Hinge")
+            values.update(revision=0, parts_cost="25.99", raised_date="2026-10-01")
+            self.assertTrue(maintenance.save_issue(database, 1, issue_id, values))
+            saved = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(saved["final_cost_pence"], 2609)
+            self.assertEqual(saved["raised_date"], "2026-10-01")
+            for changes in ({"parts_cost":"-1"}, {"raised_date":"2026-02-30"}, {"description":"1. \n2. "}):
+                with self.assertRaises(ValueError):
+                    maintenance.save_issue(database, 1, None, dict(values, **changes))
+
+
+
 if __name__ == "__main__":
     unittest.main()
