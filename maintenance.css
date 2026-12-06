@@ -1,0 +1,30 @@
+.main-nav { display: flex; gap: 1.25rem; align-items: center; }
+.maintenance-filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; padding: 1rem; }
+.maintenance-filters label:first-child { flex: 1 1 280px; }
+.maintenance-filters label { flex: 0 1 200px; }
+.maintenance-filters p { margin: 0 0 .7rem; font-size: .85rem; }
+.unit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1rem; align-items: start; }
+.unit-card { margin: 0; padding: 1.25rem; }
+.unit-heading { display: flex; justify-content: space-between; align-items: start; gap: .75rem; }
+.unit-heading h2 { font-size: 1.15rem; }
+.unit-heading button { white-space: nowrap; min-height: 36px; font-size: .85rem; }
+.unit-subtitle { font-size: .85rem; margin-bottom: .8rem; }
+.unit-card summary { cursor: pointer; font-weight: 650; font-size: .87rem; padding: .6rem 0; }
+.unit-data { display: grid; grid-template-columns: minmax(110px, 1fr) 2fr; margin: .5rem 0; gap: .5rem 1rem; font-size: .85rem; }
+.unit-data dt { color: #4c626a; }
+.unit-data dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.unit-issues { list-style: none; padding: 0; margin: 0; }
+.unit-issues li { border-top: 1px solid #d8e4e6; padding: .8rem 0; }
+.unit-issues p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; color: #172b34; }
+.issue-meta { color: #4c626a; font-size: .8rem; line-height: 1.7; }
+.issue-edit { min-height: 30px; padding: .25rem .6rem; font-size: .8rem; margin-top: .5rem; }
+.tag-open { background: #e5eff9; color: #21527c; }
+.tag-postponed { background: #fff0c2; color: #775000; }
+.tag-solved { background: #d8f2de; color: #17572d; }
+#issue-dialog { width: min(600px, calc(100vw - 2rem)); max-height: 90vh; border: 1px solid #adbec3; border-radius: 12px; padding: 1.5rem; }
+#issue-dialog::backdrop { background: #12313b80; }
+.issue-form { grid-template-columns: 1fr; }
+.issue-form textarea { font: inherit; border: 1px solid #adbec3; border-radius: 8px; padding: .65rem; resize: vertical; width: 100%; }
+.issue-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.issue-actions { display: flex; justify-content: end; gap: .7rem; }
+@media (max-width: 580px) { .issue-dates { grid-template-columns: 1fr; } .main-nav { gap: .75rem; flex-wrap: wrap; } }

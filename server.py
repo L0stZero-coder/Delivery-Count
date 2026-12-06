@@ -16,6 +16,8 @@ from defusedxml.ElementTree import fromstring
 from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
 
+import maintenance
+
 from backup import BACKUPS
 from box_counts import count_boxes
 
@@ -306,13 +308,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
-        assets = {"/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+        assets = {"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
         if url.path in assets:
             filename, mime = assets[url.path]
             self.reply(200, (ROOT / filename).read_bytes(), mime + "; charset=utf-8")
+        elif url.path == "/api/maintenance":
+            self.json(200, {"units": maintenance.read_units(self.server.database)})
         elif url.path == "/api/deliveries":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
@@ -524,8 +528,32 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.json(503, {"error": "Could not update delivery status. Try again."})
 
+    def maintenance_issue(self, unit_id, issue_id):
+        try:
+            if self.headers.get("Content-Type") != "application/json":
+                self.json(415, {"error": "Expected JSON."})
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 20000:
+                raise ValueError("Issue details are too large.")
+            values = json.loads(self.rfile.read(length))
+            if not isinstance(values, dict):
+                raise ValueError("Invalid issue details.")
+            if not maintenance.save_issue(self.server.database, unit_id, issue_id, values):
+                self.json(409, {"error": "This issue has changed. Reload the page before editing it."})
+                return
+            self.json(200, {"saved": True})
+        except (ValueError, UnicodeDecodeError) as error:
+            self.json(400, {"error": str(error)})
+        except sqlite3.Error:
+            self.json(503, {"error": "Could not save the issue. Try again."})
+
     def do_POST(self):
         url = urlsplit(self.path)
+        issue = re.fullmatch(r"/api/maintenance/units/(\d+)/issues(?:/(\d+))?", url.path)
+        if issue:
+            self.maintenance_issue(int(issue[1]), int(issue[2]) if issue[2] else None)
+            return
         undo = re.fullmatch(r"/api/activity/(\d+)/undo", url.path)
         if undo:
             self.undo_activity(int(undo[1]))
@@ -654,6 +682,7 @@ def main():
             );
             CREATE INDEX IF NOT EXISTS delivery_activity_snapshot ON delivery_activity_lines(activity);
         """)
+        maintenance.initialize(db)
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='items'").fetchone():
             db.execute("INSERT INTO delivery_lines(delivery, product, qty) SELECT delivery, product, qty FROM items")

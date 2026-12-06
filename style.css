@@ -151,3 +151,5 @@ tfoot { background: #e3f2ee; border-top: 1px solid #cddedb; font-weight: 750; }
  .delivery-summary > div:nth-child(even) { border-left: 1px solid #e4ecee; }
  .delivery-summary strong { font-size: 1.4rem; }
 }
+
+.main-nav { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-GB">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit maintanance · Delivery Count</title>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/maintenance.css">
+<script src="/maintenance.js" defer></script></head>
+<body>
+<header><div class="wrap"><span class="brand">Delivery Count</span><a class="nav-link" href="/">Delivery tracker</a></div></header>
+<main class="wrap">
+<section class="intro"><p class="eyebrow">UNIT OPERATIONS</p><h1>Unit maintanance</h1><p>Record issues, plan repairs and keep each unit’s maintenance history together.</p></section>
+<section class="card maintenance-filters" aria-label="Find units">
+<label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
+<label>Issue status<select id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Solved issues</option></select></label>
+<p id="unit-count" role="status"></p>
+</section>
+<p id="page-message" role="status">Loading units…</p>
+<div id="units" class="unit-grid"></div>
+</main>
+<dialog id="issue-dialog" aria-labelledby="issue-title">
+<h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
+<form id="issue-form" class="issue-form">
+<label>Issue<textarea id="issue-description" rows="4" maxlength="5000" required></textarea></label>
+<label>Who can do it<input id="issue-assignee" maxlength="200"></label>
+<div class="issue-dates">
+<label>Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Solved</option></select></label>
+<label>Planned resolution date<input id="issue-planned" type="date"></label>
+<label id="solved-label" hidden>Solved date<input id="issue-solved" type="date"></label>
+</div>
+<p id="issue-message" role="status"></p>
+<div class="issue-actions"><button type="button" class="secondary" id="issue-cancel">Cancel</button><button id="issue-save" type="submit">Save issue</button></div>
+</form>
+</dialog>
+</body></html>
