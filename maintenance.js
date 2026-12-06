@@ -356,20 +356,11 @@ function openUnit(unit = null) {
     el('unit-fields').replaceChildren();
     const details = unit ? unit.details : Object.fromEntries(unitFields.map((name) => [name, '']));
     for (const [name, value] of Object.entries(details)) {
+        if (!unit && ['Who can do it', 'When', 'postponded'].includes(name)) continue;
         const label = textElement('label', name);
-        let input;
-        if (!unit && name === 'postponded') {
-            input = document.createElement('select');
-            input.add(new Option('No', ''));
-            input.add(new Option('Yes', 'Yes'));
-        } else {
-            input = document.createElement('input');
-            input.maxLength = 2000;
-            if (!unit && name === 'When') input.type = 'date';
-        }
+        const input = document.createElement('input');
+        input.maxLength = 2000;
         if (!unit && name === 'Issue') label.textContent = 'Initial issue (optional)';
-        if (!unit && name === 'When') label.textContent = 'Planned resolution date';
-        if (!unit && name === 'postponded') label.textContent = 'Initial issue postponed';
         input.value = value;
         input.dataset.field = name;
         input.required = name === 'Units number';
@@ -390,7 +381,10 @@ el('unit-form').addEventListener('submit', async (event) => {
     savingUnit = true;
     const controls = [...el('unit-form').elements];
     controls.forEach((control) => { control.disabled = true; });
-    const details = Object.fromEntries([...el('unit-fields').querySelectorAll('[data-field]')].map((input) => [input.dataset.field, input.value]));
+    const details = editingUnit ? {} : Object.fromEntries(unitFields.map((name) => [name, '']));
+    for (const input of el('unit-fields').querySelectorAll('[data-field]')) {
+        details[input.dataset.field] = input.value;
+    }
     try {
         const path = editingUnit ? '/api/maintenance/units/' + editingUnit.id + '/edit' : '/api/maintenance/units';
         const response = await fetch(path, {
