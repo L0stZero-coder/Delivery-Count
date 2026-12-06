@@ -9,6 +9,8 @@ let view = 'units';
 let matchedUnits = [];
 let matchedIssues = [];
 let editingUnit;
+let unitFields = [];
+let newUnitRequest;
 const expandedUnits = new Set();
 let pickerMatches = [];
 let pickerIndex = -1;
@@ -218,6 +220,8 @@ async function loadUnits() {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not load units.');
     units = result.units;
+    unitFields = result.unit_fields;
+    el('add-unit').disabled = false;
     el('record-issue').disabled = false;
     populateFilters();
     renderUnits();
@@ -345,14 +349,28 @@ function renderRepairs() {
     el('repair-list').replaceChildren(fragment);
 }
 
-function openUnit(unit) {
+function openUnit(unit = null) {
     editingUnit = unit;
+    newUnitRequest = makeRequestId();
+    el('unit-edit-title').textContent = unit ? 'Edit unit information' : 'Add Unit';
     el('unit-fields').replaceChildren();
-    for (const [name, value] of Object.entries(unit.details)) {
+    const details = unit ? unit.details : Object.fromEntries(unitFields.map((name) => [name, '']));
+    for (const [name, value] of Object.entries(details)) {
         const label = textElement('label', name);
-        const input = document.createElement('input');
+        let input;
+        if (!unit && name === 'postponded') {
+            input = document.createElement('select');
+            input.add(new Option('No', ''));
+            input.add(new Option('Yes', 'Yes'));
+        } else {
+            input = document.createElement('input');
+            input.maxLength = 2000;
+            if (!unit && name === 'When') input.type = 'date';
+        }
+        if (!unit && name === 'Issue') label.textContent = 'Initial issue (optional)';
+        if (!unit && name === 'When') label.textContent = 'Planned resolution date';
+        if (!unit && name === 'postponded') label.textContent = 'Initial issue postponed';
         input.value = value;
-        input.maxLength = 2000;
         input.dataset.field = name;
         input.required = name === 'Units number';
         label.append(input);
@@ -362,6 +380,7 @@ function openUnit(unit) {
     el('unit-dialog').showModal();
 }
 
+el('add-unit').addEventListener('click', () => openUnit());
 el('unit-cancel').addEventListener('click', () => el('unit-dialog').close());
 let savingUnit = false;
 el('unit-dialog').addEventListener('cancel', (event) => { if (savingUnit) event.preventDefault(); });
@@ -371,10 +390,11 @@ el('unit-form').addEventListener('submit', async (event) => {
     savingUnit = true;
     const controls = [...el('unit-form').elements];
     controls.forEach((control) => { control.disabled = true; });
-    const details = Object.fromEntries([...el('unit-fields').querySelectorAll('input')].map((input) => [input.dataset.field, input.value]));
+    const details = Object.fromEntries([...el('unit-fields').querySelectorAll('[data-field]')].map((input) => [input.dataset.field, input.value]));
     try {
-        const response = await fetch('/api/maintenance/units/' + editingUnit.id + '/edit', {
-            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({details, revision:editingUnit.revision}),
+        const path = editingUnit ? '/api/maintenance/units/' + editingUnit.id + '/edit' : '/api/maintenance/units';
+        const response = await fetch(path, {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({details, revision:editingUnit?.revision, request_id:newUnitRequest}),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);

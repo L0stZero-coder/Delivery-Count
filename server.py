@@ -330,7 +330,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(content)
         elif url.path == "/api/maintenance":
-            self.json(200, {"units": maintenance.read_units(self.server.database)})
+            self.json(200, {"units": maintenance.read_units(self.server.database), "unit_fields": maintenance.UNIT_FIELDS})
         elif url.path == "/api/deliveries":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
@@ -585,6 +585,9 @@ class Handler(BaseHTTPRequestHandler):
         attachment = re.fullmatch(r"/api/maintenance/issues/(\d+)/attachments", url.path)
         if attachment:
             self.maintenance_attachment(int(attachment[1]), url.query)
+            return
+        if url.path == "/api/maintenance/units":
+            self.maintenance_issue(None, None, edit_unit=True)
             return
         unit = re.fullmatch(r"/api/maintenance/units/(\d+)/edit", url.path)
         if unit:

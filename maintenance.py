@@ -9,6 +9,13 @@ import uuid
 from contextlib import closing
 from datetime import date
 
+UNIT_FIELDS = (
+    "Units number", "Unit in-charge", "Manager", "GM", "Issue", "Who can do it", "When",
+    "postponded", "TG/PRTNR", "Address line 1", "Town / City", "County", "Post code",
+    "Country", "Kiosk type", "Virtual view link", "Unit name",
+)
+
+
 def initialize(db):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS maintenance_units (
@@ -32,7 +39,7 @@ def initialize(db):
         );
     """)
     additions = {
-        "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0"},
+        "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT"},
         "maintenance_issues": {
             "priority": "TEXT NOT NULL DEFAULT 'medium'",
             "cost_pence": "INTEGER",
@@ -46,6 +53,8 @@ def initialize(db):
         for column, definition in columns.items():
             if column not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS maintenance_unit_request ON maintenance_units(request_id)")
 
 
 def import_units(database, source):
@@ -149,18 +158,47 @@ def save_issue(database, unit_id, issue_id, values):
 def save_unit(database, unit_id, values):
     details = values.get("details")
     revision = values.get("revision")
-    if not isinstance(details, dict) or not isinstance(revision, int):
+    if not isinstance(details, dict) or (unit_id is not None and not isinstance(revision, int)):
         raise ValueError("Invalid unit information.")
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT details FROM maintenance_units WHERE id=?", (unit_id,)).fetchone()
-        if not row:
-            raise ValueError("Unit not found.")
-        if set(details) != set(json.loads(row[0])) or any(not isinstance(v, str) or len(v) > 2000 for v in details.values()):
+        if unit_id is None:
+            expected_fields = set(UNIT_FIELDS)
+        else:
+            row = db.execute("SELECT details FROM maintenance_units WHERE id=?", (unit_id,)).fetchone()
+            if not row:
+                raise ValueError("Unit not found.")
+            expected_fields = set(json.loads(row[0]))
+        if set(details) != expected_fields or any(not isinstance(v, str) or len(v) > 2000 for v in details.values()):
             raise ValueError("Keep all unit fields and use up to 2,000 characters per field.")
         details = {k: v.strip() for k, v in details.items()}
         if not details["Units number"]:
             raise ValueError("Unit number is required.")
+        if unit_id is None:
+            request_id = str(values.get("request_id", ""))
+            try:
+                uuid.UUID(request_id)
+            except ValueError:
+                raise ValueError("Reload the page before adding a unit.") from None
+            previous = db.execute("SELECT id, details FROM maintenance_units WHERE request_id=?", (request_id,)).fetchone()
+            if previous:
+                if json.loads(previous[1]) != details:
+                    raise ValueError("This unit has already been saved. Reload to edit it.")
+                return previous[0]
+            if db.execute("SELECT 1 FROM maintenance_units WHERE unit_key=?", (details["Units number"].casefold(),)).fetchone():
+                raise ValueError("That unit number is already in use.")
+            planned = valid_date(details["When"]) if details["Issue"] else ""
+            postponed = details["postponded"].casefold() in ("yes", "true", "postponed", "1")
+            if details["Issue"] and postponed and not planned:
+                raise ValueError("Set a planned date for the postponed issue.")
+            created_id = db.execute("INSERT INTO maintenance_units(unit_key, details, request_id) VALUES (?, ?, ?)",
+                                    (details["Units number"].casefold(), json.dumps(details), request_id)).lastrowid
+            if details["Issue"]:
+                db.execute("""INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date, request_id)
+                           VALUES (?, ?, ?, ?, ?, ?)""",
+                           (created_id, details["Issue"], details["Who can do it"],
+                            "postponed" if postponed else "open", planned, request_id))
+            return created_id
         duplicate = db.execute("SELECT id FROM maintenance_units WHERE unit_key=? AND id<>?",
                                (details["Units number"].casefold(), unit_id)).fetchone()
         if duplicate:

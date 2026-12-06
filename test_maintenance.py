@@ -84,5 +84,30 @@ class MaintenanceTests(unittest.TestCase):
 
 
 
+    def test_create_unit_all_fields_retry_and_duplicate(self):
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "new.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+            details = dict.fromkeys(maintenance.UNIT_FIELDS, "")
+            details.update({"Units number":"New 1", "Unit name":"New unit", "Manager":"Manager",
+                            "Issue":"Door repair", "When":"2026-12-20", "postponded":"Yes"})
+            values = {"details":details, "request_id":str(uuid.uuid4())}
+            unit_id = maintenance.save_unit(database, None, values)
+            self.assertEqual(maintenance.save_unit(database, None, values), unit_id)
+            records = maintenance.read_units(database)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["details"], details)
+            self.assertEqual(records[0]["issues"][0]["status"], "postponed")
+            with self.assertRaises(ValueError):
+                maintenance.save_unit(database, None, dict(values, request_id=str(uuid.uuid4())))
+            values = {"details":dict(details, **{"Units number":"New 2", "When":""}), "request_id":str(uuid.uuid4())}
+            with self.assertRaises(ValueError):
+                maintenance.save_unit(database, None, values)
+            self.assertEqual(len(maintenance.read_units(database)), 1)
+
+
+
 if __name__ == "__main__":
     unittest.main()
