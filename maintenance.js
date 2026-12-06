@@ -5,6 +5,10 @@ const showDate = (value) => value ? dateFormat.format(new Date(value)) : 'Not se
 let units = [];
 let editing;
 let saving = false;
+let unitRequest;
+let unitsSnapshot;
+let snapshotDay;
+let refreshing = false;
 let view = 'units';
 let matchedUnits = [];
 let matchedIssues = [];
@@ -115,6 +119,10 @@ function renderUnits() {
         el('count-' + statusName).textContent = allIssues.filter((issue) => issue.status === statusName).length;
     }
     el('count-overdue').textContent = allIssues.filter(isOverdue).length;
+    const openSections = new Map();
+    for (const row of el('unit-rows').querySelectorAll('.unit-detail-row')) {
+        openSections.set(row.id, [...row.querySelectorAll('details')].map((section) => section.open));
+    }
     const fragment = document.createDocumentFragment();
     for (const unit of matches) {
         const row = document.createElement('tr');
@@ -152,6 +160,7 @@ function renderUnits() {
             toggle.setAttribute('aria-expanded', String(open));
         });
         const details = document.createElement('details');
+        details.open = openSections.get(detailRow.id)?.[0] || false;
         details.append(textElement('summary', 'Unit information'));
         const fields = textElement('dl', '', 'unit-data');
         for (const [name, value] of Object.entries(unit.details)) {
@@ -174,7 +183,7 @@ function renderUnits() {
         card.append(details);
         const history = document.createElement('details');
         history.append(textElement('summary', 'Issues (' + unit.issues.length + ') · ' + unresolved + ' unresolved'));
-        history.open = unit.issues.length > 0;
+        history.open = openSections.get(detailRow.id)?.[1] ?? unit.issues.length > 0;
         const list = textElement('ul', '', 'unit-issues');
         for (const {issue} of matchedIssues.filter((entry) => entry.unit.id === unit.id)) {
             const item = document.createElement('li');
@@ -225,10 +234,20 @@ function renderUnits() {
     updateSelection();
 }
 
-async function loadUnits() {
-    const response = await fetch('/api/maintenance');
+async function loadUnits(auto = false) {
+    unitRequest?.abort();
+    const request = new AbortController();
+    unitRequest = request;
+    const response = await fetch('/api/maintenance', {signal:request.signal});
     const result = await response.json();
+    if (request.signal.aborted) return;
     if (!response.ok) throw new Error(result.error || 'Could not load units.');
+    if (auto && formInProgress()) return;
+    const snapshot = JSON.stringify(result);
+    const today = todayIso();
+    if (auto && snapshot === unitsSnapshot && today === snapshotDay) return;
+    unitsSnapshot = snapshot;
+    snapshotDay = today;
     units = result.units;
     unitFields = result.unit_fields;
     el('add-unit').disabled = false;
@@ -645,3 +664,25 @@ el('issue-unit-search').addEventListener('keydown', (event) => {
     el('issue-unit-search').setAttribute('aria-activedescendant', active.id);
 });
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
+
+function formInProgress() {
+    return saving || savingUnit || el('issue-dialog').open || el('unit-dialog').open;
+}
+
+async function refreshMaintenance() {
+    if (document.hidden || refreshing || formInProgress()) return;
+    refreshing = true;
+    try {
+        await loadUnits(true);
+        el('refresh-status').textContent = 'Updates every 3 seconds.';
+    } catch (error) {
+        if (error.name !== 'AbortError') el('refresh-status').textContent = 'Could not refresh. Retrying automatically…';
+    } finally {
+        refreshing = false;
+    }
+}
+
+setInterval(refreshMaintenance, 3000);
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshMaintenance();
+});
