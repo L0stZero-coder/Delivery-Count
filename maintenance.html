@@ -15,7 +15,7 @@
 <div><span>Resolved</span><strong id="count-solved">—</strong></div>
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
-<button id="view-units" aria-pressed="true">Units</button><button id="view-repairs" aria-pressed="false">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button></div>
+<button id="view-repairs" aria-pressed="true">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button><button id="view-units" aria-pressed="false">Units</button></div>
 <div class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
@@ -31,7 +31,13 @@
 <p id="page-message" role="status">Loading units…</p>
 <div id="units" class="table-scroll units-list" tabindex="0" aria-label="Units list">
 <table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
-</div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Select a unit to view its open and postponed issues.</p><div id="repair-list"></div></section>
+</div><div id="repair-workspace" class="repair-workspace" hidden>
+<section id="repairs" class="card"><h2>Planned repairs</h2><p class="issue-meta">Select a unit to view its open and postponed issues.</p><div id="repair-list"></div></section>
+<section id="issue-schedule" class="card" aria-labelledby="issue-schedule-title">
+<h2 id="issue-schedule-title">Issue Schedule</h2><p class="issue-meta">All units · confirm repairs when due · updates every 3 seconds.</p>
+<div class="issue-schedule-columns"><div><h3>Resolved</h3><ul id="schedule-resolved" class="issue-schedule-list"></ul></div><div><h3>Open / Postponed</h3><ul id="schedule-pending" class="issue-schedule-list"></ul></div></div>
+<p class="issue-meta">Latest 8 resolved issues and next 8 pending issues. Select a unit name to view its issue.</p>
+</section></div>
 <section id="resolved" class="card" hidden><h2>Resolved plans</h2><p class="issue-meta">Select a unit to view its resolved issues.</p><div id="resolved-list"></div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
@@ -61,6 +67,24 @@
 <div id="issue-parts-list"></div>
 <div class="parts-total"><span>Parts total (GBP)</span><output id="issue-parts-total">£0.00</output></div>
 </section>
+<section class="travel-section" aria-label="Travel charges">
+<h3>Travel</h3>
+<label class="travel-toggle"><input id="include-travel" type="checkbox">Include van travel charges</label>
+<div id="travel-fields" hidden>
+<p class="issue-meta">Return trip from Unit 1 Aerodrome Way, Heston, TW5 9PR · diesel van · 25 UK MPG · 3.25 m high · 4,700 kg loaded.</p>
+<div class="issue-dates">
+<label>Driver<input id="travel-driver" maxlength="200"></label>
+<label>Travel date<input id="travel-date" type="date"></label>
+<label>Unit postcode<input id="travel-postcode" readonly></label>
+<label>Diesel price (GBP per litre)<input id="travel-price" type="number" min="0.001" max="10" step="0.001"></label>
+</div>
+<div class="travel-actions"><button id="calculate-travel" type="button" class="secondary">Calculate return distance</button><button id="save-fuel-rate" type="button" class="secondary">Save diesel rate for future trips</button></div>
+<p id="fuel-rate-note" class="issue-meta"></p>
+<div class="travel-totals"><span>Return distance <strong id="travel-miles">Not calculated</strong></span><span>Travel cost <strong id="travel-charge">Not calculated</strong></span></div>
+<p id="travel-message" role="status"></p>
+<p class="issue-meta">Distances estimated by openrouteservice / OpenStreetMap contributors. Fuel price changes only when you save a new rate.</p>
+</div>
+</section>
 <div class="final-cost"><span>Final total (GBP)</span><output id="issue-final-cost">£0.00</output></div>
 <label class="invoice-upload">Invoice attachment<input id="invoice-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"></label>
 <ul id="invoice-attachments"></ul>
@@ -77,4 +101,12 @@
 <form id="unit-form" class="issue-form"><div id="unit-fields" class="issue-dates"></div><p id="unit-message" role="status"></p>
 <div class="issue-actions"><button type="button" id="unit-cancel" class="secondary">Cancel</button><button type="submit">Save unit</button></div></form></dialog>
 <section id="maintenance-print" hidden></section>
+<dialog id="issue-check-dialog" aria-labelledby="issue-check-title">
+<h2 id="issue-check-title">Has this issue been resolved?</h2><p id="issue-check-unit"></p><p id="issue-check-description" class="repair-description"></p>
+<form id="issue-check-form" class="issue-form">
+<label>Outcome<select id="issue-check-outcome"><option value="solved">Resolved</option><option value="postponed">Postponed</option></select></label>
+<label id="issue-check-resolved-label">Resolved date<input id="issue-check-resolved" type="date" required></label>
+<label id="issue-check-planned-label" hidden>New planned resolution date<input id="issue-check-planned" type="date"></label>
+<p id="issue-check-message" role="status"></p><div class="issue-actions"><button id="issue-check-cancel" type="button" class="secondary">Cancel</button><button type="submit">Save outcome</button></div>
+</form></dialog>
 </body></html>

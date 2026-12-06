@@ -10,6 +10,38 @@ import maintenance
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_schedule_outcomes_preserve_issue_details_and_check_revision(self):
+        from contextlib import closing
+        from datetime import timedelta
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "schedule.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES ('test','{}')")
+            issue_id = maintenance.save_issue(database, 1, None, dict(description="Keep description", instructions="Keep instructions",
+                planned_date=date.today().isoformat(), cost="20", parts=[dict(name="Hinge",quantity=2,unit_cost="3")], request_id=str(uuid.uuid4())))
+            maintenance.save_attachment(database, issue_id, "invoice.pdf", "invoice", b"%PDF-1.4 invoice")
+            tomorrow = (date.today()+timedelta(days=1)).isoformat()
+            postponed = dict(status="postponed",planned_date=tomorrow,revision=0)
+            self.assertTrue(maintenance.update_issue_status(database,issue_id,postponed))
+            self.assertFalse(maintenance.update_issue_status(database,issue_id,postponed))
+            record = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual((record["status"],record["planned_date"]),("postponed",tomorrow))
+            self.assertTrue(maintenance.update_issue_status(database,issue_id,dict(status="solved",solved_date=date.today().isoformat(),revision=1)))
+            record = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(record["status"],"solved")
+            self.assertEqual(record["solved_date"],date.today().isoformat())
+            self.assertEqual(record["planned_date"],tomorrow)
+            self.assertEqual(record["description"],"Keep description")
+            self.assertEqual(record["instructions"],"Keep instructions")
+            self.assertEqual(record["final_cost_pence"],2600)
+            self.assertEqual(len(record["attachments"]),1)
+            for changes in (dict(status="solved",solved_date=tomorrow,revision=2),
+                            dict(status="postponed",planned_date=date.today().isoformat(),revision=2),
+                            dict(status="postponed",planned_date="",revision=2)):
+                with self.assertRaises(ValueError):
+                    maintenance.update_issue_status(database,issue_id,changes)
+
     def test_one_unit_multiple_issues_and_resolution_dates(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "test.sqlite3"

@@ -5,11 +5,14 @@ const showDate = (value) => value ? dateFormat.format(new Date(value)) : 'Not se
 let units = [];
 let editing;
 let saving = false;
+let fuelSettings = {};
+let travelQuote = null;
+let calculatingTravel = false;
 let unitRequest;
 let unitsSnapshot;
 let snapshotDay;
 let refreshing = false;
-let view = 'units';
+let view = 'repairs';
 let matchedUnits = [];
 let matchedIssues = [];
 let editingUnit;
@@ -24,6 +27,8 @@ const selectedUnits = new Set();
 const selectedIssues = new Set();
 const money = new Intl.NumberFormat('en-GB', {style:'currency', currency:'GBP'});
 const todayIso = () => new Date().toLocaleDateString('sv-SE');
+const legacyUnitIssueFields = new Set(['Issue', 'Who can do it', 'When', 'postponded']);
+const unitInformation = (unit) => Object.entries(unit.details).filter(([name]) => !legacyUnitIssueFields.has(name));
 const priorities = {low:'Low', medium:'Medium', high:'High', urgent:'Urgent'};
 
 function textElement(tag, text, className) {
@@ -58,6 +63,14 @@ function openIssue(unit = null, issue = null) {
     el('issue-parts-list').replaceChildren();
     for (const part of issue?.parts || []) addPartRow(part);
     if (!issue?.parts?.length) addPartRow();
+    travelQuote = issue?.travel || null;
+    el('include-travel').checked = Boolean(travelQuote);
+    el('travel-driver').value = travelQuote?.driver || '';
+    el('travel-date').value = travelQuote?.trip_date || todayIso();
+    el('travel-price').value = travelQuote?.price_per_litre || fuelSettings.price_per_litre || '';
+    el('travel-postcode').value = travelQuote?.to_postcode || unit?.details['Post code'] || '';
+    el('travel-message').textContent = '';
+    updateTravelState();
     el('invoice-files').value = '';
     el('invoice-attachments').replaceChildren();
     el('issue-cost').value = issue?.cost_pence == null ? '' : (issue.cost_pence / 100).toFixed(2);
@@ -109,7 +122,7 @@ function renderUnits() {
     matchedIssues = [];
     matchedUnits = units.filter((unit) => {
         if ((manager && unit.details.Manager !== manager) || (gm && unit.details.GM !== gm)) return false;
-        const unitText = Object.values(unit.details).join(' ').toLocaleLowerCase();
+        const unitText = unitInformation(unit).map(([,value]) => value).join(' ').toLocaleLowerCase();
         const issues = unit.issues.filter((issue) => {
             const text = [unitText, issue.description, issue.assigned_to, issue.contractor, issue.instructions, issue.parts_used].join(' ').toLocaleLowerCase();
             return (!search || text.includes(search)) && (!status || issue.status === status)
@@ -170,7 +183,7 @@ function renderUnits() {
         details.open = openSections.get(detailRow.id)?.[0] || false;
         details.append(textElement('summary', 'Unit information'));
         const fields = textElement('dl', '', 'unit-data');
-        for (const [name, value] of Object.entries(unit.details)) {
+        for (const [name, value] of unitInformation(unit)) {
             fields.append(textElement('dt', name));
             const field = textElement('dd', value || '—');
             if (name === 'Virtual view link' && /^https?:\/\//i.test(value)) {
@@ -203,8 +216,9 @@ function renderUnits() {
                 item.append(textElement('strong', 'Instructions', 'issue-meta'), textElement('p', issue.instructions));
             }
             item.append(textElement('div', 'Raised ' + showDate(issue.raised_date || issue.created_at) + ' · Who can do it: ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
+            if (issue.travel) item.append(textElement('p', travelDescription(issue.travel), 'issue-meta'));
             item.append(textElement('div', 'Planned: ' + showDate(issue.planned_date) + (issue.status === 'solved' ? ' · Resolved: ' + showDate(issue.solved_date) : ''), 'issue-meta'));
-            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null) {
+            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 item.append(textElement('div', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
             }
@@ -237,9 +251,11 @@ function renderUnits() {
     el('unit-count').textContent = visibleCount + ' of ' + units.length + ' units · ' + visibleIssues.length + ' matching issues';
     el('units').hidden = view !== 'units';
     el('repairs').hidden = view !== 'repairs';
+    el('repair-workspace').hidden = view !== 'repairs';
     el('resolved').hidden = view !== 'resolved';
     renderRepairs(false);
     renderRepairs(true);
+    renderIssueSchedule();
     updateSelection();
 }
 
@@ -259,6 +275,7 @@ async function loadUnits(auto = false) {
     snapshotDay = today;
     units = result.units;
     unitFields = result.unit_fields;
+    fuelSettings = result.fuel_settings || {};
     el('add-unit').disabled = false;
     el('record-issue').disabled = false;
     populateFilters();
@@ -277,6 +294,10 @@ el('issue-form').addEventListener('submit', async (event) => {
     if (!editing.unit) {
         el('issue-unit-search').setCustomValidity('Choose a unit from the dropdown.');
         el('issue-unit-search').reportValidity();
+        return;
+    }
+    if (calculatingTravel || (el('include-travel').checked && !travelQuote)) {
+        el('issue-message').textContent = 'Calculate the return distance before saving travel charges.';
         return;
     }
     const pendingFiles = [...el('issue-files').files, ...el('invoice-files').files];
@@ -298,6 +319,7 @@ el('issue-form').addEventListener('submit', async (event) => {
             instructions: el('issue-instructions').value,
             raised_date: el('issue-raised').value,
             parts: readPartRows(),
+            travel: readTravel(),
             description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
             assigned_to: el('issue-assignee').value,
             status: el('issue-status').value,
@@ -417,7 +439,8 @@ function renderRepairs(resolved) {
                 info.append(textElement('dt', label), textElement('dd', value));
             }
             content.append(info);
-            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null) {
+            if (issue.travel) content.append(textElement('p', travelDescription(issue.travel), 'issue-meta'));
+            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 content.append(textElement('p', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
             }
@@ -474,6 +497,93 @@ function renderRepairs(resolved) {
     el(resolved ? 'resolved-list' : 'repair-list').replaceChildren(fragment);
 }
 
+function renderIssueSchedule() {
+    const entries = units.flatMap(unit => unit.issues.map(issue => ({unit, issue})));
+    const resolved = entries.filter(({issue}) => issue.status === 'solved').sort((a,b) =>
+        b.issue.solved_date.localeCompare(a.issue.solved_date) || b.issue.id - a.issue.id).slice(0,8);
+    const pending = entries.filter(({issue}) => issue.status !== 'solved').sort((a,b) =>
+        (a.issue.planned_date || '9999').localeCompare(b.issue.planned_date || '9999') || a.issue.id - b.issue.id).slice(0,8);
+    for (const [id, items] of [['schedule-resolved',resolved], ['schedule-pending',pending]]) {
+        const fragment = document.createDocumentFragment();
+        for (const {unit,issue} of items) {
+            const row = document.createElement('li');
+            const name = textElement('button', unit.details['Unit name'] || unit.details['Units number'], 'issue-schedule-name');
+            name.type = 'button';
+            name.addEventListener('click', () => openIssue(unit,issue));
+            const excerpt = issue.description.replace(/\s+/g,' ').trim();
+            const description = textElement('p', excerpt.length > 85 ? excerpt.slice(0,82) + '…' : excerpt, 'issue-schedule-excerpt');
+            description.title = issue.description;
+            const meta = textElement('div', '', 'issue-schedule-meta');
+            const dateValue = issue.status === 'solved' ? issue.solved_date : issue.planned_date;
+            const date = textElement('time', dateValue ? showDate(dateValue) : 'Date not set');
+            if (dateValue) date.dateTime = dateValue;
+            meta.append(date, textElement('span',states[issue.status],'delivery-tag tag-' + issue.status));
+            if (issue.status !== 'solved' && issue.planned_date && issue.planned_date <= todayIso()) {
+                const check = textElement('button','Resolved?','issue-schedule-check');
+                check.type = 'button';
+                check.setAttribute('aria-label','Resolved? ' + unitLabel(unit) + ', issue ' + issue.id);
+                check.addEventListener('click', () => openIssueCheck(unit,issue));
+                meta.append(check);
+            }
+            row.append(name,description,meta);
+            fragment.append(row);
+        }
+        if (!items.length) fragment.append(textElement('li',id === 'schedule-resolved' ? 'No resolved issues yet.' : 'No pending issues.','issue-meta'));
+        el(id).replaceChildren(fragment);
+    }
+}
+
+let checkingIssue = null;
+let savingOutcome = false;
+function openIssueCheck(unit,issue) {
+    checkingIssue = issue;
+    el('issue-check-unit').textContent = unitLabel(unit);
+    el('issue-check-description').textContent = issue.description;
+    el('issue-check-outcome').value = 'solved';
+    el('issue-check-resolved').value = todayIso();
+    el('issue-check-resolved').max = todayIso();
+    el('issue-check-planned').value = '';
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate()+1);
+    el('issue-check-planned').min = tomorrow.toLocaleDateString('sv-SE');
+    el('issue-check-message').textContent = '';
+    updateOutcomeFields();
+    el('issue-check-dialog').showModal();
+}
+function updateOutcomeFields() {
+    const resolved = el('issue-check-outcome').value === 'solved';
+    el('issue-check-resolved-label').hidden = !resolved;
+    el('issue-check-resolved').required = resolved;
+    el('issue-check-planned-label').hidden = resolved;
+    el('issue-check-planned').required = !resolved;
+}
+el('issue-check-outcome').addEventListener('change',updateOutcomeFields);
+el('issue-check-cancel').addEventListener('click', () => { if (!savingOutcome) el('issue-check-dialog').close(); });
+el('issue-check-dialog').addEventListener('cancel', event => { if (savingOutcome) event.preventDefault(); });
+el('issue-check-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (savingOutcome) return;
+    savingOutcome = true;
+    const controls = [...el('issue-check-form').elements];
+    controls.forEach(control => { control.disabled = true; });
+    el('issue-check-message').textContent = 'Saving…';
+    try {
+        const response = await fetch('/api/maintenance/issues/' + checkingIssue.id + '/status', {
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+                status:el('issue-check-outcome').value, solved_date:el('issue-check-resolved').value,
+                planned_date:el('issue-check-planned').value, revision:checkingIssue.revision})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not update issue.');
+        el('issue-check-dialog').close();
+        try { await loadUnits(); } catch { el('page-message').textContent = 'Outcome saved. Refresh to load the updated schedule.'; }
+    } catch (error) {
+        el('issue-check-message').textContent = error.message || 'Connection lost. Try again.';
+    } finally {
+        savingOutcome = false;
+        controls.forEach(control => { control.disabled = false; });
+    }
+});
+
 function openUnit(unit = null) {
     editingUnit = unit;
     newUnitRequest = makeRequestId();
@@ -481,11 +591,10 @@ function openUnit(unit = null) {
     el('unit-fields').replaceChildren();
     const details = unit ? unit.details : Object.fromEntries(unitFields.map((name) => [name, '']));
     for (const [name, value] of Object.entries(details)) {
-        if (!unit && ['Who can do it', 'When', 'postponded'].includes(name)) continue;
+        if (legacyUnitIssueFields.has(name)) continue;
         const label = textElement('label', name);
         const input = document.createElement('input');
         input.maxLength = 2000;
-        if (!unit && name === 'Issue') label.textContent = 'Initial issue (optional)';
         input.value = value;
         input.dataset.field = name;
         input.required = name === 'Units number';
@@ -506,7 +615,7 @@ el('unit-form').addEventListener('submit', async (event) => {
     savingUnit = true;
     const controls = [...el('unit-form').elements];
     controls.forEach((control) => { control.disabled = true; });
-    const details = editingUnit ? {} : Object.fromEntries(unitFields.map((name) => [name, '']));
+    const details = editingUnit ? {...editingUnit.details} : Object.fromEntries(unitFields.map((name) => [name, '']));
     for (const input of el('unit-fields').querySelectorAll('[data-field]')) {
         details[input.dataset.field] = input.value;
     }
@@ -547,7 +656,7 @@ el('export-units').addEventListener('click', () => {
     const visibleIds = new Set(issuesInCurrentView().map(({unit}) => unit.id));
     const report = selectedUnits.size ? units.filter((unit) => selectedUnits.has(unit.id))
         : matchedUnits.filter((unit) => view === 'units' || visibleIds.has(unit.id));
-    const headings = [...new Set(units.flatMap((unit) => Object.keys(unit.details)))];
+    const headings = [...new Set(units.flatMap((unit) => unitInformation(unit).map(([name]) => name)))];
     downloadCsv('maintenance-units.csv', headings, report.map((unit) => headings.map((heading) => unit.details[heading] || '')));
 });
 
@@ -555,13 +664,16 @@ el('export-issues').addEventListener('click', () => {
     const report = selectedIssues.size
         ? units.flatMap((unit) => unit.issues.filter((issue) => selectedIssues.has(issue.id)).map((issue) => ({unit,issue})))
         : issuesInCurrentView();
-    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts cost GBP','Final cost GBP','Instructions','Attachments'];
+    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts cost GBP','Final cost GBP','Instructions','Driver','Travel date','From postcode','To postcode','Return miles','Diesel GBP per litre','Travel cost GBP','Attachments'];
     downloadCsv('maintenance-issues.csv', headings, report.map(({unit,issue}) => [
         unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
         issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.raised_date || issue.created_at,issue.planned_date,issue.solved_date,
         issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : (issue.cost_pence/100).toFixed(2),
         issue.parts?.map(partDescription).join('; ') || '', issue.parts_cost_pence == null ? '' : (issue.parts_cost_pence/100).toFixed(2),
         issue.final_cost_pence == null ? '' : (issue.final_cost_pence/100).toFixed(2), issue.instructions,
+        issue.travel?.driver || '', issue.travel?.trip_date || '', issue.travel?.from_postcode || '', issue.travel?.to_postcode || '',
+        issue.travel?.return_miles ?? '', issue.travel?.price_per_litre || '',
+        issue.travel ? (issue.travel.fuel_cost_pence / 100).toFixed(2) : '',
         issue.attachments.map((file) => file.name).join('; '),
     ]));
 });
@@ -570,7 +682,7 @@ function printUnit(unit) {
     const output = el('maintenance-print');
     output.replaceChildren(textElement('h1', unit.details['Unit name'] || unit.details['Units number']));
     const info = textElement('dl', '', 'unit-data');
-    for (const [name,value] of Object.entries(unit.details)) info.append(textElement('dt',name),textElement('dd',value || '—'));
+    for (const [name,value] of unitInformation(unit)) info.append(textElement('dt',name),textElement('dd',value || '—'));
     output.append(info, textElement('h2','Maintenance history'));
     for (const issue of unit.issues) {
         const item = textElement('article','','print-issue');
@@ -579,6 +691,7 @@ function printUnit(unit) {
         item.append(textElement('p', priorities[issue.priority] + ' · ' + states[issue.status] + ' · ' + (issue.assigned_to || 'Unassigned')));
         item.append(textElement('p','Raised ' + showDate(issue.raised_date || issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Resolved ' + showDate(issue.solved_date)));
         item.append(textElement('p',[issue.contractor,issue.contractor_contact,issueCostText(issue)].filter(Boolean).join(' · ')));
+        if (issue.travel) item.append(textElement('p',travelDescription(issue.travel)));
         item.append(textElement('p',issue.attachments.map((file) => file.name).join(', ')));
         output.append(item);
     }
@@ -617,7 +730,10 @@ function closeUnitPicker() {
 }
 
 function chooseUnit(unit) {
+    if (editing.unit?.id !== unit.id) travelQuote = null;
     editing.unit = unit;
+    el('travel-postcode').value = unit.details['Post code'] || '';
+    updateFinalCost();
     el('issue-unit-search').value = unitLabel(unit);
     el('issue-unit-search').setCustomValidity('');
     el('issue-unit').textContent = unitLabel(unit);
@@ -771,7 +887,11 @@ function updateFinalCost() {
         total += subtotal;
     }
     el('issue-parts-total').textContent = incomplete ? 'Not set' : money.format(total / 100);
-    el('issue-final-cost').textContent = incomplete ? 'Not set' : money.format((repair + total) / 100);
+    const travelPence = travelCost();
+    const travelIncomplete = el('include-travel').checked && travelPence == null;
+    el('issue-final-cost').textContent = incomplete || travelIncomplete ? 'Not set' : money.format((repair + total + (travelPence || 0)) / 100);
+    el('travel-miles').textContent = travelQuote ? travelQuote.return_miles.toLocaleString('en-GB', {maximumFractionDigits:2}) + ' miles' : 'Not calculated';
+    el('travel-charge').textContent = travelPence == null ? 'Not calculated' : money.format(travelPence / 100);
 }
 el('issue-cost').addEventListener('input', updateFinalCost);
 el('add-part').addEventListener('click', () => { addPartRow(); updateFinalCost(); });
@@ -786,15 +906,106 @@ function issueCostText(issue) {
     if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
     if (issue.parts?.length) values.push('Parts: ' + issue.parts.map(partDescription).join('; '));
     if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
+    if (issue.travel) values.push('Travel ' + money.format(issue.travel.fuel_cost_pence / 100));
     if (issue.parts_incomplete) values.push('Total not set — missing part cost');
     if (issue.final_cost_pence != null) values.push('Total ' + money.format(issue.final_cost_pence / 100));
     return values.join(' · ');
 }
 
+function updateTravelState() {
+    const enabled = el('include-travel').checked;
+    el('travel-fields').hidden = !enabled;
+    el('travel-driver').required = enabled;
+    el('travel-date').required = enabled;
+    el('travel-price').required = enabled;
+    el('fuel-rate-note').textContent = fuelSettings.price_per_litre
+        ? 'Saved diesel rate £' + Number(fuelSettings.price_per_litre).toFixed(3) + '/L · ' + showDate(fuelSettings.effective_date) + ' · ' + fuelSettings.source
+        : 'Set a diesel price and save it for future trips.';
+}
+
+function travelCost() {
+    if (!el('include-travel').checked) return 0;
+    if (!travelQuote) return null;
+    const price = Number(el('travel-price').value);
+    if (!Number.isFinite(price) || price <= 0 || price > 10) return null;
+    return Math.round(travelQuote.return_miles / travelQuote.mpg_uk * 4.54609 * price * 100);
+}
+
+function readTravel() {
+    if (!el('include-travel').checked) return null;
+    const price = el('travel-price').value;
+    const unchanged = travelQuote?.price_per_litre != null && Number(price) === Number(travelQuote.price_per_litre);
+    const savedDefault = Number(price) === Number(fuelSettings.price_per_litre);
+    return {...travelQuote, driver:el('travel-driver').value, trip_date:el('travel-date').value,
+        price_per_litre:price,
+        price_date:unchanged ? travelQuote.price_date : savedDefault ? fuelSettings.effective_date : todayIso(),
+        price_source:unchanged ? travelQuote.price_source : savedDefault ? fuelSettings.source : 'Manually entered'};
+}
+
+function travelDescription(trip) {
+    return 'Driver ' + trip.driver + ' · ' + showDate(trip.trip_date) + ' · ' + trip.from_postcode + ' → '
+        + trip.to_postcode + ' → ' + trip.from_postcode + ' · ' + trip.return_miles.toLocaleString('en-GB', {maximumFractionDigits:2})
+        + ' miles · Diesel £' + Number(trip.price_per_litre).toFixed(3) + '/L · Travel ' + money.format(trip.fuel_cost_pence / 100);
+}
+
+el('include-travel').addEventListener('change', () => { updateTravelState(); updateFinalCost(); });
+el('travel-price').addEventListener('input', updateFinalCost);
+el('calculate-travel').addEventListener('click', async () => {
+    if (calculatingTravel) return;
+    if (!editing.unit || !el('travel-postcode').value) {
+        el('travel-message').textContent = 'Choose a unit with a postcode. You can edit its postcode under Unit information.';
+        return;
+    }
+    calculatingTravel = true;
+    const target = editing;
+    const targetPostcode = el('travel-postcode').value;
+    const currentForm = () => editing === target && el('issue-dialog').open && el('travel-postcode').value === targetPostcode;
+    el('calculate-travel').disabled = true;
+    el('travel-message').textContent = 'Calculating return driving distance…';
+    try {
+        const response = await fetch('/api/maintenance/travel/estimate', {method:'POST',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({postcode:targetPostcode})});
+        const result = await response.json();
+        if (!currentForm()) return;
+        if (!response.ok) throw new Error(result.error);
+        travelQuote = {...travelQuote, ...result.travel};
+        el('travel-message').textContent = 'Return driving distance calculated.';
+        updateFinalCost();
+    } catch (error) {
+        if (!currentForm()) return;
+        travelQuote = null;
+        updateFinalCost();
+        el('travel-message').textContent = error.message || 'Could not calculate travel.';
+    } finally {
+        calculatingTravel = false;
+        el('calculate-travel').disabled = false;
+    }
+});
+el('save-fuel-rate').addEventListener('click', async () => {
+    if (!el('travel-price').reportValidity() || !el('travel-price').value) return;
+    const button = el('save-fuel-rate');
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/maintenance/travel/fuel', {method:'POST',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({
+                price_per_litre:el('travel-price').value, effective_date:todayIso(),
+                source:'Manually entered', revision:fuelSettings.revision || 0})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        fuelSettings = result.fuel_settings;
+        updateTravelState();
+        el('travel-message').textContent = 'Diesel rate saved for future trips.';
+    } catch (error) {
+        el('travel-message').textContent = error.message || 'Could not save diesel rate.';
+    } finally {
+        button.disabled = false;
+    }
+});
+
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
-    return saving || savingUnit || el('issue-dialog').open || el('unit-dialog').open;
+    return saving || savingUnit || savingOutcome || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open;
 }
 
 async function refreshMaintenance() {

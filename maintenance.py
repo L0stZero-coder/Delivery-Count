@@ -1,5 +1,6 @@
 """Unit records and maintenance issue histories, stored with the delivery database."""
 import csv
+import travel
 import hashlib
 from decimal import Decimal, InvalidOperation
 import json
@@ -18,6 +19,10 @@ UNIT_FIELDS = (
 
 def initialize(db):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS maintenance_fuel (
+            id INTEGER PRIMARY KEY CHECK(id=1), price_per_litre TEXT NOT NULL,
+            effective_date TEXT NOT NULL, source TEXT NOT NULL, revision INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS maintenance_units (
             id INTEGER PRIMARY KEY, unit_key TEXT NOT NULL UNIQUE, details TEXT NOT NULL
         );
@@ -41,6 +46,7 @@ def initialize(db):
     additions = {
         "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT"},
         "maintenance_issues": {
+            "travel": "TEXT",
             "instructions": "TEXT NOT NULL DEFAULT ''",
             "raised_date": "TEXT NOT NULL DEFAULT ''",
             "parts": "TEXT",
@@ -87,9 +93,11 @@ def read_units(database):
         for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
             record = dict(row)
             record["raised_date"] = record["raised_date"] or record["created_at"][:10]
+            record["travel"] = json.loads(record["travel"]) if record["travel"] else None
+            record["travel_cost_pence"] = record["travel"]["fuel_cost_pence"] if record["travel"] else 0
             record["parts"] = json.loads(record["parts"]) if record["parts"] is not None else legacy_parts(record)
             record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
-            record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0)
+            record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"]) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"]
             issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
         return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]),
                  "issues": issues.get(row["id"], [])}
@@ -173,6 +181,10 @@ def save_issue(database, unit_id, issue_id, values):
         raise ValueError("Enter a raised date, instructions up to 5,000 characters and parts up to 2,000 characters.")
     if not re.sub(r"(?m)^\s*\d+\.\s*", "", description).strip():
         raise ValueError("Describe at least one issue.")
+    trip = travel.normalize_trip(values.get("travel"))
+    if (parts_cost or 0) + (cost_pence or 0) + (trip["fuel_cost_pence"] if trip else 0) > 9007199254740991:
+        raise ValueError("The final cost is too large.")
+    trip_json = json.dumps(trip) if trip else None
     extra = tuple(str(values.get(field, "")).strip() for field in ("contractor", "contractor_contact", "invoice_reference"))
     if any(len(value) > 500 for value in extra):
         raise ValueError("Contractor and invoice details must be under 500 characters.")
@@ -180,14 +192,14 @@ def save_issue(database, unit_id, issue_id, values):
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?", (unit_id,)).fetchone():
             raise ValueError("Unit not found.")
-        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json)
+        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json)
         if issue_id:
             revision = values.get("revision")
             if not isinstance(revision, int):
                 raise ValueError("Reload the issue before saving.")
             changed = db.execute("""
                 UPDATE maintenance_issues SET description=?, assigned_to=?, status=?, planned_date=?,
-                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
+                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, travel=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
             """, (*fields, issue_id, unit_id, revision)).rowcount
             if not changed:
                 return False
@@ -199,12 +211,32 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError("Reload the page before adding an issue.") from None
             db.execute("""
                 INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date,
-                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, request_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, travel, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(request_id) DO NOTHING
             """, (unit_id, *fields, request_id))
             issue_id = db.execute("SELECT id FROM maintenance_issues WHERE request_id=?", (request_id,)).fetchone()[0]
     return issue_id
+
+
+def update_issue_status(database, issue_id, values):
+    status = values.get("status")
+    revision = values.get("revision")
+    if status not in ("solved", "postponed") or type(revision) is not int:
+        raise ValueError("Choose Resolved or Postponed and reload the issue before saving.")
+    today = date.today().isoformat()
+    solved = valid_date(str(values.get("solved_date", ""))) if status == "solved" else ""
+    planned = valid_date(str(values.get("planned_date", ""))) if status == "postponed" else ""
+    if status == "solved" and (not solved or solved > today):
+        raise ValueError("Set the resolved date to today or an earlier date.")
+    if status == "postponed" and (not planned or planned <= today):
+        raise ValueError("Enter a new planned resolution date after today.")
+    with closing(sqlite3.connect(database)) as db, db:
+        changed = db.execute("""UPDATE maintenance_issues SET status=?, solved_date=?,
+            planned_date=CASE WHEN ?='postponed' THEN ? ELSE planned_date END,
+            revision=revision+1 WHERE id=? AND revision=? AND status<>'solved'""",
+            (status,solved,status,planned,issue_id,revision)).rowcount
+    return bool(changed)
 
 
 def save_unit(database, unit_id, values):

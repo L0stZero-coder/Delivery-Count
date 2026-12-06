@@ -17,6 +17,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
 
 import maintenance
+import travel
 
 from backup import BACKUPS
 from box_counts import count_boxes
@@ -322,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.serve_maintenance_attachment(attachment, parse_qs(url.query).get("preview") == ["1"])
         elif url.path == "/api/maintenance":
-            self.json(200, {"units": maintenance.read_units(self.server.database), "unit_fields": maintenance.UNIT_FIELDS})
+            self.json(200, {"units": maintenance.read_units(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database)})
         elif url.path == "/api/deliveries":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
@@ -595,6 +596,43 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.json(503, {"error": "Could not save the issue. Try again."})
 
+    def maintenance_status(self, issue_id):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get("Content-Type") != "application/json" or not 0 < length <= 5000:
+                raise ValueError("Invalid issue outcome.")
+            values = json.loads(self.rfile.read(length))
+            if not isinstance(values,dict):
+                raise ValueError("Invalid issue outcome.")
+            if not maintenance.update_issue_status(self.server.database,issue_id,values):
+                self.json(409,{"error":"This issue has changed. Close this window and refresh the schedule."})
+                return
+            self.json(200,{"saved":True})
+        except (ValueError,UnicodeDecodeError) as error:
+            self.json(400,{"error":str(error)})
+        except sqlite3.Error:
+            self.json(503,{"error":"Could not save the issue outcome. Try again."})
+
+    def maintenance_travel(self, operation):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get("Content-Type") != "application/json" or not 0 < length <= 5000:
+                raise ValueError("Invalid travel request.")
+            values = json.loads(self.rfile.read(length))
+            if not isinstance(values,dict):
+                raise ValueError("Invalid travel details.")
+            if operation == "fuel":
+                if not travel.save_fuel(self.server.database,values):
+                    self.json(409,{"error":"Fuel rate changed. Close the form and reload before saving."})
+                    return
+                self.json(200,{"fuel_settings":travel.fuel_settings(self.server.database)})
+            else:
+                self.json(200,{"travel":travel.estimate(values.get("postcode",""))})
+        except (ValueError,UnicodeDecodeError) as error:
+            self.json(400,{"error":str(error)})
+        except sqlite3.Error:
+            self.json(503,{"error":"Could not save fuel settings. Try again."})
+
     def maintenance_attachment(self, issue_id, query):
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -611,6 +649,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
+        issue_status = re.fullmatch(r"/api/maintenance/issues/(\d+)/status", url.path)
+        if issue_status:
+            self.maintenance_status(int(issue_status[1]))
+            return
+        if url.path in ("/api/maintenance/travel/estimate","/api/maintenance/travel/fuel"):
+            self.maintenance_travel(url.path.rsplit("/",1)[1])
+            return
         attachment = re.fullmatch(r"/api/maintenance/issues/(\d+)/attachments", url.path)
         if attachment:
             self.maintenance_attachment(int(attachment[1]), url.query)
