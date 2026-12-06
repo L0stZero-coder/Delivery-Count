@@ -13,6 +13,8 @@ let unitsSnapshot;
 let snapshotDay;
 let refreshing = false;
 let view = 'repairs';
+let repairFocus = 'all';
+let repairOrder = 'attention';
 let matchedUnits = [];
 let matchedIssues = [];
 let editingUnit;
@@ -396,47 +398,121 @@ function populateFilters() {
 }
 
 function issuesInCurrentView() {
-    return matchedIssues.filter(({issue}) => view === 'units' || (issue.status === 'solved') === (view === 'resolved'));
+    return matchedIssues.filter(({issue}) => view === 'units' ||
+        (view === 'repairs' ? issue.status !== 'solved' && matchesRepairFocus(issue) : issue.status === 'solved'));
 }
+
+function matchesRepairFocus(issue, focus = repairFocus) {
+    if (focus === 'due') return issue.planned_date && issue.planned_date <= todayIso();
+    if (focus === 'priority') return ['high','urgent'].includes(issue.priority);
+    if (focus === 'unplanned') return !issue.planned_date;
+    return true;
+}
+
+function repairAttention(issue) {
+    if (isOverdue(issue)) return 0;
+    if (issue.planned_date === todayIso()) return 1;
+    if (issue.priority === 'urgent') return 2;
+    if (issue.priority === 'high') return 3;
+    return issue.planned_date ? 4 : 5;
+}
+
+for (const button of document.querySelectorAll('[data-repair-focus]')) {
+    button.addEventListener('click', () => {
+        repairFocus = button.dataset.repairFocus;
+        for (const item of document.querySelectorAll('[data-repair-focus]')) item.setAttribute('aria-pressed',String(item === button));
+        renderUnits();
+    });
+}
+el('repair-sort').addEventListener('change', () => { repairOrder = el('repair-sort').value; renderUnits(); });
 
 function renderRepairs(resolved) {
     const expanded = resolved ? expandedResolved : expandedRepairs;
     const groups = new Map();
     for (const {unit, issue} of matchedIssues) {
         if ((issue.status === 'solved') !== resolved) continue;
+        if (!resolved && !matchesRepairFocus(issue)) continue;
         if (!groups.has(unit.id)) groups.set(unit.id, {unit, issues: []});
         groups.get(unit.id).issues.push(issue);
     }
-    const sorted = [...groups.values()].sort((a,b) =>
-        (a.unit.details['Unit name'] || a.unit.details['Units number']).localeCompare(
-            b.unit.details['Unit name'] || b.unit.details['Units number'], 'en', {numeric:true}));
+    const nameOrder = (a,b) => (a.unit.details['Unit name'] || a.unit.details['Units number']).localeCompare(
+        b.unit.details['Unit name'] || b.unit.details['Units number'], 'en', {numeric:true});
+    const nextDate = group => group.issues.map(issue => issue.planned_date || '9999').sort()[0];
+    const sorted = [...groups.values()].sort((a,b) => {
+        if (resolved || repairOrder === 'unit') return nameOrder(a,b);
+        if (repairOrder === 'attention') {
+            const attention = Math.min(...a.issues.map(repairAttention)) - Math.min(...b.issues.map(repairAttention));
+            if (attention) return attention;
+        }
+        return nextDate(a).localeCompare(nextDate(b)) || nameOrder(a,b);
+    });
+    if (!resolved) {
+        const pending = matchedIssues.filter(({issue}) => issue.status !== 'solved');
+        for (const focus of ['all','due','priority','unplanned']) {
+            el('repair-focus-' + focus).textContent = pending.filter(({issue}) => matchesRepairFocus(issue,focus)).length;
+        }
+        const count = sorted.reduce((total,group) => total + group.issues.length,0);
+        el('repair-queue-count').textContent = sorted.length + (sorted.length === 1 ? ' unit' : ' units') + ' · ' + count + (count === 1 ? ' issue' : ' issues');
+    }
     const fragment = document.createDocumentFragment();
     for (const {unit, issues} of sorted) {
         const group = textElement('details', '', 'repair-unit');
         group.open = expanded.has(unit.id);
-        group.append(textElement('summary', unit.details['Unit name'] || unit.details['Units number']));
+        const summary = textElement('summary','',resolved ? '' : 'repair-unit-summary');
+        if (resolved) summary.textContent = unit.details['Unit name'] || unit.details['Units number'];
+        else {
+            const identity = textElement('span','','repair-unit-identity');
+            identity.append(textElement('strong',unit.details['Unit name'] || unit.details['Units number']));
+            const open = issues.filter(issue => issue.status === 'open').length;
+            const postponed = issues.length - open;
+            identity.append(textElement('span',[
+                issues.length + (issues.length === 1 ? ' outstanding issue' : ' outstanding issues'),
+                open ? open + ' open' : '', postponed ? postponed + ' postponed' : '',
+            ].filter(Boolean).join(' · '),'repair-unit-subtitle'));
+            const priorityOrder = ['urgent','high','medium','low'];
+            const priority = priorityOrder.find(value => issues.some(issue => issue.priority === value));
+            const schedule = textElement('span','','repair-unit-schedule');
+            schedule.append(textElement('span',priorities[priority], 'delivery-tag priority-' + priority));
+            const dueDate = issues.map(issue => issue.planned_date).filter(Boolean).sort()[0];
+            const due = !dueDate ? 'Schedule needed' : dueDate < todayIso() ? 'Overdue · ' + showDate(dueDate)
+                : dueDate === todayIso() ? 'Due today' : 'Next · ' + showDate(dueDate);
+            schedule.append(textElement('span',due,'repair-next-date' + (dueDate && dueDate <= todayIso() ? ' repair-needs-attention' : '')));
+            summary.append(identity,schedule,textElement('span','','repair-disclosure'));
+            if (issues.some(isOverdue)) group.classList.add('repair-overdue');
+        }
+        group.append(summary);
         const list = textElement('div', '', 'repair-issues');
-        issues.sort((a,b) => (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id - a.id);
+        issues.sort((a,b) => (!resolved && repairOrder === 'attention' ? repairAttention(a)-repairAttention(b) : 0)
+            || (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id - a.id);
         for (const issue of issues) {
             const row = textElement('article', '', 'repair-issue');
             const content = textElement('div', '', 'repair-issue-content');
             const heading = textElement('div', '', 'repair-issue-heading');
             heading.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
+            if (!resolved) heading.append(textElement('span','Issue #' + issue.id,'repair-reference'));
             heading.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
             if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
+            const button = textElement('button', 'Update issue', 'secondary issue-edit');
+            button.type = 'button';
+            button.addEventListener('click', () => openIssue(unit, issue));
+            if (!resolved) heading.append(button);
             content.append(heading, textElement('p', issue.description, 'repair-description'));
             if (issue.instructions) {
-                content.append(textElement('strong', 'Instructions', 'issue-meta'), textElement('p', issue.instructions, 'repair-description'));
+                const instructions = textElement('div','','repair-instructions');
+                instructions.append(textElement('strong', 'Instructions', 'issue-meta'), textElement('p', issue.instructions, 'repair-description'));
+                content.append(instructions);
             }
             const info = textElement('dl', '', 'repair-info');
             for (const [label, value] of [
                 ['Raised', showDate(issue.raised_date || issue.created_at)],
                 ['Planned', showDate(issue.planned_date)],
-                ['Resolved', issue.solved_date ? showDate(issue.solved_date) : '—'],
+                [resolved ? 'Resolved' : 'Evidence', resolved ? showDate(issue.solved_date) : issue.attachments.length + (issue.attachments.length === 1 ? ' file' : ' files')],
                 ['Who can do it', issue.assigned_to || 'Unassigned'],
             ]) {
-                info.append(textElement('dt', label), textElement('dd', value));
+                const field = textElement('div','','repair-info-field');
+                field.append(textElement('dt', label), textElement('dd', value));
+                info.append(field);
             }
             content.append(info);
             if (issue.travel) content.append(textElement('p', travelDescription(issue.travel), 'issue-meta'));
@@ -469,11 +545,8 @@ function renderRepairs(resolved) {
                 media.append(figure);
             }
             if (issue.attachments.length) content.append(media);
-            else content.append(textElement('p', 'No attachments', 'issue-meta'));
-            const button = textElement('button', 'Update issue', 'secondary issue-edit');
-            button.type = 'button';
-            button.addEventListener('click', () => openIssue(unit, issue));
-            row.append(content, button);
+            row.append(content);
+            if (resolved) row.append(button);
             list.append(row);
         }
         group.append(list);
@@ -493,7 +566,12 @@ function renderRepairs(resolved) {
         if (group.open) updateGroup();
         fragment.append(group);
     }
-    if (!sorted.length) fragment.append(textElement('p', resolved ? 'No resolved issues match these filters.' : 'No planned repairs match these filters.'));
+    if (!sorted.length) {
+        const empty = textElement('div','','repair-empty');
+        empty.append(textElement('strong',resolved ? 'No resolved issues match these filters.' : 'No repairs in this view.'));
+        if (!resolved) empty.append(textElement('p','Choose another queue view or adjust the filters above.'));
+        fragment.append(empty);
+    }
     el(resolved ? 'resolved-list' : 'repair-list').replaceChildren(fragment);
 }
 
@@ -704,6 +782,10 @@ for (const id of ['priority-filter','assignee-filter','manager-filter','gm-filte
 }
 el('clear-filters').addEventListener('click', () => {
     for (const id of ['unit-search','issue-filter','priority-filter','assignee-filter','manager-filter','gm-filter','planned-from','planned-to']) el(id).value = '';
+    repairFocus = 'all';
+    for (const button of document.querySelectorAll('[data-repair-focus]')) {
+        button.setAttribute('aria-pressed',String(button.dataset.repairFocus === 'all'));
+    }
     renderUnits();
 });
 el('clear-selected').addEventListener('click', () => {

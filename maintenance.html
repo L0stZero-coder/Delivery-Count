@@ -32,7 +32,17 @@
 <div id="units" class="table-scroll units-list" tabindex="0" aria-label="Units list">
 <table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
 </div><div id="repair-workspace" class="repair-workspace" hidden>
-<section id="repairs" class="card"><h2>Planned repairs</h2><p class="issue-meta">Select a unit to view its open and postponed issues.</p><div id="repair-list"></div></section>
+<section id="repairs" class="card" aria-labelledby="repair-title">
+<div class="repair-queue-header"><div><p class="repair-eyebrow">MAINTENANCE WORK QUEUE</p><h2 id="repair-title">Planned repairs</h2><p>Track outstanding work. Keep every unit moving.</p></div><span id="repair-queue-count" class="repair-queue-count"></span></div>
+<div class="repair-queue-toolbar"><div class="repair-focus" role="group" aria-label="Repair queue view">
+<button type="button" data-repair-focus="all" aria-pressed="true">All pending <span id="repair-focus-all">0</span></button>
+<button type="button" data-repair-focus="due" aria-pressed="false">Due / overdue <span id="repair-focus-due">0</span></button>
+<button type="button" data-repair-focus="priority" aria-pressed="false">High priority <span id="repair-focus-priority">0</span></button>
+<button type="button" data-repair-focus="unplanned" aria-pressed="false">Unscheduled <span id="repair-focus-unplanned">0</span></button>
+</div><label class="repair-sort">Sort by<select id="repair-sort"><option value="attention">Needs attention</option><option value="date">Planned date</option><option value="unit">Unit name A–Z</option></select></label></div>
+<div class="repair-queue-caption"><span>UNIT / OUTSTANDING WORK</span><span>PRIORITY &amp; SCHEDULE</span></div>
+<div id="repair-list"></div><div class="repair-queue-footer">Select a unit to review issues, instructions and evidence.</div>
+</section>
 <section id="issue-schedule" class="card" aria-labelledby="issue-schedule-title">
 <h2 id="issue-schedule-title">Issue Schedule</h2><p class="issue-meta">All units · confirm repairs when due · updates every 3 seconds.</p>
 <div class="issue-schedule-columns"><div><h3>Resolved</h3><ul id="schedule-resolved" class="issue-schedule-list"></ul></div><div><h3>Open / Postponed</h3><ul id="schedule-pending" class="issue-schedule-list"></ul></div></div>
