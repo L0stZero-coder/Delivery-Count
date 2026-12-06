@@ -93,18 +93,25 @@
 <h3>Travel</h3>
 <label class="travel-toggle"><input id="include-travel" type="checkbox">Include van travel charges</label>
 <div id="travel-fields" hidden>
-<p class="issue-meta">Return trip from Unit 1 Aerodrome Way, Heston, TW5 9PR · diesel van · 25 UK MPG · 3.25 m high · 4,700 kg loaded.</p>
+<p class="issue-meta">Enter the journey in travel order. Distances update automatically after you finish entering the postcodes.</p>
 <div class="issue-dates">
 <label>Driver<input id="travel-driver" maxlength="200"></label>
 <label>Travel date<input id="travel-date" type="date"></label>
-<label>Unit postcode<input id="travel-postcode" readonly></label>
-<label>Diesel price (GBP per litre)<input id="travel-price" type="number" min="0.001" max="10" step="0.001"></label>
 </div>
-<div class="travel-actions"><button id="calculate-travel" type="button" class="secondary">Calculate return distance</button><button id="save-fuel-rate" type="button" class="secondary">Save diesel rate for future trips</button></div>
-<p id="fuel-rate-note" class="issue-meta"></p>
-<div class="travel-totals"><span>Return distance <strong id="travel-miles">Not calculated</strong></span><span>Travel cost <strong id="travel-charge">Not calculated</strong></span></div>
+<div class="travel-route-builder">
+<label>Initial postcode<input id="travel-start" class="travel-postcode" maxlength="10" autocomplete="postal-code" placeholder="e.g. TW5 9PR"></label>
+<div id="travel-stops"></div>
+<button id="add-travel-stop" type="button" class="secondary">Add another stop</button>
+<label>Final destination postcode<input id="travel-end" class="travel-postcode" maxlength="10" autocomplete="postal-code" placeholder="e.g. TW5 9PR"></label>
+<p class="issue-meta">For a return journey, set the final postcode to the starting postcode. Up to 18 destination stops.</p>
+</div>
+<div class="travel-rate-row"><label>Charge per mile (GBP)<input id="travel-rate" type="number" min="0" max="100" step="0.001"></label><button id="save-mileage-rate" type="button" class="secondary">Save rate as default</button></div>
+<p id="mileage-rate-note" class="issue-meta"></p>
+<div class="travel-actions"><button id="calculate-travel" type="button" class="secondary">Recalculate route</button></div>
+<div id="travel-breakdown" class="travel-breakdown" aria-label="Mileage and charge for each leg" hidden></div>
+<div class="travel-totals"><span>Total miles <strong id="travel-miles">Not calculated</strong></span><span>Total travel charge <strong id="travel-charge">Not calculated</strong></span></div>
 <p id="travel-message" role="status"></p>
-<p class="issue-meta">Distances estimated by openrouteservice / OpenStreetMap contributors. Fuel price changes only when you save a new rate.</p>
+<p class="issue-meta">Postcode driving estimates by openrouteservice / OpenStreetMap contributors, using your van’s height and loaded weight. Each leg is rounded to the nearest penny; the total is the sum of the leg charges.</p>
 </div>
 </section>
 <div class="final-cost"><span>Final total (GBP)</span><output id="issue-final-cost">£0.00</output></div>

@@ -12,6 +12,85 @@ import travel
 
 
 class TravelTests(unittest.TestCase):
+    def test_mileage_legs_and_editable_rate_saved_with_issue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "mileage.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES ('test','{}')")
+            self.assertEqual(travel.settings(database)["rate_per_mile"],"0.50")
+            self.assertNotIn("openrouteservice_api_key",travel.settings(database))
+            codes = ["TW5 9PR","UB2 4BD","UB3 1EZ","TW5 9PR"]
+            route = travel.mileage_route(codes,[1609.344,3218.688,4828.032],"0.50")
+            self.assertEqual([leg["cost_pence"] for leg in route["legs"]],[50,100,150])
+            self.assertEqual((route["total_miles"],route["total_cost_pence"]),(6,300))
+            route.update(driver="Alex",trip_date="2026-12-06",total_cost_pence=999999)
+            values = dict(description="Multi-stop repair",cost="10",parts=[dict(name="Part",quantity=2,unit_cost="2.50")],
+                          travel=route,request_id=str(uuid.uuid4()))
+            issue_id = maintenance.save_issue(database,1,None,values)
+            record = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(record["travel_cost_pence"],300)  # Server recalculates totals, not supplied totals.
+            self.assertEqual(record["final_cost_pence"],1800)
+            self.assertEqual(record["travel"]["postcodes"],codes)
+            self.assertEqual(record["travel"]["driver"],"Alex")
+            self.assertTrue(travel.save_rate(database,{"rate_per_mile":"0.75","revision":0}))
+            self.assertFalse(travel.save_rate(database,{"rate_per_mile":"0.80","revision":0}))
+            self.assertEqual(maintenance.read_units(database)[0]["issues"][0]["travel_cost_pence"],300)
+            self.assertEqual(travel.settings(database)["rate_per_mile"],"0.75")
+            route["rate_per_mile"]="0.75"
+            maintenance.save_issue(database,1,issue_id,dict(values,revision=0))
+            record = maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual(record["travel_cost_pence"],450)
+            self.assertEqual(record["final_cost_pence"],1950)
+            free = travel.mileage_route(codes,[1609.344]*3,"0")
+            self.assertEqual(free["total_cost_pence"],0)
+            rounding = travel.mileage_route(codes,[1617.39072]*3,"0.50")  # 1.005 miles per leg.
+            self.assertEqual([leg["cost_pence"] for leg in rounding["legs"]],[50,50,50])
+            for rate in ("NaN","-1","101","Infinity","0.1234",""):
+                with self.assertRaises(ValueError):
+                    travel.mileage_route(codes,[1,2,3],rate)
+            for changes in ({"driver":""},{"postcodes":["TW5 9PR","bad","TW5 9PR"]},
+                            {"legs":[]},{"legs":[{"distance_metres":-1}]*3}):
+                with self.assertRaises(ValueError):
+                    travel.normalize_trip(dict(route,**changes))
+
+    def test_multi_stop_api_segments_order_and_duplicate_stops(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder)/"settings.json"
+            config.write_text(json.dumps(dict(openrouteservice_api_key="test-key",
+                vehicle=dict(height_m=3.25,loaded_weight_kg=4700))))
+            codes = ["TW59PR","TW5 9PR","UB24BD","TW59PR"]
+            result = {"routes":[{"segments":[{"distance":1609.344},{"distance":3218.688}]}]}
+            with patch.object(travel,"CONFIG",config), patch.object(travel,"coordinates",side_effect=[[0,1],[0,1],[2,3],[0,1]]), \
+                 patch.object(travel,"request_json",return_value=result) as request:
+                route = travel.estimate_route(codes,"0.75")
+            self.assertEqual([leg["miles"] for leg in route["legs"]],[0,1,2])
+            self.assertEqual([leg["cost_pence"] for leg in route["legs"]],[0,75,150])
+            self.assertEqual(route["total_cost_pence"],225)
+            self.assertEqual(route["postcodes"],["TW5 9PR","TW5 9PR","UB2 4BD","TW5 9PR"])
+            payload = request.call_args.args[1]
+            self.assertEqual(payload["coordinates"],[[0,1],[2,3],[0,1]])
+            self.assertTrue(payload["instructions"])  # Required by ORS to include per-leg segments.
+            self.assertEqual(payload["options"]["profile_params"]["restrictions"],{"height":3.25,"weight":4.7})
+            with patch.object(travel,"CONFIG",config), patch.object(travel,"coordinates",side_effect=[[0,1],[2,3],[4,5]]), \
+                 patch.object(travel,"request_json",return_value=result) as request:
+                open_route = travel.estimate_route(["TW59PR","UB24BD","UB31EZ"])
+                self.assertEqual(request.call_args.args[1]["coordinates"],[[0,1],[2,3],[4,5]])
+                self.assertEqual(open_route["postcodes"][-1],"UB3 1EZ")  # Final stop need not be the starting point.
+                self.assertEqual(len(open_route["legs"]),2)
+            with patch.object(travel,"CONFIG",config), patch.object(travel,"coordinates",return_value=[0,1]), \
+                 patch.object(travel,"request_json") as request:
+                route = travel.estimate_route(["TW59PR"]*3)
+                self.assertEqual(route["total_cost_pence"],0)
+                request.assert_not_called()
+            with patch.object(travel,"CONFIG",config), patch.object(travel,"coordinates",side_effect=[[0,1],[2,3],[0,1]]), \
+                 patch.object(travel,"request_json",return_value={"routes":[{"summary":{"distance":100}}]}):
+                with self.assertRaises(ValueError):
+                    travel.estimate_route(["TW59PR","UB24BD","TW59PR"])
+            for codes in ([],["TW59PR","UB24BD"],["TW59PR"]*21):
+                with self.assertRaises(ValueError):
+                    travel.estimate_route(codes)
+
     def test_saved_trip_total_and_independent_fuel_default(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "test.sqlite3"
@@ -93,6 +172,13 @@ class TravelTests(unittest.TestCase):
                         result = post("/api/maintenance/travel/estimate", {"postcode":"UB2 4BD"})
                     self.assertEqual(result["travel"]["return_miles"], 10)
                     estimate.assert_called_once_with("UB2 4BD")
+                    rate = post("/api/maintenance/travel/rate",{"rate_per_mile":"0.65","revision":0})
+                    self.assertEqual(rate["travel_settings"]["rate_per_mile"],"0.65")
+                    with patch.object(travel,"estimate_route",return_value={"legs":[],"total_cost_pence":200}) as estimate:
+                        points=["TW59PR","UB24BD","TW59PR"]
+                        result=post("/api/maintenance/travel/estimate",{"postcodes":points,"rate_per_mile":"0.65"})
+                        self.assertEqual(result["travel"]["total_cost_pence"],200)
+                        estimate.assert_called_once_with(points,"0.65")
                 finally:
                     server.shutdown()
                     worker.join()

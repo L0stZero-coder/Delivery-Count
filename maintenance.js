@@ -5,9 +5,12 @@ const showDate = (value) => value ? dateFormat.format(new Date(value)) : 'Not se
 let units = [];
 let editing;
 let saving = false;
-let fuelSettings = {};
+let travelSettings = {};
 let travelQuote = null;
 let calculatingTravel = false;
+let travelTimer;
+let travelRequest;
+let routeRevision = 0;
 let unitRequest;
 let unitsSnapshot;
 let snapshotDay;
@@ -68,14 +71,25 @@ function openIssue(unit = null, issue = null) {
     el('issue-parts-list').replaceChildren();
     for (const part of issue?.parts || []) addPartRow(part);
     if (!issue?.parts?.length) addPartRow();
+    clearTimeout(travelTimer);
+    travelRequest?.abort();
+    routeRevision++;
+    calculatingTravel = false;
+    el('calculate-travel').disabled = false;
     travelQuote = issue?.travel || null;
     el('include-travel').checked = Boolean(travelQuote);
     el('travel-driver').value = travelQuote?.driver || '';
     el('travel-date').value = travelQuote?.trip_date || todayIso();
-    el('travel-price').value = travelQuote?.price_per_litre || fuelSettings.price_per_litre || '';
-    el('travel-postcode').value = travelQuote?.to_postcode || unit?.details['Post code'] || '';
+    el('travel-rate').value = travelQuote?.rate_per_mile ?? travelSettings.rate_per_mile ?? '0.50';
+    const base = travelSettings.base_postcode || 'TW5 9PR';
+    const route = travelQuote?.postcodes || [travelQuote?.from_postcode || base,travelQuote?.to_postcode || unit?.details['Post code'] || '',travelQuote?.from_postcode || base];
+    el('travel-start').value = route[0];
+    el('travel-end').value = route.at(-1);
+    el('travel-stops').replaceChildren();
+    for (const code of route.slice(1,-1)) addTravelStop(code);
     el('travel-message').textContent = '';
     updateTravelState();
+    renderTravelBreakdown();
     el('invoice-files').value = '';
     el('invoice-attachments').replaceChildren();
     el('issue-cost').value = issue?.cost_pence == null ? '' : (issue.cost_pence / 100).toFixed(2);
@@ -284,7 +298,7 @@ function renderUnits() {
                 metadata.append(field);
             }
             item.append(metadata);
-            if (issue.travel) item.append(textElement('p', travelDescription(issue.travel), 'issue-meta'));
+            if (issue.travel) item.append(travelDetails(issue.travel));
             if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 item.append(textElement('div', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
@@ -338,7 +352,7 @@ async function loadUnits(auto = false) {
     snapshotDay = today;
     units = result.units;
     unitFields = result.unit_fields;
-    fuelSettings = result.fuel_settings || {};
+    travelSettings = result.travel_settings || {};
     el('add-unit').disabled = false;
     el('record-issue').disabled = false;
     populateFilters();
@@ -360,7 +374,7 @@ el('issue-form').addEventListener('submit', async (event) => {
         return;
     }
     if (calculatingTravel || (el('include-travel').checked && !travelQuote)) {
-        el('issue-message').textContent = 'Calculate the return distance before saving travel charges.';
+        el('issue-message').textContent = 'Wait for the route calculation, or complete all postcodes and recalculate before saving.';
         return;
     }
     const pendingFiles = [...el('issue-files').files, ...el('invoice-files').files];
@@ -608,7 +622,7 @@ function renderRepairs(resolved) {
                 info.append(field);
             }
             content.append(info);
-            if (issue.travel) content.append(textElement('p', travelDescription(issue.travel), 'issue-meta'));
+            if (issue.travel) content.append(travelDetails(issue.travel));
             if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 content.append(textElement('p', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
@@ -834,16 +848,17 @@ el('export-issues').addEventListener('click', () => {
     const report = selectedIssues.size
         ? units.flatMap((unit) => unit.issues.filter((issue) => selectedIssues.has(issue.id)).map((issue) => ({unit,issue})))
         : issuesInCurrentView();
-    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts cost GBP','Final cost GBP','Instructions','Driver','Travel date','From postcode','To postcode','Return miles','Diesel GBP per litre','Travel cost GBP','Attachments'];
+    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts cost GBP','Final cost GBP','Instructions','Driver','Travel date','Initial postcode','Destination stops','Final postcode','Total miles','Charge per mile GBP','Travel cost GBP','Travel legs','Legacy diesel GBP per litre','Attachments'];
     downloadCsv('maintenance-issues.csv', headings, report.map(({unit,issue}) => [
         unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
         issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.raised_date || issue.created_at,issue.planned_date,issue.solved_date,
         issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : (issue.cost_pence/100).toFixed(2),
         issue.parts?.map(partDescription).join('; ') || '', issue.parts_cost_pence == null ? '' : (issue.parts_cost_pence/100).toFixed(2),
         issue.final_cost_pence == null ? '' : (issue.final_cost_pence/100).toFixed(2), issue.instructions,
-        issue.travel?.driver || '', issue.travel?.trip_date || '', issue.travel?.from_postcode || '', issue.travel?.to_postcode || '',
-        issue.travel?.return_miles ?? '', issue.travel?.price_per_litre || '',
-        issue.travel ? (issue.travel.fuel_cost_pence / 100).toFixed(2) : '',
+        issue.travel?.driver || '', issue.travel?.trip_date || '', issue.travel ? tripPostcodes(issue.travel)[0] : '',
+        issue.travel ? tripPostcodes(issue.travel).slice(1,-1).join('; ') : '', issue.travel ? tripPostcodes(issue.travel).at(-1) : '',
+        issue.travel ? tripMiles(issue.travel) : '', issue.travel?.rate_per_mile ?? '',
+        issue.travel ? (tripCost(issue.travel) / 100).toFixed(2) : '', issue.travel ? travelLegDescription(issue.travel) : '', issue.travel?.price_per_litre || '',
         issue.attachments.map((file) => file.name).join('; '),
     ]));
 });
@@ -861,7 +876,7 @@ function printUnit(unit) {
         item.append(textElement('p', priorities[issue.priority] + ' · ' + states[issue.status] + ' · ' + (issue.assigned_to || 'Unassigned')));
         item.append(textElement('p','Raised ' + showDate(issue.raised_date || issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Resolved ' + showDate(issue.solved_date)));
         item.append(textElement('p',[issue.contractor,issue.contractor_contact,issueCostText(issue)].filter(Boolean).join(' · ')));
-        if (issue.travel) item.append(textElement('p',travelDescription(issue.travel)));
+        if (issue.travel) item.append(textElement('p',travelDescription(issue.travel)),textElement('p',travelLegDescription(issue.travel)));
         item.append(textElement('p',issue.attachments.map((file) => file.name).join(', ')));
         output.append(item);
     }
@@ -908,9 +923,13 @@ function closeUnitPicker() {
 }
 
 function chooseUnit(unit) {
-    if (editing.unit?.id !== unit.id) travelQuote = null;
+    const changed = editing.unit?.id !== unit.id;
     editing.unit = unit;
-    el('travel-postcode').value = unit.details['Post code'] || '';
+    if (changed) {
+        const firstStop = el('travel-stops').querySelector('input');
+        if (firstStop) firstStop.value = unit.details['Post code'] || '';
+        scheduleTravelCalculation();
+    }
     updateFinalCost();
     el('issue-unit-search').value = unitLabel(unit);
     el('issue-unit-search').setCustomValidity('');
@@ -1068,7 +1087,7 @@ function updateFinalCost() {
     const travelPence = travelCost();
     const travelIncomplete = el('include-travel').checked && travelPence == null;
     el('issue-final-cost').textContent = incomplete || travelIncomplete ? 'Not set' : money.format((repair + total + (travelPence || 0)) / 100);
-    el('travel-miles').textContent = travelQuote ? travelQuote.return_miles.toLocaleString('en-GB', {maximumFractionDigits:2}) + ' miles' : 'Not calculated';
+    el('travel-miles').textContent = travelQuote ? tripMiles(travelQuote).toLocaleString('en-GB', {maximumFractionDigits:3}) + ' miles' : 'Not calculated';
     el('travel-charge').textContent = travelPence == null ? 'Not calculated' : money.format(travelPence / 100);
 }
 el('issue-cost').addEventListener('input', updateFinalCost);
@@ -1084,100 +1103,218 @@ function issueCostText(issue) {
     if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
     if (issue.parts?.length) values.push('Parts: ' + issue.parts.map(partDescription).join('; '));
     if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
-    if (issue.travel) values.push('Travel ' + money.format(issue.travel.fuel_cost_pence / 100));
+    if (issue.travel) values.push('Travel ' + money.format(tripCost(issue.travel) / 100));
     if (issue.parts_incomplete) values.push('Total not set — missing part cost');
     if (issue.final_cost_pence != null) values.push('Total ' + money.format(issue.final_cost_pence / 100));
     return values.join(' · ');
 }
 
+function tripCost(trip) {
+    return trip?.total_cost_pence ?? trip?.fuel_cost_pence ?? 0;
+}
+function tripMiles(trip) {
+    return trip?.total_miles ?? trip?.return_miles ?? 0;
+}
+function tripPostcodes(trip) {
+    return trip.postcodes || [trip.from_postcode,trip.to_postcode,trip.from_postcode];
+}
+function formatMileageRate(value) {
+    return '£' + Number(value).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:3});
+}
+function routeInputs() {
+    return [el('travel-start'),...el('travel-stops').querySelectorAll('input'),el('travel-end')];
+}
+function routeValues() {
+    return routeInputs().map(input => input.value.trim().toUpperCase().replace(/\s+/g,''));
+}
+function validMileageRate() {
+    return el('travel-rate').value !== '' && el('travel-rate').checkValidity();
+}
 function updateTravelState() {
     const enabled = el('include-travel').checked;
     el('travel-fields').hidden = !enabled;
-    el('travel-driver').required = enabled;
-    el('travel-date').required = enabled;
-    el('travel-price').required = enabled;
-    el('fuel-rate-note').textContent = fuelSettings.price_per_litre
-        ? 'Saved diesel rate £' + Number(fuelSettings.price_per_litre).toFixed(3) + '/L · ' + showDate(fuelSettings.effective_date) + ' · ' + fuelSettings.source
-        : 'Set a diesel price and save it for future trips.';
+    for (const input of [el('travel-driver'),el('travel-date'),el('travel-rate'),...routeInputs()]) input.required = enabled;
+    el('mileage-rate-note').textContent = 'Default rate: ' + formatMileageRate(travelSettings.rate_per_mile ?? '0.50') + '/mile. Change the rate for this trip or save it as the default for future trips.';
 }
-
+function renumberTravelStops() {
+    const rows = [...el('travel-stops').children];
+    rows.forEach((row,index) => {
+        row.querySelector('label span').textContent = index === 0 ? 'First destination postcode' : 'Destination ' + (index+1) + ' postcode';
+        const remove = row.querySelector('button');
+        remove.hidden = rows.length === 1;
+        remove.setAttribute('aria-label','Remove destination ' + (index+1));
+    });
+    el('add-travel-stop').disabled = rows.length >= 18;
+}
+function addTravelStop(value = '') {
+    if (el('travel-stops').children.length >= 18) return;
+    const row = textElement('div','','travel-stop-row');
+    const label = textElement('label');
+    const input = document.createElement('input');
+    input.className = 'travel-postcode';
+    input.maxLength = 10;
+    input.placeholder = 'e.g. UB2 4BD';
+    input.value = value;
+    input.required = el('include-travel').checked;
+    label.append(textElement('span'),input);
+    const remove = textElement('button','Remove','secondary');
+    remove.type = 'button';
+    remove.addEventListener('click', () => { row.remove(); renumberTravelStops(); scheduleTravelCalculation(); });
+    row.append(label,remove);
+    el('travel-stops').append(row);
+    renumberTravelStops();
+    return input;
+}
+function repriceTravel() {
+    if (travelQuote?.billing_method !== 'mileage' || !validMileageRate()) return;
+    const rate = Number(el('travel-rate').value);
+    const rateUnits = Math.round(rate * 1000);
+    travelQuote = {...travelQuote,rate_per_mile:el('travel-rate').value,
+        legs:travelQuote.legs.map(leg => ({...leg,cost_pence:Math.floor((Math.round(leg.miles*1000)*rateUnits+5000)/10000)}))};
+    travelQuote.total_cost_pence = travelQuote.legs.reduce((sum,leg) => sum+leg.cost_pence,0);
+}
 function travelCost() {
     if (!el('include-travel').checked) return 0;
-    if (!travelQuote) return null;
-    const price = Number(el('travel-price').value);
-    if (!Number.isFinite(price) || price <= 0 || price > 10) return null;
-    return Math.round(travelQuote.return_miles / travelQuote.mpg_uk * 4.54609 * price * 100);
+    if (!travelQuote || (travelQuote.billing_method === 'mileage' && !validMileageRate())) return null;
+    return tripCost(travelQuote);
 }
-
 function readTravel() {
     if (!el('include-travel').checked) return null;
-    const price = el('travel-price').value;
-    const unchanged = travelQuote?.price_per_litre != null && Number(price) === Number(travelQuote.price_per_litre);
-    const savedDefault = Number(price) === Number(fuelSettings.price_per_litre);
-    return {...travelQuote, driver:el('travel-driver').value, trip_date:el('travel-date').value,
-        price_per_litre:price,
-        price_date:unchanged ? travelQuote.price_date : savedDefault ? fuelSettings.effective_date : todayIso(),
-        price_source:unchanged ? travelQuote.price_source : savedDefault ? fuelSettings.source : 'Manually entered'};
+    return {...travelQuote,driver:el('travel-driver').value,trip_date:el('travel-date').value};
 }
-
 function travelDescription(trip) {
-    return 'Driver ' + trip.driver + ' · ' + showDate(trip.trip_date) + ' · ' + trip.from_postcode + ' → '
-        + trip.to_postcode + ' → ' + trip.from_postcode + ' · ' + trip.return_miles.toLocaleString('en-GB', {maximumFractionDigits:2})
-        + ' miles · Diesel £' + Number(trip.price_per_litre).toFixed(3) + '/L · Travel ' + money.format(trip.fuel_cost_pence / 100);
+    const rate = trip.billing_method === 'mileage' ? formatMileageRate(trip.rate_per_mile) + '/mile' : 'Saved diesel-based charge';
+    return 'Driver ' + trip.driver + ' · ' + showDate(trip.trip_date) + ' · ' + tripPostcodes(trip).join(' → ')
+        + ' · ' + tripMiles(trip).toLocaleString('en-GB',{maximumFractionDigits:3}) + ' miles · ' + rate + ' · Travel ' + money.format(tripCost(trip)/100);
 }
-
-el('include-travel').addEventListener('change', () => { updateTravelState(); updateFinalCost(); });
-el('travel-price').addEventListener('input', updateFinalCost);
-el('calculate-travel').addEventListener('click', async () => {
-    if (calculatingTravel) return;
-    if (!editing.unit || !el('travel-postcode').value) {
-        el('travel-message').textContent = 'Choose a unit with a postcode. You can edit its postcode under Unit information.';
+function travelLegDescription(trip) {
+    return trip.legs?.map(leg => leg.from_postcode + ' to ' + leg.to_postcode + ': ' + leg.miles + ' miles, ' + money.format(leg.cost_pence/100)).join('; ') || '';
+}
+function routeTable(trip) {
+    const scroll = textElement('div','','travel-leg-table-scroll');
+    const table = document.createElement('table');
+    table.append(textElement('caption','Route charges · ' + formatMileageRate(trip.rate_per_mile) + '/mile'));
+    const head = document.createElement('thead');
+    const headers = document.createElement('tr');
+    for (const title of ['From','To','Miles','Charge']) {
+        const th = textElement('th',title);
+        th.scope = 'col';
+        headers.append(th);
+    }
+    head.append(headers);
+    table.append(head);
+    const body = document.createElement('tbody');
+    for (const leg of trip.legs) {
+        const row = document.createElement('tr');
+        for (const value of [leg.from_postcode,leg.to_postcode,leg.miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}),money.format(leg.cost_pence/100)]) row.append(textElement('td',value));
+        body.append(row);
+    }
+    table.append(body);
+    scroll.append(table);
+    return scroll;
+}
+function travelDetails(trip) {
+    const details = textElement('details','','saved-travel-details');
+    details.append(textElement('summary','Travel · ' + money.format(tripCost(trip)/100) + ' · ' + trip.driver));
+    details.append(textElement('p',travelDescription(trip),'issue-meta'));
+    if (trip.legs) details.append(routeTable(trip));
+    return details;
+}
+function renderTravelBreakdown() {
+    const breakdown = el('travel-breakdown');
+    breakdown.replaceChildren();
+    breakdown.hidden = !travelQuote;
+    if (!travelQuote) return;
+    if (travelQuote.billing_method === 'mileage') breakdown.append(routeTable(travelQuote));
+    else breakdown.append(textElement('p','This saved trip uses the previous diesel calculation. Recalculate the route to switch it to the mileage rate.','travel-legacy-note'));
+}
+function stopTravelRequest() {
+    clearTimeout(travelTimer);
+    travelRequest?.abort();
+    routeRevision++;
+    calculatingTravel = false;
+    el('calculate-travel').disabled = false;
+}
+function scheduleTravelCalculation() {
+    stopTravelRequest();
+    travelQuote = null;
+    renderTravelBreakdown();
+    updateFinalCost();
+    if (!el('include-travel').checked) return;
+    el('travel-message').textContent = 'Complete all postcodes to calculate the route automatically.';
+    const values = routeValues();
+    if (!validMileageRate() || !values.every(value => /^(?:[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}|GIR0AA)$/.test(value))) return;
+    el('travel-message').textContent = 'Route updated. Calculating…';
+    travelTimer = setTimeout(calculateTravel,700);
+}
+async function calculateTravel() {
+    clearTimeout(travelTimer);
+    if (!el('include-travel').checked) return;
+    if (!validMileageRate()) { el('travel-rate').reportValidity(); return; }
+    const values = routeValues();
+    if (!values.every(value => /^(?:[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}|GIR0AA)$/.test(value))) {
+        el('travel-message').textContent = 'Enter a complete UK postcode for the start, every stop and the final destination.';
         return;
     }
-    calculatingTravel = true;
+    stopTravelRequest();
+    const revision = routeRevision;
     const target = editing;
-    const targetPostcode = el('travel-postcode').value;
-    const currentForm = () => editing === target && el('issue-dialog').open && el('travel-postcode').value === targetPostcode;
+    const request = new AbortController();
+    travelRequest = request;
+    const current = () => revision === routeRevision && editing === target && el('issue-dialog').open;
+    calculatingTravel = true;
     el('calculate-travel').disabled = true;
-    el('travel-message').textContent = 'Calculating return driving distance…';
+    el('travel-message').textContent = 'Calculating driving miles for each leg…';
     try {
-        const response = await fetch('/api/maintenance/travel/estimate', {method:'POST',
-            headers:{'Content-Type':'application/json'},body:JSON.stringify({postcode:targetPostcode})});
+        const response = await fetch('/api/maintenance/travel/estimate',{method:'POST',signal:request.signal,
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({postcodes:values,rate_per_mile:el('travel-rate').value})});
         const result = await response.json();
-        if (!currentForm()) return;
-        if (!response.ok) throw new Error(result.error);
-        travelQuote = {...travelQuote, ...result.travel};
-        el('travel-message').textContent = 'Return driving distance calculated.';
+        if (!current()) return;
+        if (!response.ok) throw new Error(result.error || 'Could not calculate the route.');
+        travelQuote = result.travel;
+        repriceTravel();
+        renderTravelBreakdown();
         updateFinalCost();
+        el('travel-message').textContent = 'Route calculated · ' + travelQuote.legs.length + ' legs. Charges update immediately when you change the mileage rate.';
     } catch (error) {
-        if (!currentForm()) return;
+        if (!current() || error.name === 'AbortError') return;
         travelQuote = null;
+        renderTravelBreakdown();
         updateFinalCost();
-        el('travel-message').textContent = error.message || 'Could not calculate travel.';
+        el('travel-message').textContent = error.message || 'Could not calculate the route. Try Recalculate route.';
     } finally {
-        calculatingTravel = false;
-        el('calculate-travel').disabled = false;
+        if (current()) { calculatingTravel = false; el('calculate-travel').disabled = false; }
     }
+}
+el('include-travel').addEventListener('change', () => {
+    updateTravelState();
+    if (!el('include-travel').checked) stopTravelRequest();
+    else if (!travelQuote) scheduleTravelCalculation();
+    updateFinalCost();
 });
-el('save-fuel-rate').addEventListener('click', async () => {
-    if (!el('travel-price').reportValidity() || !el('travel-price').value) return;
-    const button = el('save-fuel-rate');
+el('add-travel-stop').addEventListener('click', () => { const input = addTravelStop(); scheduleTravelCalculation(); input?.focus(); });
+for (const id of ['travel-start','travel-end','travel-stops']) el(id).addEventListener('input',scheduleTravelCalculation);
+el('travel-rate').addEventListener('input', () => {
+    if (travelQuote?.billing_method === 'mileage') { repriceTravel(); renderTravelBreakdown(); updateFinalCost(); }
+    else scheduleTravelCalculation();
+});
+el('calculate-travel').addEventListener('click',calculateTravel);
+el('issue-dialog').addEventListener('close',stopTravelRequest);
+el('save-mileage-rate').addEventListener('click', async () => {
+    if (!validMileageRate()) { el('travel-rate').reportValidity(); return; }
+    const button = el('save-mileage-rate');
     button.disabled = true;
     try {
-        const response = await fetch('/api/maintenance/travel/fuel', {method:'POST',
-            headers:{'Content-Type':'application/json'},body:JSON.stringify({
-                price_per_litre:el('travel-price').value, effective_date:todayIso(),
-                source:'Manually entered', revision:fuelSettings.revision || 0})});
+        const response = await fetch('/api/maintenance/travel/rate',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({rate_per_mile:el('travel-rate').value,revision:travelSettings.revision || 0})});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
-        fuelSettings = result.fuel_settings;
+        travelSettings = result.travel_settings;
         updateTravelState();
-        el('travel-message').textContent = 'Diesel rate saved for future trips.';
+        el('travel-message').textContent = 'Default mileage rate saved. Previously saved trips keep their recorded rates.';
     } catch (error) {
-        el('travel-message').textContent = error.message || 'Could not save diesel rate.';
-    } finally {
-        button.disabled = false;
-    }
+        el('travel-message').textContent = error.message || 'Could not save the mileage rate.';
+    } finally { button.disabled = false; }
 });
 
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });

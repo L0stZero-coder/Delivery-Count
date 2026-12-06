@@ -60,10 +60,10 @@
 }
 
 .units-list { background:#fff; border-radius:12px; }
-.units-list table { width:100%; min-width:850px; }
-.units-list th { background:#edf4f4; }
-.units-list th, .units-list td { padding:.65rem .85rem; }
-.units-list td { white-space:normal; }
+.units-list > table { width:100%; min-width:850px; }
+.units-list > table > thead > tr > th { background:#edf4f4; }
+.units-list > table > :is(thead,tbody) > tr > :is(th,td) { padding:.65rem .85rem; }
+.units-list > table > tbody > tr > td { white-space:normal; }
 .units-list td:nth-child(2), .units-list td:nth-child(7), .units-list td:nth-child(8) { white-space:nowrap; }
 .units-list td:nth-child(3) { font-weight:650; }
 .unit-toggle { min-height:32px; padding:.3rem .65rem; font-size:.8rem; }
@@ -237,11 +237,11 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 #resolved .repair-unit-schedule .tag-solved { background:#e0f2e8; color:#216348; }
 .unit-directory { padding:0; border-color:#cbd9de; overflow:hidden; box-shadow:0 3px 14px #12313b06; }
 .unit-directory .units-list { border:0; border-radius:0; }
-.unit-directory .units-list table { min-width:850px; }
+.unit-directory .units-list > table { min-width:850px; }
 .unit-directory .units-list thead { font-size:.6875rem; letter-spacing:.06em; text-transform:uppercase; }
-.unit-directory .units-list th { color:#667c86; background:#f7f9fa; padding:1rem; border-bottom:1px solid #dae4e8; font-weight:750; }
-.unit-directory .units-list td { padding:1rem; font-size:.875rem; color:#4c6470; }
-.unit-directory .units-list tbody tr { background:#fff; }
+.unit-directory .units-list > table > thead > tr > th { color:#667c86; background:#f7f9fa; padding:1rem; border-bottom:1px solid #dae4e8; font-weight:750; }
+.unit-directory .units-list > table > tbody > tr > td { padding:1rem; font-size:.875rem; color:#4c6470; }
+.unit-directory .units-list > table > tbody > tr { background:#fff; }
 .unit-directory .units-list .unit-directory-row { transition:background .12s; }
 .unit-directory .units-list .unit-directory-row:hover { background:#f7fafb; }
 .unit-directory .units-list .unit-directory-row:has(input:checked) { background:#eaf5f1; }
@@ -294,22 +294,22 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
  .resolved-overview { gap:.75rem 1rem; }
  .resolved-overview > div { padding-right:1rem; }
  .resolved-overview strong { font-size:.875rem; }
- .unit-directory .units-list table { min-width:0; table-layout:fixed; }
- .unit-directory .units-list table, .unit-directory .units-list thead, .unit-directory .units-list tbody { display:block; width:100%; }
- .unit-directory .units-list tr:not(.unit-detail-row) { display:grid; grid-template-columns:24px minmax(0,1fr) 46px 70px 62px; align-items:center; }
- .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td) { min-width:0; width:auto; display:block; }
+ .unit-directory .units-list > table { min-width:0; table-layout:fixed; }
+ .unit-directory .units-list > table, .unit-directory .units-list > table > thead, .unit-directory .units-list > table > tbody { display:block; width:100%; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr:not(.unit-detail-row) { display:grid; grid-template-columns:24px minmax(0,1fr) 46px 70px 62px; align-items:center; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr:not(.unit-detail-row) > :is(th,td) { min-width:0; width:auto; display:block; }
  .unit-directory .units-list .unit-detail-row { display:block; width:100%; }
  .unit-directory .units-list .unit-detail-row > td { display:block; width:100%; }
- .unit-directory .units-list th { font-size:.625rem; padding:.75rem .45rem; letter-spacing:0; }
- .unit-directory .units-list td { padding:.8rem .45rem; }
- .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td):nth-child(2),
- .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td):nth-child(5),
- .unit-directory .units-list tr:not(.unit-detail-row) > :is(th,td):nth-child(6) { display:none; }
- .unit-directory .units-list :is(th,td):first-child { width:32px; }
- .unit-directory .units-list :is(th,td):nth-child(7) { width:auto; white-space:normal; }
- .unit-directory .units-list :is(th,td):nth-child(8) { width:auto; }
- .unit-directory .units-list th:first-child { font-size:0; }
- .unit-directory .units-list :is(th,td):nth-child(4) { font-size:.6875rem; white-space:normal; overflow-wrap:anywhere; }
+ .unit-directory .units-list > table > thead > tr > th { font-size:.625rem; padding:.75rem .45rem; letter-spacing:0; }
+ .unit-directory .units-list > table > tbody > tr > td { padding:.8rem .45rem; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr:not(.unit-detail-row) > :is(th,td):nth-child(2),
+ .unit-directory .units-list > table > :is(thead,tbody) > tr:not(.unit-detail-row) > :is(th,td):nth-child(5),
+ .unit-directory .units-list > table > :is(thead,tbody) > tr:not(.unit-detail-row) > :is(th,td):nth-child(6) { display:none; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):first-child { width:32px; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):nth-child(7) { width:auto; white-space:normal; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):nth-child(8) { width:auto; }
+ .unit-directory .units-list > table > thead > tr > th:first-child { font-size:0; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):nth-child(4) { font-size:.6875rem; white-space:normal; overflow-wrap:anywhere; }
  .unit-directory .units-list .unit-detail-row > td:first-child { width:auto; }
  .unit-directory .unit-directory-name { font-size:.8125rem; overflow-wrap:anywhere; }
  .unit-mobile-meta { display:block; font-size:.6875rem; color:#7a8e97; line-height:1.5; margin-top:.35rem; font-weight:400; overflow-wrap:anywhere; }
@@ -325,3 +325,31 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
  .unit-directory .unit-issues .repair-info { grid-template-columns:minmax(0,1fr); }
 }
 @media(prefers-reduced-motion:reduce) { .unit-directory .units-list .unit-directory-row { transition:none; } }
+
+.travel-route-builder { display:grid; gap:.85rem; border:1px solid #d7e4e8; background:#f7fafb; border-radius:8px; padding:1rem; margin:1rem 0; }
+.travel-route-builder > button { justify-self:start; min-height:34px; font-size:.8125rem; }
+.travel-route-builder .issue-meta { margin:0; }
+#travel-stops { display:grid; gap:.85rem; }
+.travel-stop-row { display:flex; align-items:end; gap:.65rem; }
+.travel-stop-row label { flex:1; }
+.travel-stop-row button { flex-shrink:0; min-height:40px; padding:.4rem .65rem; font-size:.8125rem; }
+.travel-postcode { text-transform:uppercase; font-variant-numeric:tabular-nums; }
+.travel-rate-row { display:flex; align-items:end; flex-wrap:wrap; gap:.75rem; }
+.travel-rate-row label { flex:1 1 170px; }
+.travel-rate-row button { min-height:44px; font-size:.8125rem; }
+.travel-breakdown { margin:1rem 0; }
+.travel-leg-table-scroll { max-width:100%; overflow-x:auto; border:1px solid #d9e5e8; border-radius:7px; background:white; }
+.travel-leg-table-scroll table { width:100%; min-width:0; font-size:.8125rem; text-align:left; }
+.travel-leg-table-scroll caption { padding:.8rem; text-align:left; color:#315869; font-size:.8125rem; font-weight:650; border-bottom:1px solid #d9e5e8; }
+.travel-leg-table-scroll :is(th,td) { padding:.65rem .75rem; white-space:nowrap; }
+.travel-leg-table-scroll th { background:#eff5f7; color:#4e6c7b; font-size:.75rem; }
+.travel-leg-table-scroll :is(th,td):nth-last-child(-n+2) { text-align:right; font-variant-numeric:tabular-nums; }
+.travel-legacy-note { padding:.8rem; background:#fff6e5; color:#79511b; border-radius:6px; font-size:.8125rem; }
+.saved-travel-details { margin:1rem 0; border:1px solid #dce6ea; border-radius:6px; padding:.75rem; }
+.saved-travel-details > summary { cursor:pointer; color:#315869; font-size:.8125rem; font-weight:650; }
+.saved-travel-details p { margin:.7rem 0; }
+@media(max-width:580px) {
+ .travel-route-builder { padding:.8rem; }
+ .travel-leg-table-scroll :is(th,td) { padding:.55rem .4rem; font-size:.75rem; }
+ .travel-rate-row button { width:100%; }
+}

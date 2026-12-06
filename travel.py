@@ -1,4 +1,4 @@
-"""Manual fuel settings and postcode-based van travel estimates."""
+"""Postcode van routes, editable mileage rates and legacy fuel charges."""
 import json
 import re
 import sqlite3
@@ -14,6 +14,116 @@ from urllib.error import HTTPError, URLError
 import truststore
 
 CONFIG = Path(__file__).resolve().parent / "data" / "travel-settings.json"
+
+
+def rate_value(value):
+    try:
+        rate = Decimal(str(value))
+        if not rate.is_finite() or not 0 <= rate <= 100 or rate.as_tuple().exponent < -3:
+            raise ValueError()
+        return rate
+    except (ValueError, InvalidOperation):
+        raise ValueError("Enter a mileage rate from £0 to £100, with up to three decimal places.") from None
+
+
+def settings(database):
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute("SELECT * FROM maintenance_mileage WHERE id=1").fetchone()
+    try:
+        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        config = {}
+    return {"base_postcode":config.get("base_postcode", "TW5 9PR"),
+            **(dict(row) if row else {"rate_per_mile":"0.50", "revision":0})}
+
+
+def save_rate(database, values):
+    rate = str(rate_value(values.get("rate_per_mile", "")))
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT revision FROM maintenance_mileage WHERE id=1").fetchone()
+        revision = row[0] if row else 0
+        if values.get("revision") != revision:
+            return False
+        db.execute("""INSERT INTO maintenance_mileage(id,rate_per_mile,revision) VALUES(1,?,?)
+            ON CONFLICT(id) DO UPDATE SET rate_per_mile=excluded.rate_per_mile, revision=excluded.revision""", (rate,revision+1))
+    return True
+
+
+def route_postcodes(values):
+    if not isinstance(values,list) or not 3 <= len(values) <= 20:
+        raise ValueError("Enter a starting postcode, 1–18 destination stops and a final postcode.")
+    result = []
+    for index,value in enumerate(values):
+        try:
+            result.append(postcode(value))
+        except ValueError:
+            label = "Starting postcode" if index == 0 else "Final postcode" if index == len(values)-1 else f"Destination {index}"
+            raise ValueError(label + ": enter a complete UK postcode.") from None
+    return result
+
+
+def mileage_route(postcodes, distances, rate):
+    rate = rate_value(rate)
+    if not isinstance(distances,list) or len(distances) != len(postcodes)-1:
+        raise ValueError("Calculate all route legs before saving.")
+    legs = []
+    for index,distance in enumerate(distances):
+        try:
+            metres = Decimal(str(distance))
+            if not metres.is_finite() or not 0 <= metres <= 80467200:
+                raise ValueError()
+        except (ValueError,InvalidOperation):
+            raise ValueError("Calculate a valid driving distance for every leg.") from None
+        miles = (metres / Decimal("1609.344")).quantize(Decimal("0.001"),rounding=ROUND_HALF_UP)
+        cost = int((miles*rate*100).quantize(Decimal("1"),rounding=ROUND_HALF_UP))
+        legs.append({"from_postcode":postcodes[index],"to_postcode":postcodes[index+1],
+                     "distance_metres":float(metres),"miles":float(miles),"cost_pence":cost})
+    return {"billing_method":"mileage", "version":2,"postcodes":postcodes,"legs":legs,
+            "rate_per_mile":str(rate),"total_miles":float(sum(Decimal(str(leg["miles"])) for leg in legs)),
+            "total_cost_pence":sum(leg["cost_pence"] for leg in legs)}
+
+
+def estimate_route(values, rate="0.50"):
+    codes = route_postcodes(values)
+    rate_value(rate)
+    try:
+        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        vehicle = config["vehicle"]
+        key = config["openrouteservice_api_key"]
+        if not key:
+            raise ValueError()
+    except (OSError,ValueError,KeyError):
+        raise ValueError("Configure the van and routing key locally first.") from None
+    points = [coordinates(code) for code in codes]
+    active = [points[0]]
+    segments = []
+    for point in points[1:]:
+        if point == active[-1]:
+            segments.append(None)
+        else:
+            segments.append(len(active)-1)
+            active.append(point)
+    distances = []
+    if len(active) > 1:
+        result = request_json("https://api.heigit.org/openrouteservice/v2/directions/driving-hgv", {
+            "coordinates":active, "instructions":True,
+            "options":{"vehicle_type":"goods", "profile_params":{"restrictions":{
+                "height":vehicle["height_m"],"weight":vehicle["loaded_weight_kg"]/1000}}},
+        },key)
+        routes = result.get("routes") or []
+        details = routes[0].get("segments",[]) if routes else []
+        if len(details) != len(active)-1 or any("distance" not in item for item in details):
+            raise ValueError("Routing service did not return a distance for every stop. Try again.")
+        distances = [item["distance"] for item in details]
+    route = mileage_route(codes,[0 if segment is None else distances[segment] for segment in segments],rate)
+    route.update(estimated_on=date.today().isoformat(),height_m=vehicle["height_m"],loaded_weight_kg=vehicle["loaded_weight_kg"])
+    return route
+
+
+def trip_cost(trip):
+    return trip.get("total_cost_pence",trip.get("fuel_cost_pence",0)) if trip else 0
 
 
 def price_value(value):
@@ -69,7 +179,7 @@ def request_json(url, payload=None, api_key=None):
         code = error.code
         error.close()
         if code == 404:
-            raise ValueError("Postcode or route not found. Check the unit postcode.") from None
+            raise ValueError("Postcode or route not found. Check the journey postcodes.") from None
         if code in (401,403):
             raise ValueError("Routing provider did not accept the API key.") from None
         if code == 429:
@@ -81,7 +191,7 @@ def request_json(url, payload=None, api_key=None):
 
 def postcode(value):
     compact = re.sub(r"\s+", "", str(value)).upper()
-    if not re.fullmatch(r"[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}", compact):
+    if not re.fullmatch(r"(?:[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}|GIR0AA)", compact):
         raise ValueError("Enter a complete UK postcode.")
     return compact[:-3] + " " + compact[-3:]
 
@@ -134,6 +244,14 @@ def normalize_trip(value):
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",trip_date):
         raise ValueError("Enter a valid travel date.")
     date.fromisoformat(trip_date)
+    if value.get("billing_method") == "mileage":
+        codes = route_postcodes(value.get("postcodes"))
+        legs = value.get("legs")
+        if not isinstance(legs,list) or any(not isinstance(leg,dict) for leg in legs):
+            raise ValueError("Calculate all route legs before saving.")
+        route = mileage_route(codes,[leg.get("distance_metres") for leg in legs],value.get("rate_per_mile"))
+        route.update(driver=driver,trip_date=trip_date,estimated_on=valid_route_date(value.get("estimated_on")))
+        return route
     try:
         miles = Decimal(str(value.get("return_miles","")))
         mpg = Decimal(str(value.get("mpg_uk","")))
@@ -155,3 +273,11 @@ def normalize_trip(value):
             "mpg_uk":float(mpg),"price_per_litre":str(price),
             "price_date":price_date,"price_source":price_source,
             "fuel_cost_pence":int((cost*100).quantize(Decimal("1"),rounding=ROUND_HALF_UP))}
+
+
+def valid_route_date(value):
+    value = str(value or date.today().isoformat())
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValueError("Enter a valid route calculation date.")
+    date.fromisoformat(value)
+    return value

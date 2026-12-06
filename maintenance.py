@@ -23,6 +23,9 @@ def initialize(db):
             id INTEGER PRIMARY KEY CHECK(id=1), price_per_litre TEXT NOT NULL,
             effective_date TEXT NOT NULL, source TEXT NOT NULL, revision INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS maintenance_mileage (
+            id INTEGER PRIMARY KEY CHECK(id=1), rate_per_mile TEXT NOT NULL, revision INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS maintenance_units (
             id INTEGER PRIMARY KEY, unit_key TEXT NOT NULL UNIQUE, details TEXT NOT NULL
         );
@@ -94,7 +97,7 @@ def read_units(database):
             record = dict(row)
             record["raised_date"] = record["raised_date"] or record["created_at"][:10]
             record["travel"] = json.loads(record["travel"]) if record["travel"] else None
-            record["travel_cost_pence"] = record["travel"]["fuel_cost_pence"] if record["travel"] else 0
+            record["travel_cost_pence"] = travel.trip_cost(record["travel"])
             record["parts"] = json.loads(record["parts"]) if record["parts"] is not None else legacy_parts(record)
             record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
             record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"]) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"]
@@ -182,7 +185,7 @@ def save_issue(database, unit_id, issue_id, values):
     if not re.sub(r"(?m)^\s*\d+\.\s*", "", description).strip():
         raise ValueError("Describe at least one issue.")
     trip = travel.normalize_trip(values.get("travel"))
-    if (parts_cost or 0) + (cost_pence or 0) + (trip["fuel_cost_pence"] if trip else 0) > 9007199254740991:
+    if (parts_cost or 0) + (cost_pence or 0) + travel.trip_cost(trip) > 9007199254740991:
         raise ValueError("The final cost is too large.")
     trip_json = json.dumps(trip) if trip else None
     extra = tuple(str(values.get(field, "")).strip() for field in ("contractor", "contractor_contact", "invoice_reference"))

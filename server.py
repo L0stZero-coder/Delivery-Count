@@ -323,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.serve_maintenance_attachment(attachment, parse_qs(url.query).get("preview") == ["1"])
         elif url.path == "/api/maintenance":
-            self.json(200, {"units": maintenance.read_units(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database)})
+            self.json(200, {"units": maintenance.read_units(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
         elif url.path == "/api/deliveries":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
@@ -626,12 +626,18 @@ class Handler(BaseHTTPRequestHandler):
                     self.json(409,{"error":"Fuel rate changed. Close the form and reload before saving."})
                     return
                 self.json(200,{"fuel_settings":travel.fuel_settings(self.server.database)})
+            elif operation == "rate":
+                if not travel.save_rate(self.server.database,values):
+                    self.json(409,{"error":"Mileage rate changed. Close the form and reload before saving."})
+                    return
+                self.json(200,{"travel_settings":travel.settings(self.server.database)})
             else:
-                self.json(200,{"travel":travel.estimate(values.get("postcode",""))})
+                route = travel.estimate_route(values["postcodes"],values.get("rate_per_mile","0.50")) if "postcodes" in values else travel.estimate(values.get("postcode",""))
+                self.json(200,{"travel":route})
         except (ValueError,UnicodeDecodeError) as error:
             self.json(400,{"error":str(error)})
         except sqlite3.Error:
-            self.json(503,{"error":"Could not save fuel settings. Try again."})
+            self.json(503,{"error":"Could not save travel settings. Try again."})
 
     def maintenance_attachment(self, issue_id, query):
         try:
@@ -653,7 +659,7 @@ class Handler(BaseHTTPRequestHandler):
         if issue_status:
             self.maintenance_status(int(issue_status[1]))
             return
-        if url.path in ("/api/maintenance/travel/estimate","/api/maintenance/travel/fuel"):
+        if url.path in ("/api/maintenance/travel/estimate","/api/maintenance/travel/fuel","/api/maintenance/travel/rate"):
             self.maintenance_travel(url.path.rsplit("/",1)[1])
             return
         attachment = re.fullmatch(r"/api/maintenance/issues/(\d+)/attachments", url.path)
