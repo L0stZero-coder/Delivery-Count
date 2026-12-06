@@ -569,8 +569,8 @@ class Handler(BaseHTTPRequestHandler):
     def maintenance_attachment(self, issue_id, query):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 10 * 1024 * 1024:
-                raise ValueError("Choose a file up to 10 MB.")
+            if not 0 < length <= 50 * 1024 * 1024:
+                raise ValueError("Choose a file up to 50 MB.")
             options = parse_qs(query)
             maintenance.save_attachment(self.server.database, issue_id,
                 options.get("name", [""])[0], options.get("kind", ["document"])[0], self.rfile.read(length))

@@ -101,11 +101,11 @@ def save_issue(database, unit_id, issue_id, values):
     if not description or len(description) > 5000 or len(assigned) > 200:
         raise ValueError("Enter an issue of up to 5,000 characters and an assignee of up to 200 characters.")
     if status not in ("open", "postponed", "solved"):
-        raise ValueError("Choose Open, Postponed or Solved.")
+        raise ValueError("Choose Open, Postponed or Resolved.")
     if status == "postponed" and not planned:
         raise ValueError("Set a planned resolution date for a postponed issue.")
     if status == "solved" and (not solved or solved > date.today().isoformat()):
-        raise ValueError("Set the solved date to today or an earlier date.")
+        raise ValueError("Set the resolved date to today or an earlier date.")
     if status != "solved":
         solved = ""
     priority = values.get("priority", "medium")
@@ -208,8 +208,8 @@ def save_unit(database, unit_id, values):
 
 
 def save_attachment(database, issue_id, name, kind, content):
-    if not content or len(content) > 10 * 1024 * 1024:
-        raise ValueError("Choose a file up to 10 MB.")
+    if not content or len(content) > 50 * 1024 * 1024:
+        raise ValueError("Choose a file up to 50 MB.")
     if kind not in ("photo", "document", "invoice", "completion"):
         raise ValueError("Choose an attachment category.")
     mime = None
@@ -220,8 +220,20 @@ def save_attachment(database, issue_id, name, kind, content):
             break
     if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
         mime = "image/webp"
+    extension = name.rsplit(".", 1)[-1].casefold()
+    if content[4:8] == b"ftyp" and len(content) >= 12:
+        brand = content[8:12]
+        if extension == "mov" and brand == b"qt  ":
+            mime = "video/quicktime"
+        elif extension in ("mp4", "m4v", "mov") and brand in (
+            b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42",
+            b"avc1", b"M4V ", b"M4VH", b"MSNV", b"dash"
+        ):
+            mime = "video/mp4"
+    if extension == "webm" and content.startswith(b"\x1a\x45\xdf\xa3") and b"webm" in content[:4096]:
+        mime = "video/webm"
     if mime is None:
-        raise ValueError("Use a PDF, JPG, PNG, GIF or WebP file.")
+        raise ValueError("Use a PDF, JPG, PNG, GIF, WebP, MP4, M4V, MOV or WebM file.")
     name = name.replace("\\", "/").split("/")[-1].strip()
     if not name or len(name) > 200 or any(ord(c) < 32 for c in name):
         raise ValueError("Choose a valid filename under 200 characters.")

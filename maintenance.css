@@ -11,8 +11,8 @@
 .unit-issues p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; color: #172b34; }
 .issue-meta { color: #4c626a; font-size: .8rem; line-height: 1.7; }
 .issue-edit { min-height: 30px; padding: .25rem .6rem; font-size: .8rem; margin-top: .5rem; }
-.tag-open { background: #e5eff9; color: #21527c; }
-.tag-postponed { background: #fff0c2; color: #775000; }
+.tag-open { background: #ffebd4; color: #854000; }
+.tag-postponed { background: #ffe0de; color: #982c25; }
 .tag-solved { background: #d8f2de; color: #17572d; }
 #issue-dialog { width: min(600px, calc(100vw - 2rem)); max-height: 90vh; border: 1px solid #adbec3; border-radius: 12px; padding: 1.5rem; }
 #issue-dialog::backdrop { background: #12313b80; }
@@ -81,3 +81,5 @@
 .unit-option { display:block; text-align:left; width:100%; background:white; color:#172b34; border-radius:5px; font-weight:500; padding:.55rem .65rem; }
 .unit-option:hover, .unit-option[aria-selected="true"] { background:#e4f3ef; color:#123e35; }
 @media(max-width:800px) { .unit-expanded { grid-template-columns:1fr; } }
+
+.repair-row .delivery-tag { margin-right:.5rem; }

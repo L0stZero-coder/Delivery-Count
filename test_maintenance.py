@@ -77,6 +77,20 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(maintenance.read_attachment(database, files[0]["id"])["content"], content)
             with self.assertRaises(ValueError):
                 maintenance.save_attachment(database, issue_id, "bad.html", "document", b"<html>")
+            videos = [
+                ("clip.mp4", b"\x00\x00\x00\x18ftypisom", "video/mp4"),
+                ("clip.m4v", b"\x00\x00\x00\x18ftypM4V ", "video/mp4"),
+                ("clip.mov", b"\x00\x00\x00\x18ftypqt  ", "video/quicktime"),
+                ("clip.webm", b"\x1a\x45\xdf\xa3webm", "video/webm"),
+            ]
+            for filename, data, mime in videos:
+                maintenance.save_attachment(database, issue_id, filename, "completion", data)
+                saved = maintenance.read_units(database)[0]["issues"][0]["attachments"][-1]
+                self.assertEqual(saved["mime"], mime)
+                self.assertEqual(maintenance.read_attachment(database, saved["id"])["content"], data)
+            with self.assertRaises(ValueError):
+                maintenance.save_attachment(database, issue_id, "fake.mp4", "completion", b"fake video")
+
             # Migration can safely run again and retains saved records and blobs.
             with closing(sqlite3.connect(database)) as db, db:
                 maintenance.initialize(db)

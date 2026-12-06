@@ -12,14 +12,14 @@
 <div><span>Open issues</span><strong id="count-open">—</strong></div>
 <div><span>Overdue repairs</span><strong id="count-overdue">—</strong></div>
 <div><span>Postponed</span><strong id="count-postponed">—</strong></div>
-<div><span>Solved</span><strong id="count-solved">—</strong></div>
+<div><span>Resolved</span><strong id="count-solved">—</strong></div>
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
 <button id="view-units" aria-pressed="true">Units</button><button id="view-repairs" aria-pressed="false">Planned repairs</button></div>
 <div class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
-<label>Issue status<select id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Solved issues</option></select></label>
+<label>Issue status<select id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Resolved issues</option></select></label>
 <label>Priority<select id="priority-filter"><option value="">All priorities</option><option>Urgent</option><option>High</option><option>Medium</option><option>Low</option></select></label>
 <label>Assigned to<select id="assignee-filter"><option value="">All assignees</option></select></label>
 <label>Manager<select id="manager-filter"><option value="">All managers</option></select></label>
@@ -31,7 +31,7 @@
 <p id="page-message" role="status">Loading units…</p>
 <div id="units" class="table-scroll units-list" tabindex="0" aria-label="Units list">
 <table><thead><tr><th>Select</th><th>Unit number</th><th>Unit name</th><th>Town / City</th><th>Manager</th><th>Issues</th><th>Details</th></tr></thead><tbody id="unit-rows"></tbody></table>
-</div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Unresolved repairs in date order, including overdue work.</p><div id="repair-list"></div></section>
+</div><section id="repairs" class="card" hidden><h2>Planned repairs</h2><p class="issue-meta">Scheduled repairs in date order, including resolved and postponed work.</p><div id="repair-list"></div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
@@ -45,18 +45,18 @@
 <label>Priority<select id="issue-priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
 <label>Who can do it<input id="issue-assignee" maxlength="200"></label>
 <div class="issue-dates">
-<label>Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Solved</option></select></label>
+<label>Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Resolved</option></select></label>
 <label>Planned resolution date<input id="issue-planned" type="date"></label>
-<label id="solved-label" hidden>Solved date<input id="issue-solved" type="date"></label>
+<label id="solved-label" hidden>Resolved date<input id="issue-solved" type="date"></label>
 </div>
 <details class="issue-costs"><summary>Contractor, cost and invoice</summary><div class="issue-dates">
 <label>Contractor<input id="issue-contractor" maxlength="500"></label><label>Contractor contact<input id="issue-contact" maxlength="500"></label>
 <label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label><label>Invoice reference<input id="issue-invoice" maxlength="500"></label>
 </div></details>
-<section class="attachment-panel"><h3>Photos and documents</h3><ul id="issue-attachments"></ul>
-<label>Category<select id="attachment-kind"><option value="photo">Damage photo</option><option value="completion">Completion evidence</option><option value="document">Document</option><option value="invoice">Invoice</option></select></label>
-<label>Add files<input id="issue-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"></label>
-<p class="issue-meta">PDF, JPG, PNG, GIF or WebP · up to 10 MB per file. Files upload when you save.</p></section>
+<section class="attachment-panel"><h3>Photos, videos and documents</h3><ul id="issue-attachments"></ul>
+<label>Category<select id="attachment-kind"><option value="photo">Damage photo / video</option><option value="completion">Completion evidence</option><option value="document">Document</option><option value="invoice">Invoice</option></select></label>
+<label>Add files<input id="issue-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.mp4,.m4v,.mov,.webm"></label>
+<p class="issue-meta">PDF, images (JPG, PNG, GIF, WebP) and videos (MP4, M4V, MOV, WebM) · up to 50 MB per file. Files upload when you save.</p></section>
 <p id="issue-message" role="status"></p>
 <div class="issue-actions"><button type="button" class="secondary" id="issue-cancel">Cancel</button><button id="issue-save" type="submit">Save issue</button></div>
 </form>

@@ -1,5 +1,5 @@
 const el = (id) => document.getElementById(id);
-const states = {open: 'Open', postponed: 'Postponed', solved: 'Solved'};
+const states = {open: 'Open', postponed: 'Postponed', solved: 'Resolved'};
 const dateFormat = new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium', timeZone: 'UTC'});
 const showDate = (value) => value ? dateFormat.format(new Date(value)) : 'Not set';
 let units = [];
@@ -178,7 +178,7 @@ function renderUnits() {
             item.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             item.append(textElement('p', issue.description));
             item.append(textElement('div', 'Raised ' + showDate(issue.created_at) + ' · Who can do it: ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
-            item.append(textElement('div', 'Planned: ' + showDate(issue.planned_date) + (issue.status === 'solved' ? ' · Solved: ' + showDate(issue.solved_date) : ''), 'issue-meta'));
+            item.append(textElement('div', 'Planned: ' + showDate(issue.planned_date) + (issue.status === 'solved' ? ' · Resolved: ' + showDate(issue.solved_date) : ''), 'issue-meta'));
             if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.invoice_reference) {
                 item.append(textElement('div', [issue.contractor, issue.contractor_contact,
                     issue.cost_pence == null ? '' : money.format(issue.cost_pence / 100),
@@ -241,8 +241,8 @@ el('issue-form').addEventListener('submit', async (event) => {
         el('issue-unit-search').reportValidity();
         return;
     }
-    if ([...el('issue-files').files].some((file) => !file.size || file.size > 10 * 1024 * 1024)) {
-        el('issue-message').textContent = 'Choose non-empty files up to 10 MB each.';
+    if ([...el('issue-files').files].some((file) => !file.size || file.size > 50 * 1024 * 1024)) {
+        el('issue-message').textContent = 'Choose non-empty files up to 50 MB each.';
         return;
     }
     saving = true;
@@ -328,7 +328,7 @@ function populateFilters() {
 }
 
 function renderRepairs() {
-    const repairs = matchedIssues.filter(({issue}) => issue.status !== 'solved' && issue.planned_date)
+    const repairs = matchedIssues.filter(({issue}) => issue.planned_date)
         .sort((a,b) => a.issue.planned_date.localeCompare(b.issue.planned_date) || a.issue.id - b.issue.id);
     const fragment = document.createDocumentFragment();
     for (const {unit, issue} of repairs) {
@@ -338,7 +338,8 @@ function renderRepairs() {
         const description = document.createElement('div');
         description.append(textElement('strong', unit.details['Unit name'] || unit.details['Units number']));
         description.append(textElement('p', issue.description));
-        description.append(textElement('span', priorities[issue.priority] + ' · ' + states[issue.status] + ' · ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
+        description.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
+        description.append(textElement('span', priorities[issue.priority] + ' · ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
         row.append(description);
         const button = textElement('button', 'Update issue', 'secondary');
         button.addEventListener('click', () => openIssue(unit, issue));
@@ -447,7 +448,7 @@ function printUnit(unit) {
         const item = textElement('article','','print-issue');
         item.append(textElement('h3',issue.description));
         item.append(textElement('p', priorities[issue.priority] + ' · ' + states[issue.status] + ' · ' + (issue.assigned_to || 'Unassigned')));
-        item.append(textElement('p','Raised ' + showDate(issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Solved ' + showDate(issue.solved_date)));
+        item.append(textElement('p','Raised ' + showDate(issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Resolved ' + showDate(issue.solved_date)));
         item.append(textElement('p',[issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : money.format(issue.cost_pence/100),issue.invoice_reference].filter(Boolean).join(' · ')));
         item.append(textElement('p',issue.attachments.map((file) => file.name).join(', ')));
         output.append(item);
