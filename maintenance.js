@@ -12,6 +12,7 @@ let editingUnit;
 let unitFields = [];
 let newUnitRequest;
 const expandedUnits = new Set();
+const expandedRepairs = new Set();
 let pickerMatches = [];
 let pickerIndex = -1;
 const selectedUnits = new Set();
@@ -124,6 +125,10 @@ function renderUnits() {
         const unresolved = unit.issues.filter((issue) => issue.status !== 'solved').length;
         row.insertCell().textContent = unit.issues.length ? unresolved + ' unresolved / ' + unit.issues.length + ' total' : 'No issues';
         const toggle = textElement('button', expandedUnits.has(unit.id) ? 'Hide details' : 'View details', 'secondary unit-toggle');
+        if (unresolved) {
+            toggle.classList.add('has-unresolved');
+            toggle.title = unresolved + ' unresolved ' + (unresolved === 1 ? 'issue' : 'issues');
+        }
         toggle.type = 'button';
         toggle.setAttribute('aria-label', 'View details for unit ' + unit.details['Units number']);
         toggle.setAttribute('aria-expanded', String(expandedUnits.has(unit.id)));
@@ -328,25 +333,95 @@ function populateFilters() {
 }
 
 function renderRepairs() {
-    const repairs = matchedIssues.filter(({issue}) => issue.planned_date)
-        .sort((a,b) => a.issue.planned_date.localeCompare(b.issue.planned_date) || a.issue.id - b.issue.id);
-    const fragment = document.createDocumentFragment();
-    for (const {unit, issue} of repairs) {
-        const row = textElement('article', '', 'repair-row');
-        row.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
-        row.append(textElement('strong', showDate(issue.planned_date), isOverdue(issue) ? 'overdue-text' : ''));
-        const description = document.createElement('div');
-        description.append(textElement('strong', unit.details['Unit name'] || unit.details['Units number']));
-        description.append(textElement('p', issue.description));
-        description.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
-        description.append(textElement('span', priorities[issue.priority] + ' · ' + (issue.assigned_to || 'Unassigned'), 'issue-meta'));
-        row.append(description);
-        const button = textElement('button', 'Update issue', 'secondary');
-        button.addEventListener('click', () => openIssue(unit, issue));
-        row.append(button);
-        fragment.append(row);
+    const groups = new Map();
+    for (const {unit, issue} of matchedIssues) {
+        if (!groups.has(unit.id)) groups.set(unit.id, {unit, issues: []});
+        groups.get(unit.id).issues.push(issue);
     }
-    if (!repairs.length) fragment.append(textElement('p', 'No planned repairs match these filters.'));
+    const sorted = [...groups.values()].sort((a,b) =>
+        (a.unit.details['Unit name'] || a.unit.details['Units number']).localeCompare(
+            b.unit.details['Unit name'] || b.unit.details['Units number'], 'en', {numeric:true}));
+    const fragment = document.createDocumentFragment();
+    for (const {unit, issues} of sorted) {
+        const group = textElement('details', '', 'repair-unit');
+        group.open = expandedRepairs.has(unit.id);
+        group.append(textElement('summary', unit.details['Unit name'] || unit.details['Units number']));
+        const list = textElement('div', '', 'repair-issues');
+        issues.sort((a,b) => (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id - a.id);
+        for (const issue of issues) {
+            const row = textElement('article', '', 'repair-issue');
+            const content = textElement('div', '', 'repair-issue-content');
+            const heading = textElement('div', '', 'repair-issue-heading');
+            heading.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
+            heading.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
+            heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
+            if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
+            content.append(heading, textElement('p', issue.description, 'repair-description'));
+            const info = textElement('dl', '', 'repair-info');
+            for (const [label, value] of [
+                ['Raised', showDate(issue.created_at)],
+                ['Planned', showDate(issue.planned_date)],
+                ['Resolved', issue.solved_date ? showDate(issue.solved_date) : '—'],
+                ['Who can do it', issue.assigned_to || 'Unassigned'],
+            ]) {
+                info.append(textElement('dt', label), textElement('dd', value));
+            }
+            content.append(info);
+            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.invoice_reference) {
+                content.append(textElement('p', [issue.contractor, issue.contractor_contact,
+                    issue.cost_pence == null ? '' : money.format(issue.cost_pence / 100),
+                    issue.invoice_reference ? 'Invoice ' + issue.invoice_reference : ''].filter(Boolean).join(' · '), 'issue-meta'));
+            }
+            const media = textElement('div', '', 'repair-media');
+            for (const file of issue.attachments) {
+                const figure = textElement('figure', '', 'repair-attachment');
+                const url = '/api/maintenance/attachments/' + file.id;
+                if (file.mime.startsWith('image/') || file.mime.startsWith('video/')) {
+                    const isVideo = file.mime.startsWith('video/');
+                    const preview = document.createElement(isVideo ? 'video' : 'img');
+                    preview.dataset.preview = url + '?preview=1';
+                    if (isVideo) {
+                        preview.controls = true;
+                        preview.preload = 'none';
+                        preview.playsInline = true;
+                        preview.setAttribute('aria-label', file.name);
+                    } else {
+                        preview.alt = file.name;
+                        preview.loading = 'lazy';
+                    }
+                    figure.append(preview);
+                }
+                const link = textElement('a', file.name, 'attachment-link');
+                link.href = url;
+                figure.append(link);
+                media.append(figure);
+            }
+            if (issue.attachments.length) content.append(media);
+            else content.append(textElement('p', 'No attachments', 'issue-meta'));
+            const button = textElement('button', 'Update issue', 'secondary issue-edit');
+            button.type = 'button';
+            button.addEventListener('click', () => openIssue(unit, issue));
+            row.append(content, button);
+            list.append(row);
+        }
+        group.append(list);
+        const updateGroup = () => {
+            if (group.open) {
+                expandedRepairs.add(unit.id);
+                for (const preview of group.querySelectorAll('[data-preview]')) {
+                    preview.src = preview.dataset.preview;
+                    delete preview.dataset.preview;
+                }
+            } else {
+                expandedRepairs.delete(unit.id);
+                for (const video of group.querySelectorAll('video')) video.pause();
+            }
+        };
+        group.addEventListener('toggle', updateGroup);
+        if (group.open) updateGroup();
+        fragment.append(group);
+    }
+    if (!sorted.length) fragment.append(textElement('p', 'No repair issues match these filters.'));
     el('repair-list').replaceChildren(fragment);
 }
 

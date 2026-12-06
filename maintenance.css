@@ -47,14 +47,10 @@
 .issue-costs summary { cursor:pointer; font-weight:650; padding:.5rem 0; }
 #issue-dialog, #unit-dialog { width:min(720px,calc(100vw - 2rem)); max-height:90vh; border:1px solid #adbec3; border-radius:12px; padding:1.5rem; }
 #unit-dialog::backdrop { background:#12313b80; }
-.repair-row { display:grid; grid-template-columns:auto 140px 1fr auto; gap:1rem; align-items:start; padding:1rem 0; border-top:1px solid #d8e4e6; }
-.repair-row p { margin:.35rem 0; white-space:pre-wrap; }
 .overdue-text { color:#982c25; }
 @media(max-width:650px) {
  .maintenance-summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem 0; }
  .maintenance-summary > div:nth-child(3) { border:0; }
- .repair-row { grid-template-columns:auto 1fr; }
- .repair-row > div, .repair-row > button { grid-column:2; }
 }
 @media print {
  body > header, body > main, dialog { display:none !important; }
@@ -82,4 +78,27 @@
 .unit-option:hover, .unit-option[aria-selected="true"] { background:#e4f3ef; color:#123e35; }
 @media(max-width:800px) { .unit-expanded { grid-template-columns:1fr; } }
 
-.repair-row .delivery-tag { margin-right:.5rem; }
+
+button.unit-toggle.has-unresolved { background:#ad4e00; color:#fff; border-color:#ad4e00; box-shadow:0 1px 2px #ad4e0030; }
+button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d00; }
+.repair-unit { border-top:1px solid #d8e4e6; }
+.repair-unit > summary { cursor:pointer; padding:1rem .5rem; font-weight:650; font-size:1rem; color:#173e47; }
+.repair-unit > summary:hover { background:#f0f7f5; }
+.repair-unit[open] > summary { background:#edf5f3; }
+.repair-issues { padding:0 1rem; }
+.repair-issue { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:1.25rem; padding:1.25rem 0; border-top:1px solid #e3ebed; align-items:start; }
+.repair-issue-heading { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+.repair-description { margin:.75rem 0; white-space:pre-wrap; overflow-wrap:anywhere; color:#172b34; }
+.repair-info { display:grid; grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr); gap:.45rem 1rem; margin:.5rem 0; font-size:.85rem; }
+.repair-info dt { color:#4c626a; }
+.repair-info dd { margin:0; overflow-wrap:anywhere; }
+.repair-media { display:flex; flex-wrap:wrap; gap:1rem; margin-top:1rem; }
+.repair-attachment { margin:0; max-width:260px; }
+.repair-attachment img, .repair-attachment video { display:block; width:240px; max-width:100%; height:160px; object-fit:contain; border:1px solid #d8e4e6; border-radius:8px; background:#eef3f3; }
+.repair-attachment .attachment-link { font-size:.8rem; }
+@media(max-width:650px) {
+ .repair-issues { padding:0 .5rem; }
+ .repair-issue { grid-template-columns:minmax(0,1fr); gap:.5rem; }
+ .repair-issue > button { justify-self:start; }
+ .repair-info { grid-template-columns:auto minmax(0,1fr); }
+}

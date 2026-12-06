@@ -123,5 +123,45 @@ class MaintenanceTests(unittest.TestCase):
 
 
 
+    def test_attachment_preview_and_video_ranges(self):
+        import json
+        import threading
+        from contextlib import closing
+        from http.server import ThreadingHTTPServer
+        from urllib.request import build_opener, ProxyHandler, Request
+        from urllib.error import HTTPError
+        from server import Handler
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "preview.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES ('test','{}')")
+            maintenance.save_issue(database, 1, None, {"description":"Preview", "request_id":str(uuid.uuid4())})
+            data = b"\x00\x00\x00\x18ftypisom" + b"0123456789"
+            maintenance.save_attachment(database, 1, "clip.mp4", "completion", data)
+            with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+                server.database = database
+                worker = threading.Thread(target=server.serve_forever)
+                worker.start()
+                opener = build_opener(ProxyHandler({}))
+                url = f"http://127.0.0.1:{server.server_port}/api/maintenance/attachments/1"
+                try:
+                    with opener.open(url) as response:
+                        self.assertTrue(response.headers["Content-Disposition"].startswith("attachment;"))
+                    for requested, expected in [("bytes=2-6", data[2:7]), ("bytes=7-", data[7:]), ("bytes=-4", data[-4:])]:
+                        with opener.open(Request(url+"?preview=1", headers={"Range":requested})) as response:
+                            self.assertEqual(response.status, 206)
+                            self.assertEqual(response.read(), expected)
+                            self.assertTrue(response.headers["Content-Disposition"].startswith("inline;"))
+                    with self.assertRaises(HTTPError) as caught:
+                        opener.open(Request(url+"?preview=1", headers={"Range":"bytes=9999-"}))
+                    self.assertEqual(caught.exception.code, 416)
+                    caught.exception.close()
+                finally:
+                    server.shutdown()
+                    worker.join()
+
+
+
 if __name__ == "__main__":
     unittest.main()

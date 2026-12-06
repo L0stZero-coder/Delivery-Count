@@ -320,15 +320,7 @@ class Handler(BaseHTTPRequestHandler):
             if attachment is None:
                 self.json(404, {"error": "Attachment not found."})
                 return
-            content = attachment["content"]
-            self.send_response(200)
-            self.send_header("Content-Type", attachment["mime"])
-            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(attachment["name"]))
-            self.send_header("Content-Length", str(len(content)))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(content)
+            self.serve_maintenance_attachment(attachment, parse_qs(url.query).get("preview") == ["1"])
         elif url.path == "/api/maintenance":
             self.json(200, {"units": maintenance.read_units(self.server.database), "unit_fields": maintenance.UNIT_FIELDS})
         elif url.path == "/api/deliveries":
@@ -541,6 +533,43 @@ class Handler(BaseHTTPRequestHandler):
             self.json(400, {"error": "Choose a valid date. Delayed deliveries need a future expected date."})
         except sqlite3.Error:
             self.json(503, {"error": "Could not update delivery status. Try again."})
+
+    def serve_maintenance_attachment(self, attachment, preview):
+        content = attachment["content"]
+        size = len(content)
+        inline = preview and attachment["mime"].startswith(("image/", "video/"))
+        start, end = 0, size - 1
+        partial = False
+        requested = self.headers.get("Range")
+        if inline and requested:
+            match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+            if match and any(match.groups()):
+                first, last = match.groups()
+                if first:
+                    start = int(first)
+                    end = min(int(last), size - 1) if last else size - 1
+                else:
+                    start = max(0, size - int(last))
+                if start >= size or end < start:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                partial = True
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", attachment["mime"])
+        disposition = "inline" if inline else "attachment"
+        self.send_header("Content-Disposition", disposition + "; filename*=UTF-8''" + quote(attachment["name"]))
+        if inline:
+            self.send_header("Accept-Ranges", "bytes")
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(content[start:end + 1])
 
     def maintenance_issue(self, unit_id, issue_id, edit_unit=False):
         try:
