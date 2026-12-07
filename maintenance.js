@@ -687,7 +687,7 @@ function renderRepairs(resolved) {
                 ['Who can do it', issue.assigned_to || 'Unassigned'],
             ]) {
                 const field = textElement('div','','repair-info-field');
-                field.append(textElement('dt', label), label === 'Who can do it' ? assigneeTags(issue) : textElement('dd', value));
+                field.append(textElement('dt', label), label === 'Who can do it' ? assigneeTags(issue,!resolved) : textElement('dd', value));
                 info.append(field);
             }
             content.append(info);
@@ -1774,14 +1774,29 @@ function assigneeTitle(person) {
     const contact = contacts.find(contact => contact.id === person.contact_id);
     return contact ? [contactRoles[contact.role],contact.phone,contact.active ? '' : 'Removed from M/GM'].filter(Boolean).join(' · ') : 'Previous assignment';
 }
-function assigneeTags(issue) {
+function assigneeContact(person) {
+    if (person.contact_id != null) return contacts.find(contact => contact.id === person.contact_id);
+    const matches = contacts.filter(contact => contact.active && personKey(contact.name) === personKey(person.name));
+    return matches.length === 1 ? matches[0] : null;
+}
+function assigneeTags(issue,showPhones = false) {
     const tags = textElement('dd','','assignee-tags');
     const people = assigneeEntries(issue);
     if (!people.length) tags.textContent = 'Unassigned';
     for (const person of people) {
         const tag = textElement('span',person.name,'assignee-tag');
         tag.title = assigneeTitle(person);
-        tags.append(tag);
+        if (showPhones) {
+            const contact = assigneeContact(person);
+            const group = textElement('span','','assignee-contact');
+            group.append(tag);
+            if (contact?.phone) {
+                const phone = phoneLink(contact.phone,'unit-phone-tag');
+                phone.setAttribute('aria-label','Call ' + person.name + ' on ' + contact.phone);
+                group.append(phone);
+            }
+            tags.append(group);
+        } else tags.append(tag);
     }
     return tags;
 }
