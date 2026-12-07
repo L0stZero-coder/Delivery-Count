@@ -1,6 +1,7 @@
 """Unit records and maintenance issue histories, stored with the delivery database."""
 import csv
 import travel
+import staff
 import hashlib
 from decimal import Decimal, InvalidOperation
 import json
@@ -61,6 +62,7 @@ def initialize(db):
     additions = {
         "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT"},
         "maintenance_issues": {
+            "assignees": "TEXT",
             "travel": "TEXT",
             "instructions": "TEXT NOT NULL DEFAULT ''",
             "raised_date": "TEXT NOT NULL DEFAULT ''",
@@ -82,6 +84,7 @@ def initialize(db):
 
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS maintenance_unit_request ON maintenance_units(request_id)")
     seed_contacts(db)
+    staff.initialize(db)
 
 
 def contact_key(value):
@@ -242,6 +245,8 @@ def read_units(database):
         photos = {row["unit"]:dict(row) for row in db.execute("SELECT unit,name,mime,digest,revision,length(content) AS size FROM maintenance_unit_photos")}
         for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
             record = dict(row)
+            record["assignees"] = staff.issue_names(record)
+            record["assigned_to"] = "; ".join(record["assignees"])
             record["raised_date"] = record["raised_date"] or record["created_at"][:10]
             record["travel"] = json.loads(record["travel"]) if record["travel"] else None
             record["travel_cost_pence"] = travel.trip_cost(record["travel"])
@@ -298,10 +303,11 @@ def parse_parts(values):
 def save_issue(database, unit_id, issue_id, values):
     description = str(values.get("description", "")).strip()
     assigned = str(values.get("assigned_to", "")).strip()
+    names=staff.normalize_names(values["assignees"]) if "assignees" in values else staff.normalize_names([assigned] if assigned else [])
     status = values.get("status", "open")
     planned = valid_date(str(values.get("planned_date", "")))
     solved = valid_date(str(values.get("solved_date", "")))
-    if not description or len(description) > 5000 or len(assigned) > 200:
+    if not description or len(description) > 5000 or ("assignees" not in values and len(assigned) > 200):
         raise ValueError("Enter an issue of up to 5,000 characters and an assignee of up to 200 characters.")
     if status not in ("open", "postponed", "solved"):
         raise ValueError("Choose Open, Postponed or Resolved.")
@@ -342,14 +348,22 @@ def save_issue(database, unit_id, issue_id, values):
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?", (unit_id,)).fetchone():
             raise ValueError("Unit not found.")
-        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json)
+        previous=[]
+        if issue_id:
+            old=db.execute("SELECT revision,assigned_to,assignees FROM maintenance_issues WHERE id=? AND unit=?",(issue_id,unit_id)).fetchone()
+            if not old or old[0]!=values.get("revision"):
+                return False
+            previous=staff.issue_names({"assigned_to":old[1],"assignees":old[2]})
+        names=staff.ensure_names(db,names,previous)
+        assigned="; ".join(names)
+        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json,json.dumps(names))
         if issue_id:
             revision = values.get("revision")
             if not isinstance(revision, int):
                 raise ValueError("Reload the issue before saving.")
             changed = db.execute("""
                 UPDATE maintenance_issues SET description=?, assigned_to=?, status=?, planned_date=?,
-                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, travel=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
+                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, travel=?, assignees=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
             """, (*fields, issue_id, unit_id, revision)).rowcount
             if not changed:
                 return False
@@ -361,8 +375,8 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError("Reload the page before adding an issue.") from None
             db.execute("""
                 INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date,
-                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, travel, request_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, travel, assignees, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(request_id) DO NOTHING
             """, (unit_id, *fields, request_id))
             issue_id = db.execute("SELECT id FROM maintenance_issues WHERE request_id=?", (request_id,)).fetchone()[0]

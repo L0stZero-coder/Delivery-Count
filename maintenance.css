@@ -402,6 +402,23 @@ button.contact-remove:hover { background:#f9e4dc; }
 #contact-dialog, #contact-status-dialog { width:min(650px,calc(100vw - 2rem)); max-height:90vh; padding:1.5rem; border:1px solid #adbec3; border-radius:12px; }
 #contact-status-dialog { width:min(500px,calc(100vw - 2rem)); }
 #contact-dialog::backdrop, #contact-status-dialog::backdrop { background:#12313b80; }
+#staff-dialog, #staff-status-dialog { width:min(580px,calc(100vw - 2rem)); max-height:90vh; padding:1.5rem; border:1px solid #adbec3; border-radius:12px; }
+#staff-dialog::backdrop, #staff-status-dialog::backdrop { background:#12313b80; }
+#staff-status-save { background:#9c4b34; }
+.view-tabs { flex-wrap:wrap; }
+.staff-picker { position:relative; min-width:0; }
+.staff-entry { display:flex; gap:.5rem; }
+.staff-entry input { flex:1; min-width:0; }
+.staff-entry button { flex-shrink:0; }
+.staff-tags { display:flex; flex-wrap:wrap; gap:.4rem; margin:.3rem 0 .6rem; }
+.staff-tag { display:inline-flex; align-items:center; gap:.4rem; max-width:100%; border:1px solid #c8e0d6; background:#eaf5ef; color:#245e4d; padding:.25rem .55rem; border-radius:6px; font-size:.8125rem; font-weight:600; line-height:1.5; overflow-wrap:anywhere; }
+.staff-tag-remove { display:inline-flex; align-items:center; justify-content:center; min-height:26px; width:26px; padding:0; border-radius:4px; background:transparent; color:#245e4d; font-size:1.2rem; }
+.staff-tag-remove:hover { background:#cde6da; }
+.staff-picker .issue-meta { margin:.45rem 0 0; font-weight:400; }
+#staff-options { position:absolute; z-index:10; top:auto; left:0; right:0; max-height:220px; overflow-y:auto; border:1px solid #b8cdd5; border-radius:7px; background:#fff; box-shadow:0 6px 18px #143a4822; }
+.staff-option { padding:.7rem .8rem; color:#234d5e; cursor:pointer; border-bottom:1px solid #edf1f3; }
+.staff-option small { display:block; font-size:.75rem; color:#647e8a; margin-top:.2rem; }
+.staff-option:hover, .staff-option[aria-selected="true"] { background:#eaf5ef; }
 #contact-status-save { background:#9c4b34; }
 .contact-assignments { padding:1rem; border:1px solid #dbe5e9; border-radius:8px; background:#f8fafb; }
 .contact-assignments h3 { font-size:1rem; margin:0 0 .5rem; color:#315869; }

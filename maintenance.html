@@ -15,7 +15,7 @@
 <div><span>Resolved</span><strong id="count-solved">—</strong></div>
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
-<button id="view-repairs" aria-pressed="true">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button><button id="view-units" aria-pressed="false">Units</button><button id="view-contacts" aria-pressed="false">M/GM</button></div>
+<button id="view-repairs" aria-pressed="true">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button><button id="view-units" aria-pressed="false">Units</button><button id="view-contacts" aria-pressed="false">M/GM</button><button id="view-staff" aria-pressed="false">Staff</button></div>
 <div id="maintenance-report-actions" class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section id="maintenance-unit-filters" class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
@@ -71,6 +71,15 @@
 </div>
 <div class="table-scroll contacts-table-scroll" tabindex="0" aria-label="Manager and General Manager contacts"><table><thead><tr><th>Name</th><th>Role</th><th>Phone number</th><th>Assigned units</th><th>Actions</th></tr></thead><tbody id="contact-rows"></tbody></table></div>
 <div class="repair-queue-footer">Assign contacts here or in Edit unit information. Removed contacts can be restored.</div></section>
+<section id="staff" class="card contacts-directory" aria-labelledby="staff-title" hidden>
+<div class="repair-queue-header"><div><p class="repair-eyebrow">MAINTENANCE TEAM</p><h2 id="staff-title">Staff</h2><p>Your maintenance team, their roles and contact details.</p></div><span id="staff-count" class="repair-queue-count"></span></div>
+<div class="repair-queue-toolbar contacts-controls">
+<label>Search staff<input id="staff-search" type="search" placeholder="Name, role or phone number"></label>
+<label>Role<select id="staff-filter"><option value="">All roles</option></select></label>
+<label class="contact-removed-toggle"><input id="staff-show-removed" type="checkbox"><span>Show removed</span></label>
+<button id="add-staff" type="button">Add staff</button></div>
+<div class="table-scroll contacts-table-scroll" tabindex="0" aria-label="Maintenance staff"><table><thead><tr><th>Name</th><th>Role</th><th>Phone number</th><th>Open issues</th><th>Actions</th></tr></thead><tbody id="staff-rows"></tbody></table></div>
+<div class="repair-queue-footer">Assign multiple staff in Who can do it. Removed staff stay in issue histories and can be restored.</div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
@@ -84,7 +93,13 @@
 <label>Instructions<textarea id="issue-instructions" rows="3" maxlength="5000" placeholder="Instructions for completing the repair"></textarea></label>
 <label>Raised issue date<input id="issue-raised" type="date" required></label>
 <label>Priority<select id="issue-priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-<label>Who can do it<input id="issue-assignee" maxlength="200"></label>
+<div class="staff-picker">
+<label for="issue-assignee">Who can do it</label>
+<div id="issue-assignee-tags" class="staff-tags" aria-label="Assigned staff"></div>
+<div class="staff-entry"><input id="issue-assignee" maxlength="200" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="staff-options" aria-describedby="staff-picker-help" placeholder="Search staff or type a name, then Enter" autocomplete="off"><button id="add-assignee" type="button" class="secondary">Add</button></div>
+<div id="staff-options" role="listbox" aria-label="Matching staff" hidden></div>
+<p id="staff-picker-help" class="issue-meta">Press Enter to add each person as a tag. New names are added to Staff when you save the issue.</p>
+<p id="staff-picker-message" class="issue-meta" role="status"></p></div>
 <div class="issue-dates">
 <label>Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Resolved</option></select></label>
 <label>Planned resolution date<input id="issue-planned" type="date"></label>
@@ -159,4 +174,12 @@
 </form></dialog>
 <dialog id="contact-status-dialog" aria-labelledby="contact-status-title"><h2 id="contact-status-title">Remove contact?</h2><p id="contact-status-description"></p>
 <p id="contact-status-message" role="status"></p><div class="issue-actions"><button id="contact-status-cancel" type="button" class="secondary">Cancel</button><button id="contact-status-save" type="button">Remove contact</button></div></dialog>
+<dialog id="staff-dialog" aria-labelledby="staff-edit-title"><h2 id="staff-edit-title">Add staff</h2>
+<form id="staff-form" class="issue-form">
+<label>Name<input id="staff-name" maxlength="200" autocomplete="name" required></label>
+<div class="issue-dates"><label>Phone number<input id="staff-phone" type="tel" maxlength="60" autocomplete="tel" placeholder="e.g. 07700 900000" required></label><label>Role (optional)<input id="staff-role" maxlength="200" placeholder="e.g. Maintenance technician"></label></div>
+<p id="staff-merge-note" class="contact-merge-note" hidden></p><p id="staff-message" role="status"></p>
+<div class="issue-actions"><button id="staff-cancel" class="secondary" type="button">Cancel</button><button type="submit">Save staff</button></div></form></dialog>
+<dialog id="staff-status-dialog" aria-labelledby="staff-status-title"><h2 id="staff-status-title">Remove staff?</h2><p id="staff-status-description"></p>
+<p id="staff-status-message" role="status"></p><div class="issue-actions"><button id="staff-status-cancel" type="button" class="secondary">Cancel</button><button id="staff-status-save" type="button">Remove staff</button></div></dialog>
 </body></html>
