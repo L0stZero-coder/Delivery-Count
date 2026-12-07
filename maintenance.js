@@ -7,6 +7,7 @@ let contacts = [];
 let issueAssignees = [];
 let assigneeMatches = [];
 let assigneeIndex = -1;
+const contactRoles = {manager:'Manager',gm:'General Manager',maintenance:'Maintenance'};
 const personKey = name => name.trim().replace(/\s+/g,' ').toLocaleLowerCase();
 const assigneeNames = issue => issue?.assignees || (issue?.assigned_to ? [issue.assigned_to] : []);
 let editingContact = null;
@@ -1043,8 +1044,14 @@ el('export-units').addEventListener('click', () => {
     const visibleIds = new Set(issuesInCurrentView().map(({unit}) => unit.id));
     const report = selectedUnits.size ? units.filter((unit) => selectedUnits.has(unit.id))
         : matchedUnits.filter((unit) => view === 'units' || visibleIds.has(unit.id));
-    const headings = [...new Set(units.flatMap((unit) => unitInformation(unit).map(([name]) => name)))];
-    downloadCsv('maintenance-units.csv', headings, report.map((unit) => headings.map((heading) => unit.details[heading] || '')));
+    const phoneColumns = {Manager:'Manager number',GM:'General Manager number'};
+    const fields = [...new Set(units.flatMap((unit) => unitInformation(unit).map(([name]) => name)))];
+    const headings = [...new Set(fields.flatMap(field => phoneColumns[field] ? [field,phoneColumns[field]] : [field]))];
+    downloadCsv('maintenance-units.csv', headings, report.map(unit => headings.map(heading => {
+        if (heading === phoneColumns.Manager) return findUnitContact('Manager',unit.details.Manager || '')?.phone || '';
+        if (heading === phoneColumns.GM) return findUnitContact('GM',unit.details.GM || '')?.phone || '';
+        return unit.details[heading] || '';
+    })));
 });
 
 el('export-issues').addEventListener('click', () => {
@@ -1599,7 +1606,7 @@ function renderContacts() {
         if (!contact.active) row.className = 'contact-removed-row';
         const name = row.insertCell();
         name.append(textElement('strong',contact.name));
-        const roleText = contact.role === 'manager' ? 'Manager' : 'General Manager';
+        const roleText = contactRoles[contact.role];
         name.append(textElement('span',roleText + (contact.active ? '' : ' · Removed'),'contact-role-mobile'));
         const roleCell = row.insertCell();
         roleCell.append(textElement('span',roleText,'contact-role-tag contact-role-' + contact.role));
@@ -1607,8 +1614,11 @@ function renderContacts() {
         const phone = row.insertCell();
         phone.append(contact.phone ? phoneLink(contact.phone) : textElement('span','Not added','contact-phone-empty'));
         const assigned = row.insertCell();
-        assigned.append(textElement('strong',String(contact.unit_ids.length)));
-        assigned.append(textElement('span',contact.unit_ids.length === 1 ? ' unit' : ' units','issue-meta'));
+        if (contact.role === 'maintenance') assigned.append(textElement('span','—','contact-phone-empty'));
+        else {
+            assigned.append(textElement('strong',String(contact.unit_ids.length)));
+            assigned.append(textElement('span',contact.unit_ids.length === 1 ? ' unit' : ' units','issue-meta'));
+        }
         const actions = textElement('div','','contact-row-actions');
         if (contact.active) {
             const edit = textElement('button','Edit','secondary');
@@ -1647,13 +1657,22 @@ function contactMergeTarget() {
 }
 function renderContactUnits() {
     const query = el('contact-unit-search').value.trim().toLocaleLowerCase();
+    const maintenance = el('contact-role').value === 'maintenance';
+    el('contact-assignments').hidden = maintenance;
+    el('contact-maintenance-help').hidden = !maintenance;
+    if (maintenance) contactUnitSelection.clear();
     const roleField = el('contact-role').value === 'gm' ? 'GM' : 'Manager';
     const merge=contactMergeTarget();
     const keptUnits=new Set(merge?.unit_ids || []);
     const selectionCount=() => new Set([...contactUnitSelection,...keptUnits]).size;
     el('contact-merge-note').hidden=!merge;
-    el('contact-merge-note').textContent=merge ? 'This name already exists for this role. Saving will combine both entries, keep the existing contact’s units, and apply this name and phone number to all assigned units.' : '';
+    el('contact-merge-note').textContent=merge ? (maintenance ? 'This name already exists for this role. Saving will combine both entries, update assigned issues, and use this name and phone number.' : 'This name already exists for this role. Saving will combine both entries, keep the existing contact’s units, and apply this name and phone number to all assigned units.') : '';
     const fragment = document.createDocumentFragment();
+    if (maintenance) {
+        el('contact-unit-options').replaceChildren();
+        el('contact-selected-count').textContent = '';
+        return;
+    }
     for (const unit of units.filter(unit => [unitLabel(unit),unit.details['Town / City']].join(' ').toLocaleLowerCase().includes(query))) {
         const label = textElement('label','','contact-unit-option');
         const checkbox = document.createElement('input');
@@ -1692,7 +1711,8 @@ function openContactStatus(contact,active) {
     contactStatusTarget = {contact,active};
     el('contact-status-title').textContent = active ? 'Restore contact?' : 'Remove contact?';
     el('contact-status-save').textContent = active ? 'Restore contact' : 'Remove contact';
-    el('contact-status-description').textContent = active ? 'Restore ' + contact.name + ' to the contact directory. Unit assignments can be added afterwards.'
+    el('contact-status-description').textContent = active ? 'Restore ' + contact.name + ' to the contact directory and Who can do it suggestions?'
+        : contact.role === 'maintenance' ? 'Remove ' + contact.name + ' from the active directory? Existing issue assignments and histories stay saved. You can restore this contact from Show removed.'
         : 'Remove ' + contact.name + ' from the active directory and unassign ' + contact.unit_ids.length + (contact.unit_ids.length === 1 ? ' unit?' : ' units?') + ' Issue histories remain saved. You can restore this contact from Show removed.';
     el('contact-status-message').textContent = '';
     el('contact-status-dialog').showModal();
@@ -1715,7 +1735,7 @@ el('contact-form').addEventListener('submit',async event => {
     try {
         const response = await fetch('/api/maintenance/contacts' + (editingContact ? '/' + editingContact.id : ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
             role:el('contact-role').value,name:el('contact-name').value,phone:el('contact-phone').value,
-            unit_ids:[...contactUnitSelection],unit_revisions:Object.fromEntries(units.map(unit => [unit.id,unit.revision])),revision:editingContact?.revision,
+            unit_ids:el('contact-role').value === 'maintenance' ? [] : [...contactUnitSelection],unit_revisions:Object.fromEntries(units.map(unit => [unit.id,unit.revision])),revision:editingContact?.revision,
             merge_revision:contactMergeTarget()?.revision})});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
@@ -1752,7 +1772,7 @@ function assigneeEntries(issue) {
 }
 function assigneeTitle(person) {
     const contact = contacts.find(contact => contact.id === person.contact_id);
-    return contact ? [contact.role === 'gm' ? 'General Manager' : 'Manager',contact.phone,contact.active ? '' : 'Removed from M/GM'].filter(Boolean).join(' · ') : 'Previous assignment';
+    return contact ? [contactRoles[contact.role],contact.phone,contact.active ? '' : 'Removed from M/GM'].filter(Boolean).join(' · ') : 'Previous assignment';
 }
 function assigneeTags(issue) {
     const tags = textElement('dd','','assignee-tags');
@@ -1793,7 +1813,7 @@ function closeAssigneePicker() {
 function matchingAssignees(value) {
     const query = value.trim().toLocaleLowerCase();
     const compact = query.replace(/\s+/g,'');
-    return contacts.filter(person => person.active && (!query || [person.name,person.role === 'gm' ? 'General Manager' : 'Manager',person.phone].join(' ').toLocaleLowerCase().includes(query)
+    return contacts.filter(person => person.active && (!query || [person.name,contactRoles[person.role],person.phone].join(' ').toLocaleLowerCase().includes(query)
         || person.phone.replace(/\s+/g,'').includes(compact))).sort((a,b) => a.name.localeCompare(b.name,'en') || a.role.localeCompare(b.role));
 }
 function addAssignee(value = el('issue-assignee').value) {
@@ -1837,7 +1857,7 @@ function renderAssigneePicker() {
         option.id = 'assignee-option-' + person.id;
         option.setAttribute('role','option');
         option.setAttribute('aria-selected','false');
-        option.append(textElement('strong',person.name),textElement('small',[person.role === 'gm' ? 'General Manager' : 'Manager',person.phone].filter(Boolean).join(' · ')));
+        option.append(textElement('strong',person.name),textElement('small',[contactRoles[person.role],person.phone].filter(Boolean).join(' · ')));
         option.addEventListener('pointerdown',event => event.preventDefault());
         option.addEventListener('click', () => { addAssignee(person); el('issue-assignee').focus(); });
         fragment.append(option);

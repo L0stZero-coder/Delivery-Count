@@ -62,15 +62,15 @@
 <div class="repair-queue-caption"><span>UNIT / COMPLETED WORK</span><span>RESOLUTION DATE</span></div>
 <div id="resolved-list"></div><div class="repair-queue-footer">Select a unit to review completed issues, repair costs and supporting evidence.</div></section>
 <section id="contacts" class="card contacts-directory" aria-labelledby="contacts-title" hidden>
-<div class="repair-queue-header"><div><p class="repair-eyebrow">PEOPLE &amp; UNIT OWNERSHIP</p><h2 id="contacts-title">M/GM</h2><p>Manager and General Manager contacts, with their assigned units.</p></div><span id="contact-count" class="repair-queue-count"></span></div>
+<div class="repair-queue-header"><div><p class="repair-eyebrow">PEOPLE &amp; UNIT OWNERSHIP</p><h2 id="contacts-title">M/GM</h2><p>Managers, General Managers and Maintenance contacts in one directory.</p></div><span id="contact-count" class="repair-queue-count"></span></div>
 <div class="repair-queue-toolbar contacts-controls">
 <label>Search contacts<input id="contact-search" type="search" placeholder="Name or phone number"></label>
-<label>Role<select id="contact-filter"><option value="">All roles</option><option value="manager">Managers</option><option value="gm">General Managers</option></select></label>
+<label>Role<select id="contact-filter"><option value="">All roles</option><option value="manager">Managers</option><option value="gm">General Managers</option><option value="maintenance">Maintenance</option></select></label>
 <label class="contact-removed-toggle"><input id="contact-show-removed" type="checkbox"><span>Show removed</span></label>
 <button id="add-contact" type="button">Add contact</button>
 </div>
-<div class="table-scroll contacts-table-scroll" tabindex="0" aria-label="Manager and General Manager contacts"><table><thead><tr><th>Name</th><th>Role</th><th>Phone number</th><th>Assigned units</th><th>Actions</th></tr></thead><tbody id="contact-rows"></tbody></table></div>
-<div class="repair-queue-footer">Assign contacts here or in Edit unit information. Removed contacts can be restored.</div></section>
+<div class="table-scroll contacts-table-scroll" tabindex="0" aria-label="Manager, General Manager and Maintenance contacts"><table><thead><tr><th>Name</th><th>Role</th><th>Phone number</th><th>Assigned units</th><th>Actions</th></tr></thead><tbody id="contact-rows"></tbody></table></div>
+<div class="repair-queue-footer">Assign Managers and General Managers to units, and any contact to issues using Who can do it. Removed contacts can be restored.</div></section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
@@ -89,7 +89,7 @@
 <div id="issue-assignee-tags" class="assignee-tags" aria-label="Assigned contacts"></div>
 <div class="assignee-entry"><input id="issue-assignee" maxlength="200" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="assignee-options" aria-describedby="assignee-picker-help" placeholder="Search M/GM by name or phone" autocomplete="off"><button id="add-assignee" type="button" class="secondary">Add</button></div>
 <div id="assignee-options" role="listbox" aria-label="Matching M/GM contacts" hidden></div>
-<p id="assignee-picker-help" class="issue-meta">Choose a Manager or General Manager, then press Enter to add a tag. Manage contacts in M/GM.</p>
+<p id="assignee-picker-help" class="issue-meta">Choose a Manager, General Manager or Maintenance contact, then press Enter to add a tag. Manage contacts in M/GM.</p>
 <p id="assignee-picker-message" class="issue-meta" role="status"></p></div>
 <div class="issue-dates">
 <label>Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Resolved</option></select></label>
@@ -156,10 +156,11 @@
 </form></dialog>
 <dialog id="contact-dialog" aria-labelledby="contact-edit-title"><h2 id="contact-edit-title">Add contact</h2>
 <form id="contact-form" class="issue-form">
-<div class="issue-dates"><label>Role<select id="contact-role"><option value="manager">Manager</option><option value="gm">General Manager</option></select></label><label>Name<input id="contact-name" maxlength="200" autocomplete="name" required></label></div>
+<div class="issue-dates"><label>Role<select id="contact-role"><option value="manager">Manager</option><option value="gm">General Manager</option><option value="maintenance">Maintenance</option></select></label><label>Name<input id="contact-name" maxlength="200" autocomplete="name" required></label></div>
 <label>Phone number<input id="contact-phone" type="tel" maxlength="60" autocomplete="tel" placeholder="e.g. 07700 900000" required></label>
 <p id="contact-merge-note" class="contact-merge-note" hidden></p>
-<section class="contact-assignments" aria-label="Assigned units"><h3>Assign units</h3><p class="issue-meta">Selecting a unit replaces its current contact for this role. Untick a unit to unassign it.</p>
+<p id="contact-maintenance-help" class="issue-meta" hidden>Maintenance contacts can be assigned to issues using Who can do it.</p>
+<section id="contact-assignments" class="contact-assignments" aria-label="Assigned units"><h3>Assign units</h3><p class="issue-meta">Selecting a unit replaces its current contact for this role. Untick a unit to unassign it.</p>
 <label>Find units<input id="contact-unit-search" type="search" placeholder="Unit number, name or town"></label><p id="contact-selected-count" class="issue-meta"></p><div id="contact-unit-options"></div></section>
 <p id="contact-message" role="status"></p><div class="issue-actions"><button id="contact-cancel" class="secondary" type="button">Cancel</button><button id="contact-save" type="submit">Save contact</button></div>
 </form></dialog>

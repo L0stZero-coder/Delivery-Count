@@ -17,6 +17,47 @@ PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 
 
 class ContactTests(unittest.TestCase):
+    def test_old_contact_role_constraint_migrates_without_changing_contact_ids(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database=Path(folder)/'old-roles.sqlite3'
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("""CREATE TABLE maintenance_contacts (
+                    id INTEGER PRIMARY KEY,role TEXT NOT NULL CHECK(role IN ('manager','gm')),
+                    name TEXT NOT NULL,name_key TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',
+                    active INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 0,UNIQUE(role,name_key))""")
+                rows=[(13,'manager','Existing Manager','existing manager','07700 900001',1,4),
+                      (27,'gm','Removed GM','removed gm','07700 900002',0,8)]
+                db.executemany('INSERT INTO maintenance_contacts VALUES(?,?,?,?,?,?,?)',rows)
+                maintenance.initialize(db)
+                maintenance.initialize(db)
+                self.assertEqual(db.execute('SELECT * FROM maintenance_contacts ORDER BY id').fetchall(),rows)
+                self.assertEqual(db.execute('PRAGMA quick_check').fetchall(),[('ok',)])
+            contact_id=maintenance.save_contact(database,None,dict(role='maintenance',name='Technician',phone='07700 900003'))
+            self.assertGreater(contact_id,27)
+            with closing(sqlite3.connect(database)) as db, db:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("INSERT INTO maintenance_contacts(role,name,name_key) VALUES('invalid','Wrong','wrong')")
+
+    def test_maintenance_contacts_support_issue_assignments_without_changing_unit_owners(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database=self.make_database(folder)
+            units_before=maintenance.read_units(database)
+            values=dict(role='maintenance',name='Repair Technician',phone='07700 900006')
+            contact_id=maintenance.save_contact(database,None,values)
+            self.assertEqual(maintenance.save_contact(database,None,values),contact_id)
+            issue_id=maintenance.save_issue(database,1,None,dict(description='Repair',assignees=['Repair Technician'],assignee_contact_ids=[contact_id],request_id=str(uuid.uuid4())))
+            self.assertTrue(maintenance.save_contact(database,contact_id,dict(values,name='Lead Technician',revision=0)))
+            self.assertFalse(maintenance.save_contact(database,contact_id,dict(values,revision=0)))
+            self.assertEqual(maintenance.read_units(database)[0]['issues'][0]['assignees'],['Lead Technician'])
+            self.assertTrue(maintenance.set_contact_active(database,contact_id,dict(active=False,revision=1)))
+            self.assertEqual(maintenance.read_units(database)[0]['issues'][0]['id'],issue_id)
+            self.assertTrue(maintenance.set_contact_active(database,contact_id,dict(active=True,revision=2)))
+            self.assertEqual(next(contact['unit_ids'] for contact in maintenance.read_contacts(database) if contact['id']==contact_id),[])
+            for before,after in zip(units_before,maintenance.read_units(database)):
+                self.assertEqual((before['details'],before['revision']),(after['details'],after['revision']))
+            with self.assertRaises(ValueError):
+                maintenance.save_contact(database,None,dict(values,unit_ids=[1],unit_revisions={'1':0}))
+
     def test_startup_migrates_existing_units_before_serving(self):
         import os
         import socket

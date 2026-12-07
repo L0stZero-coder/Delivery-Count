@@ -390,6 +390,7 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 .contacts-table-scroll td:nth-child(3) a:hover { text-decoration:underline; }
 .contact-role-tag { display:inline-block; border:1px solid #d8e5ec; background:#edf4f9; color:#3c647b; font-size:.75rem; border-radius:5px; padding:.25rem .5rem; }
 .contact-role-gm { color:#276353; background:#eaf5ef; border-color:#d0e6db; }
+.contact-role-maintenance { color:#625180; background:#f2eef9; border-color:#e1d9ee; }
 .contact-removed-tag { display:block; color:#8e4e40; font-size:.75rem; margin-top:.4rem; }
 .contact-phone-empty { color:#8799a0; font-size:.8125rem; }
 .contact-row-actions { display:flex; flex-wrap:wrap; gap:.5rem; }

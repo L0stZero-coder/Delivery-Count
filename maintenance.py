@@ -16,6 +16,8 @@ UNIT_FIELDS = (
     "postponded", "TG/PRTNR", "Address line 1", "Town / City", "County", "Post code",
     "Country", "Kiosk type", "Virtual view link", "Unit name",
 )
+CONTACT_UNIT_FIELDS = {"manager": "Manager", "gm": "GM"}
+CONTACT_ROLES = (*CONTACT_UNIT_FIELDS, "maintenance")
 
 
 def initialize(db):
@@ -31,7 +33,7 @@ def initialize(db):
             id INTEGER PRIMARY KEY, unit_key TEXT NOT NULL UNIQUE, details TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS maintenance_contacts (
-            id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('manager','gm')),
+            id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('manager','gm','maintenance')),
             name TEXT NOT NULL, name_key TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
             active INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 0,
             UNIQUE(role,name_key)
@@ -59,6 +61,7 @@ def initialize(db):
             UNIQUE(issue, digest, kind)
         );
     """)
+    expand_contact_roles(db)
     additions = {
         "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT"},
         "maintenance_issues": {
@@ -86,6 +89,28 @@ def initialize(db):
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS maintenance_unit_request ON maintenance_units(request_id)")
     seed_contacts(db)
     assignees.initialize(db)
+
+
+def expand_contact_roles(db):
+    schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='maintenance_contacts'").fetchone()[0]
+    if "'maintenance'" in schema:
+        return
+    # Rebuild the CHECK constraint while preserving IDs used by issue assignments.
+    db.execute("SAVEPOINT contact_roles")
+    try:
+        db.execute("""CREATE TABLE maintenance_contacts_expanded (
+            id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('manager','gm','maintenance')),
+            name TEXT NOT NULL, name_key TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
+            active INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(role,name_key))""")
+        db.execute("INSERT INTO maintenance_contacts_expanded SELECT id,role,name,name_key,phone,active,revision FROM maintenance_contacts")
+        db.execute("DROP TABLE maintenance_contacts")
+        db.execute("ALTER TABLE maintenance_contacts_expanded RENAME TO maintenance_contacts")
+    except Exception:
+        db.execute("ROLLBACK TO contact_roles")
+        raise
+    finally:
+        db.execute("RELEASE contact_roles")
 
 
 def contact_key(value):
@@ -126,15 +151,17 @@ def save_contact(database, contact_id, values):
     phone = str(values.get("phone","")).strip()
     selected = values.get("unit_ids",[])
     revisions = values.get("unit_revisions",{})
-    if role not in ("manager","gm") or not name or len(name)>200:
-        raise ValueError("Choose Manager or General Manager and enter a name of up to 200 characters.")
+    if role not in CONTACT_ROLES or not name or len(name)>200:
+        raise ValueError("Choose Manager, General Manager or Maintenance and enter a name of up to 200 characters.")
     if not re.fullmatch(r"[+()\d\s.\-]{3,60}",phone) or len(re.sub(r"\D","",phone))<3:
         raise ValueError("Enter a valid phone number, including its area or country code.")
     if not isinstance(selected,list) or any(type(item) is not int for item in selected) or not isinstance(revisions,dict):
         raise ValueError("Choose valid units for this contact.")
     selected = set(selected)
+    if role == "maintenance" and selected:
+        raise ValueError("Assign Maintenance contacts to issues through Who can do it.")
     key = contact_key(name)
-    field = "Manager" if role=="manager" else "GM"
+    field = CONTACT_UNIT_FIELDS.get(role)
     with closing(sqlite3.connect(database)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
@@ -157,7 +184,7 @@ def save_contact(database, contact_id, values):
                 raise ValueError("That name already exists for this role. Edit or restore the existing contact.")
             else:
                 raise ValueError("That name already exists for this role. Edit or restore the existing contact.")
-        unit_rows = db.execute("SELECT id,details,revision FROM maintenance_units").fetchall()
+        unit_rows = db.execute("SELECT id,details,revision FROM maintenance_units").fetchall() if field else []
         if not selected.issubset({row["id"] for row in unit_rows}):
             raise ValueError("One of these units no longer exists. Reload the page.")
         if old and duplicate:
@@ -197,8 +224,8 @@ def set_contact_active(database, contact_id, values):
         contact=db.execute("SELECT * FROM maintenance_contacts WHERE id=?",(contact_id,)).fetchone()
         if not contact or contact["revision"]!=values["revision"]:
             return False
-        if not active:
-            field="Manager" if contact["role"]=="manager" else "GM"
+        if not active and contact["role"] in CONTACT_UNIT_FIELDS:
+            field=CONTACT_UNIT_FIELDS[contact["role"]]
             for unit in db.execute("SELECT id,details FROM maintenance_units").fetchall():
                 details=json.loads(unit["details"])
                 if contact_key(details.get(field,""))==contact["name_key"]:
