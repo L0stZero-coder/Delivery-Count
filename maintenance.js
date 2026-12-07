@@ -4,14 +4,9 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium', timeZo
 const showDate = (value) => value ? dateFormat.format(new Date(value)) : 'Not set';
 let units = [];
 let contacts = [];
-let staff = [];
 let issueAssignees = [];
-let staffMatches = [];
-let staffIndex = -1;
-let editingStaff = null;
-let savingStaff = false;
-let staffStatusTarget = null;
-let savingStaffStatus = false;
+let assigneeMatches = [];
+let assigneeIndex = -1;
 const personKey = name => name.trim().replace(/\s+/g,' ').toLocaleLowerCase();
 const assigneeNames = issue => issue?.assignees || (issue?.assigned_to ? [issue.assigned_to] : []);
 let editingContact = null;
@@ -121,11 +116,11 @@ function openIssue(unit = null, issue = null) {
     }
     el('issue-description').value = numberIssueLines(issue?.description || '');
     updateFinalCost();
-    issueAssignees = [...assigneeNames(issue)];
+    issueAssignees = assigneeEntries(issue);
     el('issue-assignee').value = '';
-    el('staff-picker-message').textContent = '';
+    el('assignee-picker-message').textContent = '';
     renderAssigneeTags();
-    closeStaffPicker();
+    closeAssigneePicker();
     el('issue-status').value = issue?.status || 'open';
     el('issue-planned').value = issue?.planned_date || '';
     el('issue-solved').value = issue?.solved_date || '';
@@ -367,14 +362,12 @@ function renderUnits() {
     el('repair-workspace').hidden = view !== 'repairs';
     el('resolved').hidden = view !== 'resolved';
     el('contacts').hidden = view !== 'contacts';
-    el('staff').hidden = view !== 'staff';
-    el('maintenance-unit-filters').hidden = ['contacts','staff'].includes(view);
-    el('maintenance-report-actions').hidden = ['contacts','staff'].includes(view);
+    el('maintenance-unit-filters').hidden = view === 'contacts';
+    el('maintenance-report-actions').hidden = view === 'contacts';
     renderRepairs(false);
     renderRepairs(true);
     renderIssueSchedule();
     renderContacts();
-    renderStaff();
     updateSelection();
 }
 
@@ -394,7 +387,6 @@ async function loadUnits(auto = false) {
     snapshotDay = today;
     units = result.units;
     contacts = result.contacts || [];
-    staff = result.staff || [];
     unitFields = result.unit_fields;
     travelSettings = result.travel_settings || {};
     el('add-unit').disabled = false;
@@ -443,8 +435,9 @@ el('issue-form').addEventListener('submit', async (event) => {
             parts: readPartRows(),
             travel: readTravel(),
             description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
-            assigned_to: issueAssignees.join('; '),
-            assignees: [...issueAssignees],
+            assigned_to: issueAssignees.map(person => person.name).join('; '),
+            assignees: issueAssignees.map(person => person.name),
+            assignee_contact_ids: issueAssignees.map(person => person.contact_id),
             status: el('issue-status').value,
             planned_date: el('issue-planned').value,
             solved_date: el('issue-solved').value,
@@ -1112,14 +1105,13 @@ el('clear-filters').addEventListener('click', () => {
 el('clear-selected').addEventListener('click', () => {
     selectedUnits.clear(); selectedIssues.clear(); renderUnits();
 });
-for (const name of ['units','repairs','resolved','contacts','staff']) {
+for (const name of ['units','repairs','resolved','contacts']) {
     el('view-' + name).addEventListener('click', () => {
         view = name;
         el('view-units').setAttribute('aria-pressed', String(view === 'units'));
         el('view-repairs').setAttribute('aria-pressed', String(view === 'repairs'));
         el('view-resolved').setAttribute('aria-pressed', String(view === 'resolved'));
         el('view-contacts').setAttribute('aria-pressed', String(view === 'contacts'));
-        el('view-staff').setAttribute('aria-pressed', String(view === 'staff'));
         renderUnits();
     });
 }
@@ -1755,235 +1747,137 @@ el('contact-status-save').addEventListener('click',async () => {
     finally { savingContactStatus = false; el('contact-status-save').disabled = false; el('contact-status-cancel').disabled = false; }
 });
 
+function assigneeEntries(issue) {
+    return assigneeNames(issue).map((name,index) => ({name,contact_id:issue?.assignee_contact_ids?.[index] ?? null}));
+}
+function assigneeTitle(person) {
+    const contact = contacts.find(contact => contact.id === person.contact_id);
+    return contact ? [contact.role === 'gm' ? 'General Manager' : 'Manager',contact.phone,contact.active ? '' : 'Removed from M/GM'].filter(Boolean).join(' · ') : 'Previous assignment';
+}
 function assigneeTags(issue) {
-    const tags = textElement('dd','','staff-tags');
-    const names = assigneeNames(issue);
-    if (!names.length) tags.textContent = 'Unassigned';
-    for (const name of names) {
-        const tag = textElement('span',name,'staff-tag');
-        const person = staff.find(person => personKey(person.name) === personKey(name));
-        if (person) tag.title = [person.role,person.phone,person.active ? '' : 'Removed from Staff'].filter(Boolean).join(' · ');
+    const tags = textElement('dd','','assignee-tags');
+    const people = assigneeEntries(issue);
+    if (!people.length) tags.textContent = 'Unassigned';
+    for (const person of people) {
+        const tag = textElement('span',person.name,'assignee-tag');
+        tag.title = assigneeTitle(person);
         tags.append(tag);
     }
     return tags;
 }
 function renderAssigneeTags() {
     const fragment = document.createDocumentFragment();
-    for (const name of issueAssignees) {
-        const tag = textElement('span','','staff-tag');
-        const remove = textElement('button','×','staff-tag-remove');
+    for (const person of issueAssignees) {
+        const tag = textElement('span','','assignee-tag');
+        tag.title = assigneeTitle(person);
+        const remove = textElement('button','×','assignee-tag-remove');
         remove.type = 'button';
-        remove.setAttribute('aria-label','Remove assigned staff ' + name);
+        remove.setAttribute('aria-label','Remove assigned contact ' + person.name);
         remove.addEventListener('click', () => {
-            issueAssignees = issueAssignees.filter(item => item !== name);
+            issueAssignees = issueAssignees.filter(item => item !== person);
             renderAssigneeTags();
-            el('staff-picker-message').textContent = name + ' removed from this issue.';
+            el('assignee-picker-message').textContent = person.name + ' removed from this issue.';
             el('issue-assignee').focus();
         });
-        tag.append(textElement('span',name),remove);
+        tag.append(textElement('span',person.name),remove);
         fragment.append(tag);
     }
     el('issue-assignee-tags').replaceChildren(fragment);
 }
-function closeStaffPicker() {
-    el('staff-options').hidden = true;
+function closeAssigneePicker() {
+    el('assignee-options').hidden = true;
     el('issue-assignee').setAttribute('aria-expanded','false');
     el('issue-assignee').removeAttribute('aria-activedescendant');
-    staffIndex = -1;
+    assigneeIndex = -1;
+}
+function matchingAssignees(value) {
+    const query = value.trim().toLocaleLowerCase();
+    const compact = query.replace(/\s+/g,'');
+    return contacts.filter(person => person.active && (!query || [person.name,person.role === 'gm' ? 'General Manager' : 'Manager',person.phone].join(' ').toLocaleLowerCase().includes(query)
+        || person.phone.replace(/\s+/g,'').includes(compact))).sort((a,b) => a.name.localeCompare(b.name,'en') || a.role.localeCompare(b.role));
 }
 function addAssignee(value = el('issue-assignee').value) {
-    const name = value.trim().replace(/\s+/g,' ');
-    if (!name) return true;
-    const known = staff.find(person => personKey(person.name) === personKey(name));
-    if (issueAssignees.some(item => personKey(item) === personKey(name))) {
-        el('staff-picker-message').textContent = name + ' is already selected.';
+    if (typeof value === 'string' && !value.trim()) return true;
+    let person = typeof value === 'object' ? value : null;
+    if (!person) {
+        const matches = matchingAssignees(value);
+        const exact = matches.filter(person => personKey(person.name) === personKey(value));
+        person = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
+    }
+    if (!person?.active) {
+        el('assignee-picker-message').textContent = 'Choose a contact from the M/GM list. Add or edit contacts in M/GM.';
+        return false;
+    }
+    if (issueAssignees.some(item => item.contact_id === person.id)) {
+        el('assignee-picker-message').textContent = person.name + ' is already selected.';
     } else {
-        if (known && !known.active) {
-            el('staff-picker-message').textContent = 'Restore ' + known.name + ' in Staff before assigning them.';
+        const previous = issueAssignees.findIndex(item => item.contact_id === null && personKey(item.name) === personKey(person.name));
+        if (issueAssignees.length >= 20 && previous < 0) {
+            el('assignee-picker-message').textContent = 'Assign up to 20 people to an issue.';
             return false;
         }
-        if (issueAssignees.length >= 20) {
-            el('staff-picker-message').textContent = 'Assign up to 20 staff members to an issue.';
-            return false;
-        }
-        issueAssignees.push(known?.name || name);
-        el('staff-picker-message').textContent = (known?.name || name) + ' added.';
+        const entry = {name:person.name,contact_id:person.id};
+        if (previous >= 0) issueAssignees[previous] = entry;
+        else issueAssignees.push(entry);
+        el('assignee-picker-message').textContent = person.name + ' added.';
     }
     el('issue-assignee').value = '';
     renderAssigneeTags();
-    closeStaffPicker();
+    closeAssigneePicker();
     return true;
 }
-function renderStaffPicker() {
-    const query = el('issue-assignee').value.trim().toLocaleLowerCase();
-    const selected = new Set(issueAssignees.map(personKey));
-    staffMatches = staff.filter(person => person.active && !selected.has(personKey(person.name))
-        && (!query || [person.name,person.role,person.phone].join(' ').toLocaleLowerCase().includes(query)))
-        .sort((a,b) => a.name.localeCompare(b.name,'en')).slice(0,30);
-    staffIndex = -1;
+function renderAssigneePicker() {
+    const selected = new Set(issueAssignees.map(person => person.contact_id));
+    assigneeMatches = matchingAssignees(el('issue-assignee').value).filter(person => !selected.has(person.id));
+    assigneeIndex = -1;
     el('issue-assignee').removeAttribute('aria-activedescendant');
     const fragment = document.createDocumentFragment();
-    staffMatches.forEach((person,index) => {
-        const option = textElement('div','','staff-option');
-        option.id = 'staff-option-' + person.id;
+    assigneeMatches.forEach(person => {
+        const option = textElement('div','','assignee-option');
+        option.id = 'assignee-option-' + person.id;
         option.setAttribute('role','option');
         option.setAttribute('aria-selected','false');
-        option.append(textElement('strong',person.name),textElement('small',[person.role,person.phone].filter(Boolean).join(' · ') || 'Contact details not added'));
+        option.append(textElement('strong',person.name),textElement('small',[person.role === 'gm' ? 'General Manager' : 'Manager',person.phone].filter(Boolean).join(' · ')));
         option.addEventListener('pointerdown',event => event.preventDefault());
-        option.addEventListener('click', () => { addAssignee(staffMatches[index].name); el('issue-assignee').focus(); });
+        option.addEventListener('click', () => { addAssignee(person); el('issue-assignee').focus(); });
         fragment.append(option);
     });
-    el('staff-options').replaceChildren(fragment);
-    el('staff-options').hidden = !staffMatches.length;
-    el('issue-assignee').setAttribute('aria-expanded',String(Boolean(staffMatches.length)));
+    if (!assigneeMatches.length) fragment.append(textElement('p','No matching contacts. Manage contacts in M/GM.','issue-meta assignee-empty'));
+    el('assignee-options').replaceChildren(fragment);
+    el('assignee-options').hidden = false;
+    el('issue-assignee').setAttribute('aria-expanded','true');
 }
-el('issue-assignee').addEventListener('input',renderStaffPicker);
-el('issue-assignee').addEventListener('focus',renderStaffPicker);
-el('issue-assignee').addEventListener('blur',closeStaffPicker);
+el('issue-assignee').addEventListener('input',renderAssigneePicker);
+el('issue-assignee').addEventListener('focus',renderAssigneePicker);
+el('issue-assignee').addEventListener('blur',closeAssigneePicker);
 el('issue-assignee').addEventListener('keydown',event => {
     if (event.isComposing) return;
     if (event.key === 'Enter') {
         event.preventDefault();
-        const query = personKey(el('issue-assignee').value);
-        const exact = staffMatches.find(person => personKey(person.name) === query);
-        const suggestion = !el('staff-options').hidden && staffIndex >= 0 ? staffMatches[staffIndex] : exact;
-        addAssignee(suggestion?.name || el('issue-assignee').value);
+        const suggestion = !el('assignee-options').hidden && assigneeIndex >= 0 ? assigneeMatches[assigneeIndex] : null;
+        addAssignee(suggestion || el('issue-assignee').value);
     } else if (['ArrowDown','ArrowUp'].includes(event.key)) {
         event.preventDefault();
-        if (el('staff-options').hidden) renderStaffPicker();
-        if (!staffMatches.length) return;
-        staffIndex = (staffIndex + (event.key === 'ArrowDown' ? 1 : -1) + staffMatches.length) % staffMatches.length;
-        [...el('staff-options').children].forEach((option,index) => option.setAttribute('aria-selected',String(index === staffIndex)));
-        const option = el('staff-options').children[staffIndex];
+        if (el('assignee-options').hidden) renderAssigneePicker();
+        if (!assigneeMatches.length) return;
+        assigneeIndex = assigneeIndex < 0 ? (event.key === 'ArrowDown' ? 0 : assigneeMatches.length-1)
+            : (assigneeIndex + (event.key === 'ArrowDown' ? 1 : -1) + assigneeMatches.length) % assigneeMatches.length;
+        [...el('assignee-options').children].forEach((option,index) => option.setAttribute('aria-selected',String(index === assigneeIndex)));
+        const option = el('assignee-options').children[assigneeIndex];
         el('issue-assignee').setAttribute('aria-activedescendant',option.id);
         option.scrollIntoView({block:'nearest'});
-    } else if (event.key === 'Escape' && !el('staff-options').hidden) {
+    } else if (event.key === 'Escape' && !el('assignee-options').hidden) {
         event.preventDefault();
         event.stopPropagation();
-        closeStaffPicker();
+        closeAssigneePicker();
     }
 });
 el('add-assignee').addEventListener('click', () => { addAssignee(); el('issue-assignee').focus(); });
 
-function renderStaff() {
-    const query = el('staff-search').value.trim().toLocaleLowerCase();
-    const role = el('staff-filter').value;
-    const removed = el('staff-show-removed').checked;
-    const roles = [...new Set(staff.filter(person => person.active || removed).map(person => person.role).filter(Boolean))].sort((a,b) => a.localeCompare(b));
-    el('staff-filter').replaceChildren(new Option('All roles',''),...roles.map(role => new Option(role,role)));
-    el('staff-filter').value = roles.includes(role) ? role : '';
-    const matches = staff.filter(person => (removed || person.active) && (!el('staff-filter').value || person.role === el('staff-filter').value)
-        && (!query || [person.name,person.role,person.phone].join(' ').toLocaleLowerCase().includes(query) || person.phone.replace(/\s+/g,'').includes(query.replace(/\s+/g,''))))
-        .sort((a,b) => b.active-a.active || a.name.localeCompare(b.name,'en',{numeric:true}));
-    el('staff-count').textContent = matches.length + ' shown · ' + staff.filter(person => person.active).length + ' active';
-    const fragment = document.createDocumentFragment();
-    for (const person of matches) {
-        const row = document.createElement('tr');
-        if (!person.active) row.className = 'contact-removed-row';
-        row.insertCell().append(textElement('strong',person.name),textElement('span',(person.role || 'Role not added') + (person.active ? '' : ' · Removed'),'contact-role-mobile'));
-        const roleCell = row.insertCell();
-        roleCell.append(textElement('span',person.role || '—',person.role ? 'contact-role-tag' : 'contact-phone-empty'));
-        if (!person.active) roleCell.append(textElement('span','Removed','contact-removed-tag'));
-        row.insertCell().append(person.phone ? phoneLink(person.phone) : textElement('span','Not added','contact-phone-empty'));
-        row.insertCell().textContent = units.reduce((total,unit) => total + unit.issues.filter(issue => issue.status !== 'solved' && assigneeNames(issue).some(name => personKey(name) === person.name_key)).length,0);
-        const actions = textElement('div','','contact-row-actions');
-        const edit = textElement('button',person.active ? 'Edit' : 'Restore','secondary');
-        edit.type = 'button';
-        edit.setAttribute('aria-label',(person.active ? 'Edit staff ' : 'Restore staff ') + person.name);
-        edit.addEventListener('click', () => person.active ? openStaff(person) : openStaffStatus(person,true));
-        actions.append(edit);
-        if (person.active) {
-            const remove = textElement('button','Remove','contact-remove');
-            remove.type = 'button';
-            remove.setAttribute('aria-label','Remove staff ' + person.name);
-            remove.addEventListener('click', () => openStaffStatus(person,false));
-            actions.append(remove);
-        }
-        row.insertCell().append(actions);
-        fragment.append(row);
-    }
-    if (!matches.length) {
-        const row = document.createElement('tr');
-        row.className = 'contact-empty-row';
-        const cell = row.insertCell();
-        cell.colSpan = 5;
-        cell.append(textElement('strong','No staff in this view.'),textElement('p','Add maintenance staff or adjust your filters. Roles are optional.','issue-meta'));
-        fragment.append(row);
-    }
-    el('staff-rows').replaceChildren(fragment);
-}
-function staffMergeTarget() {
-    return editingStaff ? staff.find(person => person.id !== editingStaff.id && person.name_key === personKey(el('staff-name').value)) : null;
-}
-function updateStaffMergeNote() {
-    const merge = staffMergeTarget();
-    el('staff-merge-note').hidden = !merge;
-    el('staff-merge-note').textContent = merge ? 'This name already exists. Saving will combine both staff entries, update their assigned issues and use these phone and role details.' : '';
-}
-function openStaff(person = null) {
-    editingStaff = person;
-    el('staff-edit-title').textContent = person ? 'Edit staff' : 'Add staff';
-    el('staff-name').value = person?.name || '';
-    el('staff-phone').value = person?.phone || '';
-    el('staff-role').value = person?.role || '';
-    el('staff-message').textContent = '';
-    updateStaffMergeNote();
-    el('staff-dialog').showModal();
-}
-function openStaffStatus(person,active) {
-    staffStatusTarget = {person,active};
-    el('staff-status-title').textContent = active ? 'Restore staff?' : 'Remove staff?';
-    el('staff-status-save').textContent = active ? 'Restore staff' : 'Remove staff';
-    el('staff-status-description').textContent = active ? 'Restore ' + person.name + ' to Staff and assignment suggestions?'
-        : 'Remove ' + person.name + ' from the active Staff directory? Their existing issue assignments and history stay saved. You can restore them from Show removed.';
-    el('staff-status-message').textContent = '';
-    el('staff-status-dialog').showModal();
-}
-el('staff-search').addEventListener('input',renderStaff);
-for (const id of ['staff-filter','staff-show-removed']) el(id).addEventListener('change',renderStaff);
-el('add-staff').addEventListener('click', () => openStaff());
-el('staff-name').addEventListener('input',updateStaffMergeNote);
-el('staff-cancel').addEventListener('click', () => { if (!savingStaff) el('staff-dialog').close(); });
-el('staff-dialog').addEventListener('cancel',event => { if (savingStaff) event.preventDefault(); });
-el('staff-form').addEventListener('submit',async event => {
-    event.preventDefault();
-    if (savingStaff) return;
-    savingStaff = true;
-    const controls = [...el('staff-form').elements];
-    controls.forEach(control => { control.disabled = true; });
-    el('staff-message').textContent = 'Saving…';
-    try {
-        const response = await fetch('/api/maintenance/staff' + (editingStaff ? '/' + editingStaff.id : ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-            name:el('staff-name').value,phone:el('staff-phone').value,role:el('staff-role').value,revision:editingStaff?.revision,merge_revision:staffMergeTarget()?.revision})});
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error);
-        el('staff-dialog').close();
-        try { await loadUnits(); } catch { el('page-message').textContent = 'Staff saved. Refresh to load the updated directory.'; }
-    } catch (error) { el('staff-message').textContent = error.message || 'Could not save staff. Try again.'; }
-    finally { savingStaff = false; controls.forEach(control => { control.disabled = false; }); }
-});
-el('staff-status-cancel').addEventListener('click', () => { if (!savingStaffStatus) el('staff-status-dialog').close(); });
-el('staff-status-dialog').addEventListener('cancel',event => { if (savingStaffStatus) event.preventDefault(); });
-el('staff-status-save').addEventListener('click',async () => {
-    if (savingStaffStatus) return;
-    savingStaffStatus = true;
-    el('staff-status-save').disabled = true;
-    el('staff-status-cancel').disabled = true;
-    const {person,active} = staffStatusTarget;
-    try {
-        const response = await fetch('/api/maintenance/staff/' + person.id + '/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({active,revision:person.revision})});
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error);
-        el('staff-status-dialog').close();
-        try { await loadUnits(); } catch { el('page-message').textContent = 'Staff updated. Refresh to load the directory.'; }
-    } catch (error) { el('staff-status-message').textContent = error.message || 'Could not update staff.'; }
-    finally { savingStaffStatus = false; el('staff-status-save').disabled = false; el('staff-status-cancel').disabled = false; }
-});
-
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
-    return saving || savingUnit || savingOutcome || savingContact || savingContactStatus || savingStaff || savingStaffStatus || photoUploads || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open || el('staff-dialog').open || el('staff-status-dialog').open;
+    return saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
 }
 
 async function refreshMaintenance() {

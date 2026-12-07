@@ -18,7 +18,6 @@ from openpyxl.utils.cell import range_boundaries
 
 import maintenance
 import travel
-import staff
 
 from backup import BACKUPS
 from box_counts import count_boxes
@@ -338,7 +337,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.serve_maintenance_attachment(attachment, parse_qs(url.query).get("preview") == ["1"])
         elif url.path == "/api/maintenance":
-            self.json(200, {"units": maintenance.read_units(self.server.database), "contacts":maintenance.read_contacts(self.server.database),"staff":staff.read_staff(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
+            self.json(200, {"units": maintenance.read_units(self.server.database), "contacts":maintenance.read_contacts(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
         elif url.path == "/api/deliveries":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
@@ -628,7 +627,7 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.json(503,{"error":"Could not save the issue outcome. Try again."})
 
-    def maintenance_contact(self, contact_id, status=False, staff_entry=False):
+    def maintenance_contact(self, contact_id, status=False):
         try:
             length=int(self.headers.get("Content-Length","0"))
             if self.headers.get("Content-Type")!="application/json" or not 0<length<=100000:
@@ -636,18 +635,15 @@ class Handler(BaseHTTPRequestHandler):
             values=json.loads(self.rfile.read(length))
             if not isinstance(values,dict):
                 raise ValueError("Invalid contact details.")
-            if staff_entry:
-                saved=staff.set_active(self.server.database,contact_id,values) if status else staff.save_staff(self.server.database,contact_id,values)
-            else:
-                saved=maintenance.set_contact_active(self.server.database,contact_id,values) if status else maintenance.save_contact(self.server.database,contact_id,values)
+            saved=maintenance.set_contact_active(self.server.database,contact_id,values) if status else maintenance.save_contact(self.server.database,contact_id,values)
             if not saved:
-                self.json(409,{"error":"This staff member has changed. Close this form and reload before saving." if staff_entry else "The contact or one of its units has changed. Close this form and reload before saving."})
+                self.json(409,{"error":"The contact or one of its units has changed. Close this form and reload before saving."})
                 return
-            self.json(200,{"saved":True,"staff_id" if staff_entry else "contact_id":contact_id if status else saved})
+            self.json(200,{"saved":True,"contact_id":contact_id if status else saved})
         except (ValueError,UnicodeDecodeError) as error:
             self.json(400,{"error":str(error)})
         except sqlite3.Error:
-            self.json(503,{"error":"Could not save staff. Try again." if staff_entry else "Could not save the contact. Try again."})
+            self.json(503,{"error":"Could not save the contact. Try again."})
 
     def maintenance_unit_photo(self, unit_id, query):
         try:
@@ -707,14 +703,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        staff_entry=re.fullmatch(r"/api/maintenance/staff(?:/(\d+))?(?:/(status))?",url.path)
-        if staff_entry:
-            staff_id=int(staff_entry[1]) if staff_entry[1] else None
-            if staff_entry[2] and not staff_id:
-                self.json(404,{"error":"Staff member not found."})
-                return
-            self.maintenance_contact(staff_id,status=bool(staff_entry[2]),staff_entry=True)
-            return
         photo=re.fullmatch(r"/api/maintenance/units/(\d+)/photo",url.path)
         if photo:
             self.maintenance_unit_photo(int(photo[1]),url.query)

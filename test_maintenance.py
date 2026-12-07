@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 import uuid
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -57,6 +58,8 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(len(units), 1)
             self.assertEqual(set(units[0]["details"]), set(columns))
             unit = units[0]["id"]
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("INSERT INTO maintenance_contacts(role,name,name_key) VALUES('manager','Team','team')")
             values = dict(description="Door repair", assigned_to="Team", status="open",
                           planned_date="", solved_date="", request_id=str(uuid.uuid4()))
             maintenance.save_issue(database, unit, None, values)
