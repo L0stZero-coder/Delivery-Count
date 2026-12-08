@@ -560,3 +560,4 @@ button.contact-remove:hover { background:#f9e4dc; }
 .trip-route-controls { display:flex; gap:.35rem; margin:.45rem 0; }
 .trip-route-move { min-height:30px; width:34px; padding:.2rem; font-size:1rem; }
 #trip-optimise { min-height:32px; font-size:.75rem; margin:.6rem 0; }
+.trip-edit-button { min-height:34px; font-size:.8125rem; margin:.2rem 0 1rem; border:1px solid #9bc7b8; }

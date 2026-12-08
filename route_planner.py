@@ -38,6 +38,15 @@ def initialize(db):
             cost_pence INTEGER NOT NULL, stop_index INTEGER NOT NULL,
             PRIMARY KEY(trip,issue));
         CREATE INDEX IF NOT EXISTS maintenance_route_issue ON maintenance_route_charges(issue);
+        CREATE TABLE IF NOT EXISTS maintenance_route_trip_versions (
+            trip INTEGER NOT NULL REFERENCES maintenance_route_trips(id), revision INTEGER NOT NULL,
+            payload TEXT NOT NULL, replaced_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            PRIMARY KEY(trip,revision));
+        CREATE TABLE IF NOT EXISTS maintenance_route_trip_saves (
+            request_id TEXT PRIMARY KEY, quote_id TEXT NOT NULL UNIQUE,
+            trip INTEGER NOT NULL REFERENCES maintenance_route_trips(id), revision INTEGER NOT NULL);
+        INSERT OR IGNORE INTO maintenance_route_trip_saves
+            SELECT request_id,quote_id,id,revision FROM maintenance_route_trips;
     ''')
 
 
@@ -242,7 +251,7 @@ def split_pence(total, issue_ids):
     return [{'issue_id':issue_id,'cost_pence':base+(index < remainder)} for index,issue_id in enumerate(ids)]
 
 
-def selection(database, issue_ids):
+def selection(database, issue_ids, allowed_resolved=(), require_postcodes=True):
     if not isinstance(issue_ids,list) or not 1 <= len(issue_ids) <= 200 or any(type(value) is not int or value <= 0 for value in issue_ids):
         raise ValueError('Select at least one open or postponed issue to plan a trip.')
     ids = sorted(set(issue_ids))
@@ -251,18 +260,18 @@ def selection(database, issue_ids):
         rows = [dict(row) for row in db.execute('''SELECT i.id,i.unit,i.revision,i.status,i.description,
             u.details,u.revision AS unit_revision FROM maintenance_issues i
             JOIN maintenance_units u ON u.id=i.unit WHERE i.id IN ('''+','.join('?'*len(ids))+')',ids)]
-    if len(rows) != len(ids) or any(row['status'] not in ('open','postponed') for row in rows):
+    if len(rows) != len(ids) or any(row['status'] not in ('open','postponed') and not (row['status']=='solved' and row['id'] in allowed_resolved) for row in rows):
         raise ValueError('Only existing open or postponed issues can be included. Refresh your selection.')
     groups = {}
     for row in rows:
         details = json.loads(row['details'])
         label = ' · '.join(filter(None,(details.get('Units number'),details.get('Unit name')))) or 'Unit '+str(row['unit'])
         try:
-            code = travel.postcode(details.get('Post code',''))
+            code = travel.postcode(details.get('Post code','')) if require_postcodes else details.get('Post code','')
         except ValueError:
             raise ValueError(label+': add a complete postcode in Units before planning this trip.') from None
         group = groups.setdefault(row['unit'],{'unit_id':row['unit'],'name':label,'postcode':code,'issues':[],'unit_revision':row['unit_revision']})
-        group['issues'].append({'id':row['id'],'revision':row['revision'],'description':row['description']})
+        group['issues'].append({'id':row['id'],'revision':row['revision'],'description':row['description'],'status':row['status']})
     if len(groups) > MAX_STOPS:
         raise ValueError(f'Plan up to {MAX_STOPS} different units in one trip.')
     return list(groups.values())
@@ -315,8 +324,52 @@ def selected_route(database, values, groups):
     return result
 
 
+def editing_trip(database, values):
+    if values.get('edit_trip_id') is None:
+        return None
+    if type(values['edit_trip_id']) is not int or type(values.get('edit_revision')) is not int:
+        raise ValueError('Reload the saved trip before editing it.')
+    record = trip(database,values['edit_trip_id'])
+    if not record or not record['active']:
+        raise ValueError('Only an existing active trip can be edited. Reversed trips retain their history.')
+    if record['revision'] != values['edit_revision']:
+        raise ValueError('This trip has changed. Reload it before editing.')
+    return record
+
+
+def original_issue_ids(record):
+    return {issue['id'] for group in record['plan']['groups'] for issue in group['issues']} if record else set()
+
+
+def store_quote(database, payload):
+    quote_id = str(uuid.uuid4())
+    with closing(sqlite3.connect(database)) as db,db:
+        db.execute('DELETE FROM maintenance_route_quotes WHERE expires<? AND id NOT IN (SELECT quote_id FROM maintenance_route_trips)',(now().isoformat(),))
+        db.execute('INSERT INTO maintenance_route_quotes VALUES(?,?,?)',(quote_id,json.dumps(payload),(now()+timedelta(hours=4)).isoformat()))
+    return {'quote_id':quote_id,**payload}
+
+
+def edit_quote(database, trip_id, revision):
+    """Refresh concurrency snapshots while retaining the recorded route and costs."""
+    record = editing_trip(database,{'edit_trip_id':trip_id,'edit_revision':revision})
+    plan = record['plan']
+    plan['groups'] = selection(database,sorted(original_issue_ids(record)),original_issue_ids(record),require_postcodes=False)
+    points = plan.get('route_points',[plan['start'],*plan['stops']])
+    with closing(sqlite3.connect(database)) as db:
+        for point in [plan['start'],plan['finish'],*points]:
+            if point.get('unit_id') is not None:
+                row = db.execute('SELECT revision FROM maintenance_units WHERE id=?',(point['unit_id'],)).fetchone()
+                if not row:
+                    raise ValueError('A trip unit no longer exists. Review the unit directory before editing.')
+                point['unit_revision'] = row[0]
+    plan['route_points'] = points
+    plan.update(edit_trip_id=trip_id,edit_revision=revision)
+    return store_quote(database,plan)
+
+
 def quote(database, values, progress=lambda message: None):
-    groups = selection(database,values.get('issue_ids'))
+    editing = editing_trip(database,values)
+    groups = selection(database,values.get('issue_ids'),original_issue_ids(editing))
     rate = str(travel.rate_value(values.get('rate_per_mile','0.50')))
     preference = values.get('preference','shortest')
     if preference not in ('shortest','fastest'):
@@ -375,16 +428,14 @@ def quote(database, values, progress=lambda message: None):
                'rate_per_mile':rate,'vehicle':vehicle,'total_cost_pence':sum(stop['billing']['total_cost_pence'] for stop in stops),
                'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops)),
                'finishing_stop_cost_pence':stops[-1]['billing']['total_cost_pence']}
+    if editing:
+        payload.update(edit_trip_id=editing['id'],edit_revision=editing['revision'])
     try:
         payload['map'] = route_map([start,*stops],preference,progress)
     except ValueError:
         # A map-provider failure must not discard a usable route or its reviewed costs.
         payload['map'] = {'unavailable':True}
-    quote_id = str(uuid.uuid4())
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute('DELETE FROM maintenance_route_quotes WHERE expires<? AND id NOT IN (SELECT quote_id FROM maintenance_route_trips)',(now().isoformat(),))
-        db.execute('INSERT INTO maintenance_route_quotes VALUES(?,?,?)',(quote_id,json.dumps(payload),(now()+timedelta(hours=4)).isoformat()))
-    return {'quote_id':quote_id,**payload}
+    return store_quote(database,payload)
 
 
 def save(database, values):
@@ -399,13 +450,19 @@ def save(database, values):
     with closing(sqlite3.connect(database)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute('BEGIN IMMEDIATE')
-        existing = db.execute('SELECT id FROM maintenance_route_trips WHERE request_id=? OR quote_id=?',(request_id,values.get('quote_id'))).fetchone()
+        existing = db.execute('SELECT trip AS id FROM maintenance_route_trip_saves WHERE request_id=? OR quote_id=?',(request_id,values.get('quote_id'))).fetchone()
         if existing:
             return existing['id']
         row = db.execute('SELECT * FROM maintenance_route_quotes WHERE id=?',(values.get('quote_id'),)).fetchone()
         if not row or row['expires'] < now().isoformat():
             raise ValueError('This route preview has expired. Calculate it again before saving.')
         plan = json.loads(row['payload'])
+        edited = None
+        if plan.get('edit_trip_id') is not None:
+            edited = db.execute('SELECT * FROM maintenance_route_trips WHERE id=? AND active=1 AND revision=?',(plan['edit_trip_id'],plan['edit_revision'])).fetchone()
+            if not edited:
+                return False
+        allowed_resolved = {issue['id'] for group in json.loads(edited['payload'])['groups'] for issue in group['issues']} if edited else set()
         for point in plan.get('route_points',[plan['start'],plan['finish']]):
             if 'unit_revision' in point:
                 unit = db.execute('SELECT revision FROM maintenance_units WHERE id=?',(point['unit_id'],)).fetchone()
@@ -417,10 +474,19 @@ def save(database, values):
                 return False
             for issue in group['issues']:
                 current = db.execute('SELECT revision,status FROM maintenance_issues WHERE id=? AND unit=?',(issue['id'],group['unit_id'])).fetchone()
-                if not current or current['revision'] != issue['revision'] or current['status'] not in ('open','postponed'):
+                if not current or current['revision'] != issue['revision'] or (current['status'] not in ('open','postponed') and not (current['status']=='solved' and issue['id'] in allowed_resolved)):
                     return False
         plan.update(driver=driver,trip_date=trip_date)
-        trip_id = db.execute('INSERT INTO maintenance_route_trips(quote_id,request_id,payload) VALUES(?,?,?)',(row['id'],request_id,json.dumps(plan))).lastrowid
+        affected = set()
+        if edited:
+            trip_id, revision = edited['id'],edited['revision']+1
+            affected.update(item[0] for item in db.execute('SELECT issue FROM maintenance_route_charges WHERE trip=?',(trip_id,)))
+            db.execute('INSERT INTO maintenance_route_trip_versions(trip,revision,payload) VALUES(?,?,?)',(trip_id,edited['revision'],edited['payload']))
+            db.execute('DELETE FROM maintenance_route_charges WHERE trip=?',(trip_id,))
+            db.execute('UPDATE maintenance_route_trips SET quote_id=?,request_id=?,payload=?,revision=? WHERE id=?',(row['id'],request_id,json.dumps(plan),revision,trip_id))
+        else:
+            revision = 0
+            trip_id = db.execute('INSERT INTO maintenance_route_trips(quote_id,request_id,payload) VALUES(?,?,?)',(row['id'],request_id,json.dumps(plan))).lastrowid
         for index,stop in enumerate([plan['start'],*plan['stops']]):
             for allocation in stop.get('allocations',[]):
                 issue_id, amount = allocation['issue_id'],allocation['cost_pence']
@@ -430,7 +496,10 @@ def save(database, values):
                 if (issue['cost_pence'] or 0)+(issue['parts_cost_pence'] or 0)+travel.trip_cost(json.loads(issue['travel']) if issue['travel'] else None)+existing_cost+amount > 9007199254740991:
                     raise ValueError('One issue’s final cost is too large.')
                 db.execute('INSERT INTO maintenance_route_charges VALUES(?,?,?,?,?)',(trip_id,issue_id,stop['unit_id'],amount,index))
-                db.execute('UPDATE maintenance_issues SET revision=revision+1 WHERE id=?',(issue_id,))
+                affected.add(issue_id)
+        for issue_id in affected:
+            db.execute('UPDATE maintenance_issues SET revision=revision+1 WHERE id=?',(issue_id,))
+        db.execute('INSERT INTO maintenance_route_trip_saves VALUES(?,?,?,?)',(request_id,row['id'],trip_id,revision))
     return trip_id
 
 
@@ -479,7 +548,7 @@ def issue_charges(db):
 
 
 def start_job(database, values):
-    selection(database,values.get('issue_ids'))
+    selection(database,values.get('issue_ids'),original_issue_ids(editing_trip(database,values)))
     if not _slots.acquire(blocking=False):
         raise ValueError('Two routes are already calculating. Try again when one finishes.')
     token = str(uuid.uuid4())

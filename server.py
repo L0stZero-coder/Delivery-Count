@@ -706,7 +706,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(202,{'job_id':route_planner.start_job(self.server.database,values)})
             elif operation == 'save':
                 trip_id = route_planner.save(self.server.database,values)
-                self.json(200 if trip_id else 409,{'trip_id':trip_id} if trip_id else {'error':'A selected issue or unit has changed. Calculate the route again before saving.'})
+                self.json(200 if trip_id else 409,{'trip_id':trip_id} if trip_id else {'error':'This trip, a selected issue or a unit has changed. Reload the saved trip or calculate the route again before saving.'})
+            elif operation.endswith('/edit'):
+                self.json(200,{'plan':route_planner.edit_quote(self.server.database,int(operation.split('/')[0]),values.get('revision'))})
             else:
                 if type(values.get('revision')) is not int:
                     raise ValueError('Reload the trip before reversing its charges.')
@@ -759,7 +761,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        route_action = re.fullmatch(r'/api/maintenance/routes/(plan|save|\d+/reverse)',url.path)
+        route_action = re.fullmatch(r'/api/maintenance/routes/(plan|save|\d+/(?:reverse|edit))',url.path)
         if route_action:
             self.maintenance_route(route_action[1])
             return

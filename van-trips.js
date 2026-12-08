@@ -14,9 +14,10 @@ const tripPointUnits = {start:null,finish:null};
 const tripPointPickers = {};
 let vanRoute = [];
 let vanManualOrder = false;
+let vanEditingTrip = null;
 
 function tripSelectedIssues() {
-    return units.flatMap(unit => unit.issues.filter(issue => selectedIssues.has(issue.id) && issue.status !== 'solved').map(issue => ({unit,issue})));
+    return units.flatMap(unit => unit.issues.filter(issue => selectedIssues.has(issue.id) && (issue.status !== 'solved' || vanEditingTrip?.originalIssueIds.has(issue.id))).map(issue => ({unit,issue})));
 }
 function updateTripSelection() {
     const count = tripSelectedIssues().length;
@@ -36,7 +37,54 @@ function setTripMode(mode) {
     el('trip-view-plan').setAttribute('aria-pressed',String(mode === 'plan'));
     el('trip-view-saved').setAttribute('aria-pressed',String(mode === 'saved'));
     el('trip-save').hidden = mode !== 'plan' || !vanQuote;
-    el('trip-footer-note').textContent = mode === 'plan' ? 'Charges are applied only when you save the reviewed trip.' : 'Saved charges stay linked to their issues. Reversals preserve the trip history.';
+    el('trip-save').textContent = vanEditingTrip ? 'Save trip changes' : 'Save trip & apply charges';
+    el('trip-cancel-edit').hidden = !vanEditingTrip || mode !== 'plan';
+    el('trip-footer-note').textContent = mode === 'plan' ? (vanEditingTrip ? 'Editing trip #'+vanEditingTrip.id+'. Saving replaces its previous charges.' : 'Charges are applied only when you save the reviewed trip.') : 'Saved charges stay linked to their issues. Reversals preserve the trip history.';
+}
+function finishTripEditing() {
+    if (!vanEditingTrip) return;
+    const previous = vanEditingTrip.previousSelection;
+    vanEditingTrip = null;
+    selectedIssues.clear();
+    for (const id of previous) selectedIssues.add(id);
+    updateSelection();
+    el('trip-cancel-edit').hidden = true;
+}
+async function editSavedVanTrip(saved) {
+    if (vanSaving || vanCalculating) return;
+    vanSaving = true;
+    tripMessage('Opening trip #'+saved.id+' for editing…');
+    try {
+        const result = await tripPost('/api/maintenance/routes/'+saved.id+'/edit',{revision:saved.revision});
+        await loadUnits();
+        const ids = result.plan.groups.flatMap(group => group.issues.map(issue => issue.id));
+        vanEditingTrip = {id:saved.id,revision:saved.revision,originalIssueIds:new Set(ids),previousSelection:[...selectedIssues]};
+        selectedIssues.clear(); ids.forEach(id => selectedIssues.add(id));
+        initialiseTripForm();
+        vanRoute = [result.plan.start,...result.plan.stops].map(point => ({point_id:point.point_id || makeRequestId(),unit_id:point.unit_id ?? null,
+            name:point.name,postcode:point.postcode,work_stop:result.plan.groups.some(group => group.unit_id === point.unit_id)}));
+        vanManualOrder = true;
+        syncTripEndpointFields();
+        el('trip-driver').value = result.plan.driver;
+        el('trip-date').value = result.plan.trip_date;
+        el('trip-rate').value = result.plan.rate_per_mile;
+        el('trip-preference').value = result.plan.preference;
+        vanQuote = result.plan;
+        vanSaveRequest = makeRequestId();
+        setTripMode('plan');
+        renderVanPlan(vanQuote);
+        tripMessage('Editing trip #'+saved.id+'. Its recorded route and charges are loaded. Save changes when ready, or cancel to keep the saved version.');
+    } catch (error) { tripMessage(error.message || 'Could not open this trip for editing.',true); }
+    finally { vanSaving = false; if (vanEditingTrip) renderTripWork(); }
+}
+async function cancelTripEditing() {
+    if (!vanEditingTrip || vanSaving) return;
+    const id = vanEditingTrip.id;
+    vanGeneration++; vanRequest?.abort();
+    finishTripEditing(); vanQuote = null;
+    setTripMode('saved'); tripEmpty('Loading the saved trip…');
+    try { await loadVanTrips(id); tripMessage('Editing cancelled. The saved trip is unchanged.'); }
+    catch (error) { tripMessage(error.message,true); }
 }
 function tripEmpty(message = 'Select work in Planned repairs, choose your start and finish, then calculate the route.') {
     disposeTripMap();
@@ -124,7 +172,7 @@ function renderTripWork() {
         if (index === 0 && work.length) item.append(textElement('small','Starting work · no incoming travel charge'));
         for (const {issue} of work) {
             const row = textElement('div','','trip-work-issue');
-            const description = textElement('span','Issue #'+issue.id+' · '+issue.description);
+            const description = textElement('span','Issue #'+issue.id+' · '+(issue.status === 'solved' ? 'Resolved · ' : '')+issue.description);
             const remove = textElement('button','Remove','secondary trip-work-remove');
             remove.type = 'button';
             remove.disabled = vanCalculating || vanSaving;
@@ -180,6 +228,7 @@ function initialiseTripForm() {
 }
 function openVanPlanner() {
     if (vanSaving || vanCalculating) return;
+    if (vanEditingTrip && vanMode === 'plan') return;
     if (!tripSelectedIssues().length) {
         setMaintenanceView('repairs');
         el('page-message').textContent = 'Select open or postponed issues, then choose Plan van trip.';
@@ -322,11 +371,18 @@ function renderVanPlan(plan,saved = null) {
     const fragment = document.createDocumentFragment();
     const heading = textElement('div','','trip-plan-heading');
     const text = textElement('div');
-    text.append(textElement('h3',saved ? 'Trip #' + saved.id : plan.order_mode === 'manual' ? 'Selected journey' : 'Recommended journey'),textElement('p',
+    text.append(textElement('h3',saved ? 'Trip #' + saved.id : vanEditingTrip ? 'Editing trip #'+vanEditingTrip.id : plan.order_mode === 'manual' ? 'Selected journey' : 'Recommended journey'),textElement('p',
         (plan.preference === 'shortest' ? 'Shortest-distance routing' : 'Fastest-journey routing') + ' · ' + plan.vehicle.height_m + ' m van · ' + (plan.vehicle.loaded_weight_kg/1000).toLocaleString('en-GB') + ' tonnes'));
     heading.append(text,textElement('span',saved ? (saved.active ? 'Saved' : 'Reversed') : (plan.order_mode === 'manual' ? 'Your stop order' : plan.exact_order ? 'Best stop order' : 'Optimised stop order'),'trip-plan-badge' + (saved && !saved.active ? ' reversed' : '')));
     fragment.append(heading);
     if (saved) fragment.append(textElement('p',showDate(plan.trip_date) + ' · Driver: ' + plan.driver,'issue-meta'));
+    if (saved?.active) {
+        const edit = textElement('button','Edit trip','secondary trip-edit-button');
+        edit.type = 'button';
+        edit.addEventListener('click',() => editSavedVanTrip(saved));
+        fragment.append(edit);
+        if (saved.revision) fragment.append(textElement('p','Updated · revision '+saved.revision,'issue-meta'));
+    }
     if (saved && !saved.active) fragment.append(textElement('p','This trip’s charges have been reversed. The original journey and amounts are retained below.','trip-charge-note'));
     const metrics = textElement('div','','trip-metrics');
     for (const [label,value] of [['Road miles',plan.actual.total_miles.toLocaleString('en-GB',{maximumFractionDigits:1})],['Driving time',tripDuration(plan.duration_seconds)],['Chargeable miles',plan.billable_miles.toLocaleString('en-GB',{maximumFractionDigits:1})],[saved && !saved.active ? 'Original charges' : 'Total charges',money.format(plan.total_cost_pence/100)]]) {
@@ -427,6 +483,7 @@ async function calculateVanTrip() {
             start_unit_id:tripPointUnits.start?.id ?? null,
             finish_name:el('trip-finish-name').value,finish_postcode:el('trip-finish-postcode').value,finish_unit_id:tripPointUnits.finish?.id ?? null,
             route_points:vanRoute.map(({point_id,unit_id,name,postcode}) => ({point_id,unit_id,name,postcode})),optimise_order:!vanManualOrder,
+            ...(vanEditingTrip ? {edit_trip_id:vanEditingTrip.id,edit_revision:vanEditingTrip.revision} : {}),
         },vanRequest.signal);
         while (generation === vanGeneration && view === 'trips' && vanMode === 'plan') {
             const response = await fetch('/api/maintenance/routes/jobs/'+started.job_id,{signal:vanRequest.signal});
@@ -452,7 +509,7 @@ async function calculateVanTrip() {
         vanCalculating = false;
         controls.forEach(control => { control.disabled = false; });
         el('trip-calculate').textContent = 'Calculate best route';
-        renderTripWork();
+        if (view === 'trips' && vanMode === 'plan') renderTripWork();
     }
 }
 el('trip-form').addEventListener('submit',event => { event.preventDefault(); calculateVanTrip(); });
@@ -465,15 +522,17 @@ el('trip-save').addEventListener('click',async () => {
     if (!vanQuote || vanSaving) return;
     if (!el('trip-driver').reportValidity() || !el('trip-date').reportValidity()) return;
     vanSaving = true;
+    const editingId = vanEditingTrip?.id;
     el('trip-save').disabled = el('trip-back').disabled = true;
     try {
         const result = await tripPost('/api/maintenance/routes/save',{quote_id:vanQuote.quote_id,request_id:vanSaveRequest,
             driver:el('trip-driver').value,trip_date:el('trip-date').value});
         await loadUnits();
+        finishTripEditing();
         setTripMode('saved');
         await loadVanTrips(result.trip_id);
         vanQuote = null;
-        tripMessage('Trip #' + result.trip_id + ' saved. Charges applied to the selected issues and finishing stop.');
+        tripMessage(editingId ? 'Trip #'+result.trip_id+' updated. Its previous charges have been replaced.' : 'Trip #' + result.trip_id + ' saved. Charges applied to the selected issues and finishing stop.');
     } catch (error) { tripMessage(error.message || 'Connection lost. Retry Save to check this trip safely.',true); }
     finally { vanSaving = false; el('trip-save').disabled = el('trip-back').disabled = false; }
 });
@@ -526,6 +585,7 @@ function renderVanTripList() {
 }
 async function openSavedVanTrips(preferredId) {
     if (vanSaving || vanCalculating || !setMaintenanceView('trips')) return;
+    finishTripEditing();
     setTripMode('saved');
     if (preferredId) el('trip-history-search').value = '';
     tripMessage('Loading saved trips…');
@@ -535,6 +595,7 @@ async function openSavedVanTrips(preferredId) {
 function beforeTripViewChange(next) {
     if (vanSaving) return false;
     if (next !== 'trips') {
+        finishTripEditing();
         disposeTripMap();
         vanGeneration++;
         vanHistoryGeneration++;
@@ -545,6 +606,7 @@ function beforeTripViewChange(next) {
 }
 function tripFormInProgress() { return vanSaving || vanCalculating || (view === 'trips' && vanMode === 'plan'); }
 el('trip-back').addEventListener('click',() => setMaintenanceView('repairs'));
+el('trip-cancel-edit').addEventListener('click',cancelTripEditing);
 el('plan-van-trip').addEventListener('click',openVanPlanner);
 el('trip-view-plan').addEventListener('click',() => { if (!vanCalculating && !vanSaving) openVanPlanner(); });
 el('trip-view-saved').addEventListener('click',() => { if (!vanCalculating && !vanSaving) openSavedVanTrips(); });
@@ -559,8 +621,8 @@ el('trip-print').addEventListener('click',() => {
     const token = makeRequestId();
     const key = 'van-trip-print:'+token;
     try {
-        sessionStorage.setItem(key,JSON.stringify({plan:vanPreview,title:vanMode === 'saved' ? 'Van trip #'+vanSelectedTrip : 'Planned van trip',
-            driver:vanPreview.driver || el('trip-driver').value,trip_date:vanPreview.trip_date || el('trip-date').value,
+        sessionStorage.setItem(key,JSON.stringify({plan:vanPreview,title:vanMode === 'saved' ? 'Van trip #'+vanSelectedTrip : vanEditingTrip ? 'Trip #'+vanEditingTrip.id+' · Edit preview' : 'Planned van trip',
+            driver:vanMode === 'plan' ? el('trip-driver').value : vanPreview.driver,trip_date:vanMode === 'plan' ? el('trip-date').value : vanPreview.trip_date,
             reversed:vanMode === 'saved' && vanTrips.find(trip => trip.id === vanSelectedTrip)?.active === 0}));
         const preview = window.open('/trip-print#'+token,'_blank');
         if (!preview) { sessionStorage.removeItem(key); tripMessage('Allow the print preview tab to open, then choose Print full trip again.',true); }
@@ -578,7 +640,7 @@ el('trip-export').addEventListener('click',() => {
     const rows = [plan.start,...plan.stops].flatMap((stop,index) => ((stop.allocations || []).length ? stop.allocations : [{issue_id:index === 0 ? 'Starting point' : 'Route stop',cost_pence:stop.billing?.total_cost_pence || 0}]).map(allocation => [
         index,stop.name,stop.postcode,stop.from_name || stop.name,stop.from_postcode || stop.postcode,index === 0 ? 'Starting point — no incoming charge' : stop.final ? 'Final leg' : 'Return to previous stop',
         stop.billing?.total_miles || 0,plan.rate_per_mile,((stop.billing?.total_cost_pence || 0)/100).toFixed(2),allocation.issue_id,(allocation.cost_pence/100).toFixed(2),
-        plan.driver || el('trip-driver').value,plan.trip_date || el('trip-date').value,
+        vanMode === 'plan' ? el('trip-driver').value : plan.driver,vanMode === 'plan' ? el('trip-date').value : plan.trip_date,
     ]));
     downloadCsv('van-trip.csv',['Stop','Destination','Postcode','From','From postcode','Charge basis','Billable miles','GBP per mile','Unit charge GBP','Issue','Issue share GBP','Driver','Travel date'],rows);
 });

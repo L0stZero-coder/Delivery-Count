@@ -217,6 +217,93 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(self.records()[self.ids[0]]['route_charges'],[])
         self.assertEqual(planner.trips(self.database)[0]['active'],0)
 
+    def test_saved_trip_metadata_edits_keep_id_costs_history_and_retry_receipts(self):
+        original=self.quote();trip_id=self.save(original)
+        before=planner.trip(self.database,trip_id)
+        preview=planner.edit_quote(self.database,trip_id,0)
+        self.assertEqual(preview['map'],original['map'])
+        self.assertEqual(preview['actual'],original['actual'])
+        self.assertEqual(preview['total_cost_pence'],original['total_cost_pence'])
+        self.assertEqual(planner.trip(self.database,trip_id),before)  # Opening/cancelling an edit changes no trip.
+        request_id=str(uuid.uuid4())
+        self.assertEqual(self.save(preview,driver='Bea',request_id=request_id),trip_id)
+        self.assertEqual(self.save(preview,driver='Bea',request_id=request_id),trip_id)
+        self.assertEqual(len(planner.trips(self.database)),1)
+        updated=planner.trip(self.database,trip_id)
+        self.assertEqual(updated['revision'],1)
+        self.assertEqual(updated['plan']['driver'],'Bea')
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],525)
+        with closing(sqlite3.connect(self.database)) as db:
+            history=db.execute('SELECT revision,payload FROM maintenance_route_trip_versions WHERE trip=?',(trip_id,)).fetchall()
+        self.assertEqual(history[0][0],0)
+        self.assertEqual(json.loads(history[0][1]),before['plan'])
+        second=planner.edit_quote(self.database,trip_id,1)
+        self.save(second,driver='Clive')
+        self.assertEqual(self.save(original),trip_id)
+        self.assertEqual(self.save(preview,request_id=request_id),trip_id)
+        self.assertEqual(planner.trip(self.database,trip_id)['revision'],2)
+        self.assertEqual(planner.trip(self.database,trip_id)['plan']['driver'],'Clive')
+        backup=Path(self.folder.name)/'edited-backup.sqlite3'
+        with closing(sqlite3.connect(self.database)) as source,closing(sqlite3.connect(backup)) as target:
+            source.backup(target)
+        with closing(sqlite3.connect(backup)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM maintenance_route_trip_versions').fetchone()[0],2)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM maintenance_route_trip_saves').fetchone()[0],3)
+
+    def test_saved_trip_route_edit_replaces_removed_issue_charges_and_preserves_other_trips(self):
+        original=self.quote();trip_id=self.save(original)
+        other=self.quote(issue_ids=[self.ids[-1]]);other_id=self.save(other)
+        other_before=planner.trip(self.database,other_id)
+        preview=self.quote(edit_trip_id=trip_id,edit_revision=0,issue_ids=[self.ids[0]],
+                           route_points=self.route_points(172,None),rate_per_mile='1.00')
+        self.assertEqual(self.save(preview),trip_id)
+        records=self.records()
+        self.assertEqual(records[self.ids[0]]['route_cost_pence'],0)
+        self.assertEqual(records[self.ids[1]]['route_charges'],[])
+        self.assertEqual(records[self.ids[-1]]['route_cost_pence'],6500)
+        self.assertEqual(planner.trip(self.database,other_id),other_before)
+        self.assertEqual(len(planner.trips(self.database)),2)
+        self.assertTrue(planner.reverse(self.database,trip_id,1))
+        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],6500)
+
+    def test_saved_trip_edits_allow_its_resolved_issues_without_reopening_them(self):
+        trip_id=self.save(self.quote())
+        maintenance.update_issue_status(self.database,self.ids[0],dict(status='solved',solved_date=date.today().isoformat(),revision=1))
+        preview=planner.edit_quote(self.database,trip_id,0)
+        self.assertEqual(self.save(preview,driver='Resolved trip edit'),trip_id)
+        self.assertEqual(self.records()[self.ids[0]]['status'],'solved')
+        revised=self.quote(edit_trip_id=trip_id,edit_revision=1)
+        self.assertEqual(self.save(revised),trip_id)
+        issue=maintenance.save_issue(self.database,173,None,dict(description='Another resolved issue',request_id=str(uuid.uuid4())))
+        maintenance.update_issue_status(self.database,issue,dict(status='solved',solved_date=date.today().isoformat(),revision=0))
+        with self.assertRaises(ValueError):self.quote(edit_trip_id=trip_id,edit_revision=2,issue_ids=[*self.ids,issue])
+
+    def test_saved_trip_edit_conflicts_reversal_and_cost_failures_are_atomic(self):
+        trip_id=self.save(self.quote())
+        first=planner.edit_quote(self.database,trip_id,0)
+        second=planner.edit_quote(self.database,trip_id,0)
+        self.save(first,driver='First editor')
+        self.assertFalse(self.save(second,driver='Stale editor'))
+        current=planner.trip(self.database,trip_id)
+        with closing(sqlite3.connect(self.database)) as db,db:
+            db.execute('UPDATE maintenance_issues SET cost_pence=?,revision=revision+1 WHERE id=?',(9007199254740991-1000,self.ids[0]))
+        expensive=self.quote(edit_trip_id=trip_id,edit_revision=1,rate_per_mile='100')
+        with self.assertRaises(ValueError):self.save(expensive)
+        self.assertEqual(planner.trip(self.database,trip_id),current)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],525)
+        final=planner.edit_quote(self.database,trip_id,1)
+        planner.reverse(self.database,trip_id,1)
+        self.assertFalse(self.save(final))
+        with self.assertRaises(ValueError):planner.edit_quote(self.database,trip_id,2)
+
+    def test_existing_trip_receipts_are_backfilled_without_changing_saved_data(self):
+        quote=self.quote();trip_id=self.save(quote);before=planner.trip(self.database,trip_id)
+        with closing(sqlite3.connect(self.database)) as db,db:
+            db.execute('DELETE FROM maintenance_route_trip_saves')
+            planner.initialize(db)
+        self.assertEqual(planner.trip(self.database,trip_id),before)
+        self.assertEqual(self.save(quote),trip_id)
+
     def test_stale_issues_units_and_expired_quotes_cannot_apply_partial_charges(self):
         plan=self.quote()
         with closing(sqlite3.connect(self.database)) as db,db:
@@ -312,7 +399,13 @@ class RoutePlannerTests(unittest.TestCase):
                 self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],525)
                 self.assertEqual(get('/api/maintenance/routes')['trips'][0]['id'],trip['trip_id'])
                 self.assertEqual(get('/api/maintenance/routes/'+str(trip['trip_id']))['trip']['id'],trip['trip_id'])
-                post(f"/api/maintenance/routes/{trip['trip_id']}/reverse",dict(revision=0))
+                edit=post(f"/api/maintenance/routes/{trip['trip_id']}/edit",dict(revision=0))
+                edited=post('/api/maintenance/routes/save',dict(quote_id=edit['plan']['quote_id'],driver='Updated driver',trip_date=date.today().isoformat(),request_id=str(uuid.uuid4())))
+                self.assertEqual(edited['trip_id'],trip['trip_id'])
+                self.assertEqual(get('/api/maintenance/routes')['trips'][0]['plan']['driver'],'Updated driver')
+                self.assertEqual(len(get('/api/maintenance/routes')['trips']),1)
+                self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],525)
+                post(f"/api/maintenance/routes/{trip['trip_id']}/reverse",dict(revision=1))
                 self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],0)
             finally:
                 server.shutdown();worker.join()
