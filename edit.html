@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-GB">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Edit deliveries · Delivery Count</title><link rel="stylesheet" href="/style.css"><script src="/date-range.js" defer></script><script src="/report.js" defer></script><script src="/edit.js" defer></script></head>
+<title>Edit deliveries · Delivery Count</title><link rel="stylesheet" href="/style.css"><script src="/multi-filter.js" defer></script><script src="/date-range.js" defer></script><script src="/report.js" defer></script><script src="/edit.js" defer></script></head>
 <body>
 <header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/maintenance">Unit maintanance</a><a class="nav-link" href="/edit" aria-current="page">Edit deliveries</a></nav></div></header>
 <main class="wrap">
@@ -9,7 +9,7 @@
 <div class="edit-layout">
 <section aria-label="Deliveries">
 <div class="filters edit-filters">
-<label>Delivery Boxes<input id="boxes-filter" type="number" min="1" step="1" placeholder="e.g. 69"></label>
+<label>Delivery Boxes<select data-multi-filter id="boxes-filter"><option value="">All box counts</option></select></label>
 <div class="range-control">
 <span class="range-label">Arrival date range</span>
 <button id="range-toggle" class="range-toggle" type="button" aria-expanded="false" aria-controls="range-panel">Select dates</button>

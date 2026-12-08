@@ -29,10 +29,10 @@ let unitsSnapshot;
 let snapshotDay;
 let refreshing = false;
 let view = 'repairs';
-let repairFocus = 'all';
+let repairFocus = new Set();
 let repairOrder = 'attention';
 let resolvedOrder = 'recent';
-let unitFocus = 'all';
+let unitFocus = new Set();
 let unitOrder = 'number';
 let matchedUnits = [];
 let matchedIssues = [];
@@ -142,11 +142,11 @@ function makeRequestId() {
 
 function renderUnits() {
     const search = el('unit-search').value.trim().toLocaleLowerCase();
-    const status = el('issue-filter').value;
-    const priority = el('priority-filter').value.toLowerCase();
-    const assignee = el('assignee-filter').value;
-    const manager = el('manager-filter').value;
-    const gm = el('gm-filter').value;
+    const statuses = MultiFilters.values('issue-filter');
+    const prioritiesSelected = MultiFilters.values('priority-filter').map(value => value.toLowerCase());
+    const assigneesSelected = MultiFilters.values('assignee-filter');
+    const managers = MultiFilters.values('manager-filter');
+    const generalManagers = MultiFilters.values('gm-filter');
     const from = el('planned-from').value;
     const to = el('planned-to').value;
     if (from && to && from > to) {
@@ -154,15 +154,15 @@ function renderUnits() {
         return;
     }
     el('page-message').textContent = '';
-    const issueFilter = status || priority || assignee || from || to;
+    const issueFilter = statuses.length || prioritiesSelected.length || assigneesSelected.length || from || to;
     matchedIssues = [];
     matchedUnits = units.filter((unit) => {
-        if ((manager && unit.details.Manager !== manager) || (gm && unit.details.GM !== gm)) return false;
+        if ((managers.length && !managers.includes(unit.details.Manager)) || (generalManagers.length && !generalManagers.includes(unit.details.GM))) return false;
         const unitText = unitInformation(unit).map(([,value]) => value).join(' ').toLocaleLowerCase();
         const issues = unit.issues.filter((issue) => {
             const text = [unitText, issue.description, issue.assigned_to, issue.contractor, issue.instructions, issue.parts_used].join(' ').toLocaleLowerCase();
-            return (!search || text.includes(search)) && (!status || issue.status === status)
-                && (!priority || issue.priority === priority) && (!assignee || assigneeNames(issue).includes(assignee))
+            return (!search || text.includes(search)) && (!statuses.length || statuses.includes(issue.status))
+                && (!prioritiesSelected.length || prioritiesSelected.includes(issue.priority)) && (!assigneesSelected.length || assigneeNames(issue).some(name => assigneesSelected.includes(name)))
                 && (!from || issue.planned_date >= from) && (!to || (issue.planned_date && issue.planned_date <= to));
         });
         const matches = issues.length || (!issueFilter && (!search || unitText.includes(search)));
@@ -497,18 +497,12 @@ function updateSelection() {
 }
 
 function populateFilters() {
-    for (const [id, values, label] of [
-        ['assignee-filter', units.flatMap((unit) => unit.issues.flatMap(assigneeNames)), 'All assignees'],
-        ['manager-filter', units.map((unit) => unit.details.Manager), 'All managers'],
-        ['gm-filter', units.map((unit) => unit.details.GM), 'All GMs'],
+    for (const [id, values] of [
+        ['assignee-filter', units.flatMap((unit) => unit.issues.flatMap(assigneeNames))],
+        ['manager-filter', units.map((unit) => unit.details.Manager)],
+        ['gm-filter', units.map((unit) => unit.details.GM)],
     ]) {
-        const select = el(id);
-        const previous = select.value;
-        select.replaceChildren(new Option(label, ''));
-        for (const value of [...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b))) {
-            select.add(new Option(value, value));
-        }
-        select.value = previous;
+        MultiFilters.setOptions(id,[...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b)));
     }
 }
 
@@ -518,6 +512,7 @@ function issuesInCurrentView() {
 }
 
 function matchesRepairFocus(issue, focus = repairFocus) {
+    if (focus instanceof Set) return !focus.size || [...focus].some(value => matchesRepairFocus(issue,value));
     if (focus === 'due') return issue.planned_date && issue.planned_date <= todayIso();
     if (focus === 'priority') return ['high','urgent'].includes(issue.priority);
     if (focus === 'unplanned') return !issue.planned_date;
@@ -525,14 +520,18 @@ function matchesRepairFocus(issue, focus = repairFocus) {
 }
 
 function matchesUnitFocus(unit, focus = unitFocus) {
+    if (focus instanceof Set) return !focus.size || [...focus].some(value => matchesUnitFocus(unit,value));
     const unresolved = unit.issues.some(issue => issue.status !== 'solved');
     return focus === 'attention' ? unresolved : focus === 'clear' ? !unresolved : true;
 }
 
 for (const button of document.querySelectorAll('[data-unit-focus]')) {
     button.addEventListener('click', () => {
-        unitFocus = button.dataset.unitFocus;
-        for (const item of document.querySelectorAll('[data-unit-focus]')) item.setAttribute('aria-pressed',String(item === button));
+        const value = button.dataset.unitFocus;
+        if (value === 'all') unitFocus.clear();
+        else if (unitFocus.has(value)) unitFocus.delete(value);
+        else unitFocus.add(value);
+        for (const item of document.querySelectorAll('[data-unit-focus]')) item.setAttribute('aria-pressed',String(item.dataset.unitFocus === 'all' ? !unitFocus.size : unitFocus.has(item.dataset.unitFocus)));
         renderUnits();
     });
 }
@@ -549,8 +548,11 @@ function repairAttention(issue) {
 
 for (const button of document.querySelectorAll('[data-repair-focus]')) {
     button.addEventListener('click', () => {
-        repairFocus = button.dataset.repairFocus;
-        for (const item of document.querySelectorAll('[data-repair-focus]')) item.setAttribute('aria-pressed',String(item === button));
+        const value = button.dataset.repairFocus;
+        if (value === 'all') repairFocus.clear();
+        else if (repairFocus.has(value)) repairFocus.delete(value);
+        else repairFocus.add(value);
+        for (const item of document.querySelectorAll('[data-repair-focus]')) item.setAttribute('aria-pressed',String(item.dataset.repairFocus === 'all' ? !repairFocus.size : repairFocus.has(item.dataset.repairFocus)));
         renderUnits();
     });
 }
@@ -1098,9 +1100,10 @@ for (const id of ['priority-filter','assignee-filter','manager-filter','gm-filte
     el(id).addEventListener('change',renderUnits);
 }
 el('clear-filters').addEventListener('click', () => {
-    for (const id of ['unit-search','issue-filter','priority-filter','assignee-filter','manager-filter','gm-filter','planned-from','planned-to']) el(id).value = '';
-    repairFocus = 'all';
-    unitFocus = 'all';
+    for (const id of ['unit-search','planned-from','planned-to']) el(id).value = '';
+    for (const id of ['issue-filter','priority-filter','assignee-filter','manager-filter','gm-filter']) MultiFilters.clear(id);
+    repairFocus.clear();
+    unitFocus.clear();
     for (const button of document.querySelectorAll('[data-repair-focus]')) {
         button.setAttribute('aria-pressed',String(button.dataset.repairFocus === 'all'));
     }
@@ -1594,9 +1597,9 @@ function unitPhotoPanel(unit) {
 function renderContacts() {
     const query = el('contact-search').value.trim().toLocaleLowerCase();
     const compactQuery = query.replace(/\s+/g,'');
-    const role = el('contact-filter').value;
+    const roles = MultiFilters.values('contact-filter');
     const removed = el('contact-show-removed').checked;
-    const matches = contacts.filter(contact => (removed || contact.active) && (!role || role === contact.role)
+    const matches = contacts.filter(contact => (removed || contact.active) && (!roles.length || roles.includes(contact.role))
         && (!query || contact.name.toLocaleLowerCase().includes(query) || contact.phone.replace(/\s+/g,'').includes(compactQuery)))
         .sort((a,b) => b.active-a.active || a.name.localeCompare(b.name,'en',{numeric:true}));
     el('contact-count').textContent = matches.length + ' shown · ' + contacts.filter(contact => contact.active).length + ' active';
@@ -1912,7 +1915,7 @@ el('add-assignee').addEventListener('click', () => { addAssignee(); el('issue-as
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
-    return saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
+    return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
 }
 
 async function refreshMaintenance() {

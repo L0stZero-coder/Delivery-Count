@@ -131,18 +131,22 @@ async function showHistory() {
     currentSearch = search;
     const query = new URLSearchParams({
         q: byId('name-filter').value,
-        colour: byId('colour-filter').value,
-        boxes: byId('boxes-filter').value,
-        status: byId('status-filter').value,
         date_from: byId('date-from').value,
         date_to: byId('date-to').value,
     });
+    for (const [id,param] of [['colour-filter','colours'],['boxes-filter','boxes'],['status-filter','status']]) {
+        for (const value of MultiFilters.values(id)) query.append(param,value);
+    }
     const status = byId('history-status');
     try {
         const response = await fetch('/api/history?' + query, { signal: search.signal });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not load delivery history.');
         const { rows, total } = result;
+        if (result.filter_options) {
+            MultiFilters.setOptions('colour-filter',result.filter_options.colours);
+            MultiFilters.setOptions('boxes-filter',result.filter_options.boxes.map(value => ({value,label:number.format(value) + ' boxes'})));
+        }
         if (search.signal.aborted) return;
         historyRows = rows;
         shownRows = 0;
@@ -162,21 +166,19 @@ async function showHistory() {
 byId('arrival').value = new Date().toLocaleDateString('sv-SE');
 resetDateRange();
 
-for (const id of ['name-filter', 'colour-filter', 'boxes-filter']) {
+for (const id of ['name-filter']) {
     byId(id).addEventListener('input', () => {
         clearTimeout(searchTimer);
         searchTimer = setTimeout(showHistory, 150);
     });
 }
 
-byId('status-filter').addEventListener('change', showHistory);
+for (const id of ['colour-filter','boxes-filter','status-filter']) byId(id).addEventListener('change',showHistory);
 document.addEventListener('arrival-range-change', showHistory);
 
 byId('clear').addEventListener('click', () => {
     byId('name-filter').value = '';
-    byId('colour-filter').value = '';
-    byId('boxes-filter').value = '';
-    byId('status-filter').value = '';
+    for (const id of ['colour-filter','boxes-filter','status-filter']) MultiFilters.clear(id);
     resetDateRange();
     clearTimeout(searchTimer);
     showHistory();

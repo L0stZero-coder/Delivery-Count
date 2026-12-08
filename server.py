@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import unicodedata
 import zipfile
+from contextlib import closing
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -326,6 +327,7 @@ class Handler(BaseHTTPRequestHandler):
         assets = {"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
+                  "/multi-filter.js": ("multi-filter.js", "text/javascript"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
         if url.path in assets:
             filename, mime = assets[url.path]
@@ -366,7 +368,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/history":
             filters = parse_qs(url.query)
             terms = [key(filters.get(field, [""])[0]) for field in ("name", "colour")]
-            with sqlite3.connect(self.server.database) as db:
+            with closing(sqlite3.connect(self.server.database)) as db, db:
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")
                 rows = db.execute("""
@@ -382,6 +384,12 @@ class Handler(BaseHTTPRequestHandler):
                     row["id"]: delivery_box_count(db, row["id"], row["boxes"])
                     for row in db.execute("SELECT id, boxes FROM deliveries")
                 }
+                filter_options = {
+                    "colours": [row[0] for row in db.execute("""SELECT MIN(p.colour) FROM delivery_lines i
+                        JOIN products p ON p.id=i.product WHERE p.colour_key<>''
+                        GROUP BY p.colour_key ORDER BY p.colour_key""")],
+                    "boxes": [row[0] for row in db.execute("SELECT DISTINCT boxes FROM deliveries ORDER BY boxes")],
+                }
             start = filters.get("date_from", [""])[0]
             end = filters.get("date_to", [""])[0]
             try:
@@ -396,15 +404,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             rows = [row for row in rows if (not start or row["arrival"] >= start)
                     and (not end or row["arrival"] <= end)]
-            status = filters.get("status", [""])[0]
-            if status:
-                rows = [row for row in rows if row["status"] == status]
+            statuses = {value.strip() for value in filters.get("status", []) if value.strip()}
+            if statuses:
+                rows = [row for row in rows if row["status"] in statuses]
             delivery_id = filters.get("delivery", [""])[0]
             if delivery_id:
                 rows = [row for row in rows if str(row["id"]) == delivery_id]
-            boxes = filters.get("boxes", [""])[0].strip()
+            boxes = {value.strip() for value in filters.get("boxes", []) if value.strip()}
             if boxes:
-                rows = [row for row in rows if str(row["boxes"]) == boxes]
+                rows = [row for row in rows if str(row["boxes"]) in boxes]
+            colours = {key(value) for value in filters.get("colours", []) if value.strip()}
+            if colours:
+                rows = [row for row in rows if key(row["colour"]) in colours]
             query = key(filters.get("q", [""])[0]).split()
             if query:
                 matching_products = {
@@ -415,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
             rows = grouped_history(rows)
             for row in rows:
                 row["delivery_box_count"] = delivery_counts[row["id"]]
-            self.json(200, {"rows": rows, "total": sum(row["qty"] for row in rows)})
+            self.json(200, {"rows": rows, "total": sum(row["qty"] for row in rows), "filter_options":filter_options})
         else:
             self.json(404, {"error": "Page not found."})
 

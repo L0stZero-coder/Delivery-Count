@@ -33,6 +33,7 @@
 .view-tabs button { background:transparent; color:#174d44; min-height:36px; }
 .view-tabs button[aria-pressed="true"] { background:white; color:#12313b; box-shadow:0 1px 4px #12313b22; }
 .maintenance-filters label { flex:1 1 145px; }
+.maintenance-filters .multi-filter-field { flex:1 1 145px; }
 .maintenance-filters label:first-child { flex:2 1 260px; }
 .maintenance-select { width:18px; height:18px; min-height:18px; flex-shrink:0; margin:.15rem .4rem .15rem 0; accent-color:#116758; vertical-align:middle; }
 .unit-issues .delivery-tag { margin-right:.35rem; }

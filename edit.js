@@ -7,12 +7,13 @@ let deliveriesLoaded = false;
 
 function filterDeliveries() {
     if (!deliveriesLoaded) return;
-    const boxes = boxesFilter.value;
+    MultiFilters.setOptions('boxes-filter',[...new Set(deliveryCards.map(({delivery}) => delivery.boxes))].sort((a,b) => a-b).map(value => ({value,label:value.toLocaleString('en-GB') + ' boxes'})));
+    const boxes = MultiFilters.values('boxes-filter');
     const from = document.getElementById('date-from').value;
     const to = document.getElementById('date-to').value;
     let count = 0;
     for (const { delivery, card } of deliveryCards) {
-        const matches = (!boxes || String(delivery.boxes) === boxes)
+        const matches = (!boxes.length || boxes.includes(String(delivery.boxes)))
             && delivery.arrival >= from && delivery.arrival <= to;
         card.hidden = !matches;
         if (matches) count++;
@@ -23,10 +24,10 @@ function filterDeliveries() {
 }
 
 resetDateRange();
-boxesFilter.addEventListener('input', filterDeliveries);
+boxesFilter.addEventListener('change', filterDeliveries);
 document.addEventListener('arrival-range-change', filterDeliveries);
 document.getElementById('clear').addEventListener('click', () => {
-    boxesFilter.value = '';
+    MultiFilters.clear('boxes-filter');
     resetDateRange();
     filterDeliveries();
 });

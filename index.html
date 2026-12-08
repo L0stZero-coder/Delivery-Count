@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Delivery Count</title>
 <link rel="stylesheet" href="/style.css">
-<script src="/date-range.js" defer></script>
+<script src="/multi-filter.js" defer></script><script src="/date-range.js" defer></script>
 <script src="/report.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
@@ -52,9 +52,9 @@
 <p>Search by barcode or any combination of product name, model and colour.</p>
 <div class="filters">
 <label>Search products<input id="name-filter" type="search" placeholder="Product name, model, colour or barcode"></label>
-<label>Colour<input id="colour-filter" type="search" placeholder="e.g. Black"></label>
-<label>Delivery Boxes<input id="boxes-filter" type="number" min="1" step="1" placeholder="e.g. 69"></label>
-<label>Status<select id="status-filter">
+<label>Colour<select data-multi-filter id="colour-filter"><option value="">All colours</option></select></label>
+<label>Delivery Boxes<select data-multi-filter id="boxes-filter"><option value="">All box counts</option></select></label>
+<label>Status<select data-multi-filter id="status-filter">
 <option value="">All statuses</option>
 <option value="arrived">Arrived</option>
 <option value="delayed">Delayed</option>

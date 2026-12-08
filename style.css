@@ -49,6 +49,22 @@ tfoot { background: #e3f2ee; border-top: 1px solid #cddedb; font-weight: 750; }
 @media (max-width: 520px) { form, .filters { grid-template-columns: 1fr; } }
 
 .box-list { list-style: none; padding: 0; margin: 0; line-height: 1.6; }
+.multi-filter-field { display:grid; gap:.35rem; min-width:0; }
+.multi-filter-toggle { width:100%; min-width:0; text-align:left; padding-right:2rem; position:relative; background:#fff; color:#274955; border:1px solid #adbec3; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.multi-filter-toggle::after { content:'▾'; position:absolute; right:.7rem; color:#647f88; }
+.multi-filter-toggle:hover { background:#f1f7f5; }
+.multi-filter-toggle.has-selection { border-color:#76ac99; background:#edf7f1; color:#165d4e; }
+.multi-filter-panel { position:fixed; z-index:80; display:flex; flex-direction:column; gap:.65rem; padding:.8rem; background:#fff; border:1px solid #b7cdd3; border-radius:10px; box-shadow:0 10px 32px #12313b30; overflow:hidden; }
+.multi-filter-panel > input { flex-shrink:0; font-size:.875rem; }
+.multi-filter-options { min-height:0; max-height:250px; overflow-y:auto; overscroll-behavior:contain; }
+.multi-filter-option { display:flex; align-items:center; gap:.65rem; padding:.65rem .5rem; border-radius:6px; cursor:pointer; font-size:.875rem; font-weight:500; color:#315461; }
+.multi-filter-option:hover, .multi-filter-option:has(input:checked) { background:#edf7f1; }
+.multi-filter-option input { flex:0 0 18px; width:18px; height:18px; min-height:18px; margin:0; accent-color:#116758; }
+.multi-filter-option span { overflow-wrap:anywhere; }
+.multi-filter-footer { display:flex; align-items:center; gap:.5rem; border-top:1px solid #e2ebed; padding-top:.65rem; flex-shrink:0; }
+.multi-filter-footer span { flex:1; font-size:.75rem; color:#657e88; }
+.multi-filter-footer button { min-height:34px; padding:.35rem .6rem; font-size:.8125rem; }
+.multi-filter-empty { margin:.6rem .3rem; font-size:.8125rem; }
 
 .nav-link { color: #b8e8de; font-weight: 650; }
 .edit-form { grid-template-columns: 1fr 1fr auto; max-width: 760px; }
