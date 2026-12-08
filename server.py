@@ -20,6 +20,7 @@ from openpyxl.utils.cell import range_boundaries
 import maintenance
 import travel
 import route_planner
+import dispatch_tasks
 
 from backup import BACKUPS
 from box_counts import count_boxes
@@ -311,6 +312,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path in ('/api/dispatch','/api/dispatch/summary'):
+            self.json(200,dispatch_tasks.summary(self.server.database) if url.path.endswith('/summary') else dispatch_tasks.read(self.server.database))
+            return
         job = re.fullmatch(r'/api/maintenance/routes/jobs/([a-f0-9-]{36})',url.path)
         if job:
             result = route_planner.job(job[1])
@@ -348,6 +352,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/trip-print": ("trip-print.html", "text/html"),
                   "/trip-print.js": ("trip-print.js", "text/javascript"),
                   "/trip-print.css": ("trip-print.css", "text/css"),
+                  "/dispatch": ("dispatch.html", "text/html"),
+                  "/dispatch.js": ("dispatch.js", "text/javascript"),
+                  "/dispatch.css": ("dispatch.css", "text/css"),
+                  "/dispatch-badge.js": ("dispatch-badge.js", "text/javascript"),
                   "/vendor/leaflet/leaflet.js": ("vendor/leaflet/leaflet.js", "text/javascript"),
                   "/vendor/leaflet/leaflet.css": ("vendor/leaflet/leaflet.css", "text/css"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
@@ -761,6 +769,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
+        dispatch = re.fullmatch(r'/api/dispatch/tasks(?:/(\d+))?',url.path)
+        dispatch_issue = re.fullmatch(r'/api/dispatch/issues/(\d+)/status',url.path)
+        if dispatch or dispatch_issue:
+            try:
+                length = int(self.headers.get('Content-Length','0'))
+                if self.headers.get('Content-Type')!='application/json' or not 0<length<=50000:
+                    raise ValueError('Invalid task request.')
+                values = json.loads(self.rfile.read(length))
+                if not isinstance(values,dict):
+                    raise ValueError('Invalid task details.')
+                result = dispatch_tasks.update_issue(self.server.database,int(dispatch_issue[1]),values) if dispatch_issue else dispatch_tasks.save(self.server.database,int(dispatch[1]) if dispatch[1] else None,values)
+                self.json(200 if result else 409,result if result else {'error':'This task has changed. Refresh it before saving.'})
+            except (ValueError,UnicodeDecodeError) as error:
+                self.json(400,{'error':str(error)})
+            except sqlite3.Error:
+                self.json(503,{'error':'Could not save this task. Try again.'})
+            return
         route_action = re.fullmatch(r'/api/maintenance/routes/(plan|save|\d+/(?:reverse|edit))',url.path)
         if route_action:
             self.maintenance_route(route_action[1])

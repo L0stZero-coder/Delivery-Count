@@ -3,6 +3,7 @@ import csv
 import travel
 import assignees
 import route_planner
+import dispatch_tasks
 import hashlib
 from decimal import Decimal, InvalidOperation
 import json
@@ -91,6 +92,7 @@ def initialize(db):
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS maintenance_unit_request ON maintenance_units(request_id)")
     seed_contacts(db)
     assignees.initialize(db)
+    dispatch_tasks.initialize(db)
 
 
 def expand_contact_roles(db):
@@ -204,6 +206,7 @@ def save_contact(database, contact_id, values):
                 changes.append((json.dumps(details),unit["id"]))
         if old:
             assignees.update_contact(db, old["id"], duplicate["id"] if duplicate else old["id"], name)
+            dispatch_tasks.update_contact(db,old['id'],duplicate['id'] if duplicate else old['id'])
         if old and duplicate:
             db.execute("UPDATE maintenance_contacts SET name=?,phone=?,active=1,revision=revision+1 WHERE id=?",(name,phone,duplicate["id"]))
             db.execute("UPDATE maintenance_contacts SET active=0,revision=revision+1 WHERE id=?",(contact_id,))

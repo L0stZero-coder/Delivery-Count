@@ -1969,7 +1969,13 @@ el('issue-assignee').addEventListener('keydown',event => {
 });
 el('add-assignee').addEventListener('click', () => { addAssignee(); el('issue-assignee').focus(); });
 
-loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
+loadUnits().then(() => {
+    const value = new URLSearchParams(location.search).get('issue');
+    if (!value || !/^\d+$/.test(value)) return;
+    const id = Number(value), unit = units.find(unit => unit.issues.some(issue => issue.id === id));
+    if (unit) openIssue(unit,unit.issues.find(issue => issue.id === id));
+    else el('page-message').textContent = 'This unit issue is no longer available.';
+}).catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
     return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || (typeof tripFormInProgress === 'function' && tripFormInProgress()) || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
