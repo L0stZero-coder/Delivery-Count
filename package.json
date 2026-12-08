@@ -1,0 +1,11 @@
+{
+  "name": "delivery-count",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Delivery and maintenance operations website",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build-netlify.mjs",
+    "package:netlify": "node scripts/package-netlify.mjs"
+  }
+}

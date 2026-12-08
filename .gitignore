@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 
 /dist/
+/NETLIFY-UPLOAD/
+/NETLIFY-UPLOAD.zip
 /.netlify/
 .env
 .env.*

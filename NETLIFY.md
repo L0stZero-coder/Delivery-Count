@@ -4,6 +4,10 @@ The GitHub repository supports Netlify for the website and a persistent Python s
 
 ## Website settings
 
+To prepare a clean folder for upload, run `node scripts/package-netlify.mjs`. It creates **NETLIFY-UPLOAD**, containing the website source, prebuilt assets, Netlify configuration and gateway code. Upload the whole folder while signed in to Netlify so it can run the configured build, or use the already connected GitHub repository. Uploading the prebuilt `dist` folder alone publishes only static files and does not build the gateway. See [Netlify's upload/deploy options](https://docs.netlify.com/deploy/create-deploys/).
+
+The upload package does not remove the one-time backend requirement. The message **Netlify backend setup is incomplete** means the Python service connection and access settings have not been configured in that Netlify project. A different folder or a new upload does not supply those values automatically.
+
 Use the existing Netlify site connected to this GitHub repository:
 
 - Branch: `main`
@@ -11,7 +15,7 @@ Use the existing Netlify site connected to this GitHub repository:
 - Build command: `node scripts/build-netlify.mjs`
 - Publish directory: `dist`
 
-`netlify.toml` includes these settings, the named page routes and the Edge Function API gateway. Deploy through the Git integration so Netlify also builds the gateway. The generated `dist` folder contains only website assets. SQLite databases, uploads, Python source and routing keys are excluded.
+`netlify.toml` includes these settings, the named page routes and the Edge Function API gateway. Use a deployment that runs the configured build so Netlify also builds the gateway. The generated `dist` folder contains only website assets and a JSON fallback for unavailable API routes. SQLite databases, uploads, Python source and routing keys are excluded.
 
 In **Project configuration → Environment variables**, set these variables with a scope that includes **Functions**, then redeploy:
 
