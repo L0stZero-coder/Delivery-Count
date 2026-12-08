@@ -348,6 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
                   "/van-trips.js": ("van-trips.js", "text/javascript"),
                   "/trip-map.js": ("trip-map.js", "text/javascript"),
+                  "/trip-stop-details.js": ("trip-stop-details.js", "text/javascript"),
+                  "/trip-stop-details.css": ("trip-stop-details.css", "text/css"),
                   "/trip-map.css": ("trip-map.css", "text/css"),
                   "/trip-print": ("trip-print.html", "text/html"),
                   "/trip-print.js": ("trip-print.js", "text/javascript"),

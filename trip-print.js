@@ -60,11 +60,13 @@ try {
         row.append(textElement('td',index === 0 ? 'S' : index === stops.length-1 ? 'F' : String(index)),
             textElement('td',stop.name),textElement('td',stop.postcode),
             textElement('td',issues.length ? issues.map(issue => 'Issue #'+issue.id+' · '+issue.description).join('\n\n') : index === 0 ? 'Starting point' : index === stops.length-1 ? 'Finishing stop' : 'Route stop'),
-            textElement('td',index ? printMoney.format(stop.billing.total_cost_pence/100) : '—'));
+            textElement('td',index ? printMoney.format((stop.total_cost_pence ?? stop.billing.total_cost_pence)/100) : '—'));
         body.append(row);
     });
     table.append(head,body);
-    sheet.append(table,textElement('p','Van: '+plan.vehicle.height_m+' m high · '+plan.vehicle.loaded_weight_kg.toLocaleString('en-GB')+' kg loaded. Chargeable mileage: '+plan.billable_miles.toLocaleString('en-GB')+' miles. Driving times are estimates and exclude time spent repairing units.','print-note'));
+    if (snapshot.stop_details) sheet.append(TripStopDetails.render(snapshot.stop_details));
+    else sheet.append(table);
+    sheet.append(textElement('p','Van: '+plan.vehicle.height_m+' m high · '+plan.vehicle.loaded_weight_kg.toLocaleString('en-GB')+' kg loaded. Chargeable mileage: '+plan.billable_miles.toLocaleString('en-GB')+' miles. Driving times are estimates and exclude time spent repairing units.','print-note'));
 } catch (error) {
     printStatus.textContent = error.message || 'The trip preview could not be prepared. Open it again from Van trips.';
 }

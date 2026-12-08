@@ -1484,7 +1484,7 @@ function routeChargeDetails(charge) {
     const details = textElement('details','','saved-route-charge');
     details.append(textElement('summary','Van trip #' + charge.trip + ' · ' + money.format(charge.cost_pence/100)));
     details.append(textElement('p',showDate(charge.trip_date) + ' · Driver ' + charge.driver));
-    details.append(textElement('p',charge.stop.initial ? 'Work at the starting point: '+charge.stop.name+'. No incoming travel charge.' : (charge.stop.final ? 'Final leg from ' : 'Return trip from ') + charge.stop.from_name + ' to ' + charge.stop.name + '. Unit charge ' + money.format(charge.stop.billing.total_cost_pence/100) + ' at ' + formatMileageRate(charge.rate_per_mile) + '/mile. This issue’s share: ' + money.format(charge.cost_pence/100) + '.'));
+    details.append(textElement('p',charge.stop.initial ? 'Work at the starting point: '+charge.stop.name+'. No incoming travel charge.' : (charge.stop.final ? 'Final leg from ' : 'Return trip from ') + charge.stop.from_name + ' to ' + charge.stop.name + '. Unit charge ' + money.format((charge.stop.total_cost_pence ?? charge.stop.billing.total_cost_pence)/100) + ' at ' + formatMileageRate(charge.rate_per_mile) + '/mile' + (charge.rate_per_hour ? ' + ' + money.format(Number(charge.rate_per_hour)) + '/hour' : '') + '. This issue’s share: ' + money.format(charge.cost_pence/100) + '.'));
     const button = textElement('button','View trip','secondary');
     button.type = 'button';
     button.addEventListener('click',() => openSavedVanTrips(charge.trip));

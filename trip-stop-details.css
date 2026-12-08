@@ -1,0 +1,53 @@
+.saved-stop-list { list-style:none; margin:1.3rem 0; padding:0; container-type:inline-size; color:#26354b; }
+.saved-stop-card { margin:0 0 1.3rem; border:1px solid #cdd6e4; border-radius:12px; background:#fff; overflow:hidden; box-shadow:0 4px 16px #182c4910; }
+.saved-stop-heading { display:flex; align-items:center; gap:.8rem; padding:1rem 1.2rem; background:#edf1f7; border-bottom:1px solid #d5dce7; }
+.saved-stop-number { display:grid; place-items:center; flex:0 0 34px; height:34px; border-radius:8px; background:#31486e; color:#fff; font-size:.8rem; font-weight:750; }
+.stop-eyebrow { display:block; font-size:.56rem; letter-spacing:.13em; font-weight:700; color:#71809a; }
+.saved-stop-heading h4 { margin:.25rem 0 0; font-size:.95rem; color:#263c61; line-height:1.4; }
+.stop-postcode { margin-left:auto; flex-shrink:0; padding:.3rem .5rem; font-size:.65rem; font-weight:700; color:#516584; border:1px solid #cbd5e5; border-radius:4px; background:#fff; }
+.saved-stop-grid { display:grid; grid-template-columns:minmax(190px,26%) minmax(0,1fr); }
+.saved-stop-unit { padding:1.3rem 1.2rem; background:#24334c; color:#e4ebf8; }
+.saved-stop-card h5 { margin:0 0 .85rem; font-size:.6rem; letter-spacing:.12em; color:#6b7e9b; }
+.saved-stop-unit h5 { color:#a5b8dc; }
+.saved-stop-unit address { font-style:normal; font-size:.8rem; line-height:1.8; overflow-wrap:anywhere; }
+.saved-stop-unit dl { margin:1.2rem 0 0; }
+.stop-field dt, .stop-label { display:block; font-size:.58rem; font-weight:650; color:#7787a0; margin:0 0 .35rem; }
+.stop-field dd { margin:0; font-size:.75rem; line-height:1.6; overflow-wrap:anywhere; }
+.saved-stop-unit .stop-field { margin-top:1rem; padding-top:.85rem; border-top:1px solid #ffffff18; }
+.saved-stop-unit dt { color:#a5b8dc; }
+.stop-phone { display:inline-block; margin-top:.3rem; padding:.15rem .45rem; border:1px solid #becce13b; border-radius:4px; font-size:.66rem; text-decoration:none; color:inherit; overflow-wrap:anywhere; }
+.saved-stop-unit .stop-phone { color:#e3edff; background:#ffffff09; }
+.saved-stop-work { padding:1.1rem 1.2rem; min-width:0; }
+.stop-journey { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:.8rem; padding-bottom:1rem; }
+.stop-journey dd { font-weight:650; font-size:.7rem; }
+.stop-arrow { color:#93a2bb; }
+.stop-cost-band { border:1px solid #d8e0ec; border-radius:8px; overflow:hidden; }
+.stop-cost-row { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(80px,.8fr); border-bottom:1px solid #e1e6ef; }
+.stop-cost-row > div { padding:.85rem .8rem; }
+.stop-cost-row strong { display:block; font-size:.85rem; font-variant-numeric:tabular-nums; color:#2d4165; }
+.stop-cost-row small { display:block; margin-top:.3rem; font-size:.58rem; line-height:1.5; color:#7d8ca4; }
+.stop-line-cost { text-align:right; background:#f2f5fa; border-left:1px solid #e1e6ef; }
+.stop-line-cost .stop-label { font-size:.52rem; letter-spacing:.04em; }
+.stop-subtotal { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.7rem; padding:.85rem; background:#e9eef7; }
+.stop-subtotal div { flex:1 1 150px; font-size:.62rem; line-height:1.6; color:#647897; }
+.stop-subtotal > span { font-size:.55rem; letter-spacing:.08em; font-weight:700; color:#4e6487; }
+.stop-subtotal > strong { font-size:1.05rem; color:#233c68; font-variant-numeric:tabular-nums; }
+.stop-legacy-note { margin:0; padding:.65rem .8rem; background:#fff8e8; color:#866836; font-size:.65rem; line-height:1.7; }
+.stop-leg-times { padding:.6rem .8rem; margin:0; font-size:.6rem; color:#71829d; border-bottom:1px solid #e1e6ef; }
+.stop-work-orders { padding-top:1.15rem; }
+.stop-work-order { padding:.9rem; background:#fafbfd; border:1px solid #e0e6ef; border-radius:7px; margin:.6rem 0 0; }
+.stop-work-order-heading { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; font-size:.68rem; }
+.stop-issue-status { font-size:.6rem; border-radius:4px; padding:.2rem .4rem; background:#e9edf4; }
+.stop-issue-status.open { background:#fff0d3; color:#925d0a; }.stop-issue-status.postponed { background:#ffe3df; color:#9e3b30; }.stop-issue-status.solved { background:#dff0e5; color:#2a6746; }
+.stop-priority { color:#7c8da5; font-size:.6rem; }.stop-issue-share { margin-left:auto; color:#344f7b; }
+.stop-issue-description, .stop-instructions { white-space:pre-line; overflow-wrap:anywhere; font-size:.75rem; line-height:1.8; margin:.7rem 0; }
+.stop-instructions { padding:.6rem .75rem; border-left:2px solid #becbe0; color:#657998; background:#f0f3f9; }
+.stop-issue-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.9rem; margin:.9rem 0 .3rem; }
+.stop-issue-people { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:.6rem 1rem; }.stop-issue-people > dt { width:100%; margin:0; font-size:.58rem; color:#7787a0; font-weight:650; }.stop-issue-people .stop-field dt:empty { display:none; }
+.stop-issue-link { display:inline-block; margin-top:.6rem; font-size:.65rem; color:#395e99; font-weight:650; text-decoration:none; }.stop-no-work { font-size:.7rem; color:#7c8ca5; line-height:1.7; }
+.saved-stop-note { padding:.8rem 1rem; background:#edf1f7; border-radius:6px; color:#607594; font-size:.7rem; line-height:1.7; }
+.stop-departure-note { margin:0; padding:.8rem 1.2rem; color:#6e819e; font-size:.7rem; line-height:1.7; }
+.saved-stop-card.is-finish .saved-stop-number { background:#596b88; }.saved-stop-card.is-start .saved-stop-number { background:#7a8eac; }
+@container(max-width:700px) { .saved-stop-grid { grid-template-columns:1fr; }.saved-stop-unit { padding:1rem 1.1rem; }.saved-stop-unit dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin:.7rem 0 0; }.saved-stop-unit .stop-field { margin:0; padding-top:.6rem; }.saved-stop-heading { flex-wrap:wrap; }.stop-postcode { margin-left:0; }.saved-stop-work { padding:1rem; } }
+@container(max-width:400px) { .stop-cost-row { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); }.stop-line-cost { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; border-left:0; }.stop-line-cost .stop-label { margin:0; }.stop-journey { gap:.4rem; } }
+@media print { .saved-stop-card { box-shadow:none; break-inside:auto; }.saved-stop-heading,.stop-cost-row,.stop-work-order { break-inside:avoid; }.saved-stop-unit { background:#f0f3f8; color:#26354b; }.saved-stop-unit dt,.saved-stop-unit h5,.saved-stop-unit .stop-phone { color:#526582; }.stop-issue-link { display:none; } }

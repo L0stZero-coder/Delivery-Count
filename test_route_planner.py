@@ -36,7 +36,7 @@ class RoutePlannerTests(unittest.TestCase):
         self.ids=[]
         for unit in (172,172,173):
             self.ids.append(maintenance.save_issue(self.database,unit,None,dict(description='Repair',cost='10',request_id=str(uuid.uuid4()))))
-        self.values=dict(issue_ids=self.ids,rate_per_mile='0.50',start_name='Heston warehouse',start_postcode=BASE,
+        self.values=dict(issue_ids=self.ids,rate_per_mile='0.50',rate_per_hour='0',start_name='Heston warehouse',start_postcode=BASE,
                          finish_name='Finishing warehouse',finish_postcode=BASE,preference='shortest')
 
     def matrix(self,codes,preference,progress):
@@ -73,6 +73,62 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(plan['stops'][-1]['billing']['total_miles'],20)
         self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':1000}])
         self.assertEqual(plan['total_cost_pence'],2050)
+
+    def test_hourly_travel_uses_directed_return_times_and_combined_issue_shares(self):
+        plan=self.quote(rate_per_hour='10.00')
+        self.assertEqual([stop['billing_duration_seconds'] for stop in plan['stops']],[1260,2520,1800])
+        self.assertEqual([stop['time_cost_pence'] for stop in plan['stops']],[350,700,500])
+        self.assertEqual(plan['billable_duration_seconds'],5580)
+        self.assertEqual(plan['duration_seconds'],3600)  # Actual journey excludes the billing return legs.
+        self.assertEqual(plan['total_cost_pence'],6200)
+        self.assertEqual(plan['mileage_cost_pence'],4650)
+        self.assertEqual(plan['time_cost_pence'],1550)
+        self.assertEqual(plan['stops'][0]['allocations'],[{'issue_id':self.ids[0],'cost_pence':700},{'issue_id':self.ids[1],'cost_pence':700}])
+        self.assertEqual(plan['finishing_stop_cost_pence'],2000)
+        trip=self.save(plan)
+        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],1700)
+        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],2800)
+        edited=planner.edit_quote(self.database,trip,0)
+        self.assertEqual(edited['rate_per_hour'],'10.00')
+        self.assertEqual(edited['total_cost_pence'],6200)
+        self.assertTrue(planner.reverse(self.database,trip,0))
+        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],1000)
+
+    def test_hourly_charge_rounding_validation_and_zero_start(self):
+        for invalid in ('-1','NaN','Infinity','1000.01','10.001',None,True):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):self.quote(rate_per_hour=invalid)
+        plan=self.quote(rate_per_hour='10.01',route_points=self.route_points(172,173,None))
+        self.assertEqual(plan['start']['time_cost_pence'],0)
+        self.assertTrue(all(part['cost_pence']==0 for part in plan['start']['allocations']))
+        self.assertEqual(plan['stops'][0]['time_cost_pence'],701)
+        self.assertEqual(sum(stop['total_cost_pence'] for stop in plan['stops']),plan['total_cost_pence'])
+        for stop in plan['stops']:
+            self.assertEqual(sum(part['cost_pence'] for part in stop['allocations'])+stop['unallocated_pence'],stop['total_cost_pence'])
+
+    def test_legacy_trip_metadata_edit_preserves_mileage_only_charges(self):
+        plan=self.quote();trip_id=self.save(plan)
+        with closing(sqlite3.connect(self.database)) as db,db:
+            row=db.execute('SELECT payload FROM maintenance_route_trips WHERE id=?',(trip_id,)).fetchone()
+            legacy=json.loads(row[0])
+            for key in ('rate_per_hour','time_cost_pence','mileage_cost_pence','billable_duration_seconds'):legacy.pop(key,None)
+            for stop in [legacy['start'],*legacy['stops']]:
+                for key in ('time_cost_pence','total_cost_pence','billing_duration_seconds','outbound_duration_seconds','return_duration_seconds'):stop.pop(key,None)
+            db.execute('UPDATE maintenance_route_trips SET payload=? WHERE id=?',(json.dumps(legacy),trip_id))
+        edit=planner.edit_quote(self.database,trip_id,0)
+        self.assertNotIn('rate_per_hour',edit)
+        self.save(edit,driver='Updated legacy driver')
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],525)
+        upgraded=self.quote(edit_trip_id=trip_id,edit_revision=1,rate_per_hour='10')
+        self.save(upgraded)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],700)
+
+    def test_hourly_half_penny_rounds_up_before_issue_splitting(self):
+        def short_matrix(codes,preference,progress):
+            return [[{'distance':0,'duration':0 if i==j else 3} for j in range(len(codes))] for i in range(len(codes))],{'height_m':3.25,'loaded_weight_kg':4700}
+        with patch.object(planner,'road_matrix',side_effect=short_matrix):
+            plan=planner.quote(self.database,self.values|{'rate_per_hour':'6','issue_ids':[self.ids[0]]})
+        self.assertEqual([stop['time_cost_pence'] for stop in plan['stops']],[1,1])
+        self.assertEqual(plan['stops'][-1]['billing_duration_seconds'],3)
 
     def route_points(self,*points):
         return [dict(point_id=str(index),unit_id=point if isinstance(point,int) else None,name='Depot',postcode=BASE)

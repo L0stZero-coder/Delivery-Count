@@ -7,7 +7,7 @@ import threading
 import time
 from contextlib import closing
 from datetime import datetime, timezone, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import lru_cache
 
 import travel
@@ -251,6 +251,16 @@ def split_pence(total, issue_ids):
     return [{'issue_id':issue_id,'cost_pence':base+(index < remainder)} for index,issue_id in enumerate(ids)]
 
 
+def hourly_rate(value):
+    try:
+        rate = Decimal(str(value))
+        if not rate.is_finite() or not 0 <= rate <= 1000 or rate.as_tuple().exponent < -2:
+            raise ValueError()
+        return str(rate)
+    except (ValueError, InvalidOperation):
+        raise ValueError('Enter an hourly travel rate from £0 to £1,000, with up to two decimal places.') from None
+
+
 def selection(database, issue_ids, allowed_resolved=(), require_postcodes=True):
     if not isinstance(issue_ids,list) or not 1 <= len(issue_ids) <= 200 or any(type(value) is not int or value <= 0 for value in issue_ids):
         raise ValueError('Select at least one open or postponed issue to plan a trip.')
@@ -371,6 +381,7 @@ def quote(database, values, progress=lambda message: None):
     editing = editing_trip(database,values)
     groups = selection(database,values.get('issue_ids'),original_issue_ids(editing))
     rate = str(travel.rate_value(values.get('rate_per_mile','0.50')))
+    time_rate = hourly_rate(values.get('rate_per_hour','10.00'))
     preference = values.get('preference','shortest')
     if preference not in ('shortest','fastest'):
         raise ValueError('Choose shortest distance or fastest journey.')
@@ -404,6 +415,7 @@ def quote(database, values, progress=lambda message: None):
     start.update(initial=True,final=False,from_name=start['name'],from_postcode=start['postcode'],
                  billing=travel.mileage_route([start['postcode'],start['postcode']],[0],rate),
                  allocations=split_pence(0,[issue['id'] for issue in start.get('issues',[])]),unallocated_pence=0)
+    start.update(billing_duration_seconds=0,time_cost_pence=0,total_cost_pence=0)
     stops, actual_legs = [], []
     previous = start
     for index, stop in enumerate(ordered,1):
@@ -413,11 +425,17 @@ def quote(database, values, progress=lambda message: None):
         distances = [outbound['distance']] if final else [outbound['distance'],back['distance']]
         billing = travel.mileage_route([previous['postcode'],stop['postcode']] if final else [previous['postcode'],stop['postcode'],previous['postcode']],distances,rate)
         issues = stop.get('issues',[])
-        allocations = split_pence(billing['total_cost_pence'],[issue['id'] for issue in issues])
+        duration = outbound['duration'] + (0 if final else back['duration'])
+        time_cost = int((Decimal(str(duration))*Decimal(time_rate)*100/3600).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
+        total_cost = billing['total_cost_pence'] + time_cost
+        allocations = split_pence(total_cost,[issue['id'] for issue in issues])
         stops.append({'name':stop['name'],'postcode':stop['postcode'],'unit_id':stop.get('unit_id'),'point_id':stop.get('point_id'),
                       'from_name':previous['name'],'from_postcode':previous['postcode'],
                       'final':final,'billing':billing,'allocations':allocations,
-                      'unallocated_pence':0 if allocations else billing['total_cost_pence']})
+                      'billing_duration_seconds':duration,'outbound_duration_seconds':outbound['duration'],
+                      'return_duration_seconds':0 if final else back['duration'],
+                      'time_cost_pence':time_cost,'total_cost_pence':total_cost,
+                      'unallocated_pence':0 if allocations else total_cost})
         actual_legs.append({'from_name':previous['name'],'to_name':stop['name'],'from_postcode':previous['postcode'],
                             'to_postcode':stop['postcode'],**outbound})
         previous = stop
@@ -425,9 +443,13 @@ def quote(database, values, progress=lambda message: None):
     payload = {'start':start,'finish':finish,'stops':stops,'groups':groups,'actual':actual,'actual_legs':actual_legs,
                'route_points':[start,*ordered],'order_mode':'optimised' if optimise else 'manual',
                'duration_seconds':sum(leg['duration'] for leg in actual_legs),'exact_order':exact,'preference':preference,
-               'rate_per_mile':rate,'vehicle':vehicle,'total_cost_pence':sum(stop['billing']['total_cost_pence'] for stop in stops),
+               'rate_per_mile':rate,'rate_per_hour':time_rate,'vehicle':vehicle,
+               'mileage_cost_pence':sum(stop['billing']['total_cost_pence'] for stop in stops),
+               'time_cost_pence':sum(stop['time_cost_pence'] for stop in stops),
+               'billable_duration_seconds':sum(stop['billing_duration_seconds'] for stop in stops),
+               'total_cost_pence':sum(stop['total_cost_pence'] for stop in stops),
                'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops)),
-               'finishing_stop_cost_pence':stops[-1]['billing']['total_cost_pence']}
+               'finishing_stop_cost_pence':stops[-1]['total_cost_pence']}
     if editing:
         payload.update(edit_trip_id=editing['id'],edit_revision=editing['revision'])
     try:
@@ -543,7 +565,7 @@ def issue_charges(db):
         plan = json.loads(record.pop('payload'))
         stop = plan['start'] if record['stop_index']==0 else plan['stops'][record['stop_index']-1]
         result.setdefault(record['issue'],[]).append(record|{'driver':plan['driver'],'trip_date':plan['trip_date'],
-            'rate_per_mile':plan['rate_per_mile'],'stop':stop})
+            'rate_per_mile':plan['rate_per_mile'],'rate_per_hour':plan.get('rate_per_hour','0'),'stop':stop})
     return result
 
 

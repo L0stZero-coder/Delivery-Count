@@ -68,6 +68,7 @@ async function editSavedVanTrip(saved) {
         el('trip-driver').value = result.plan.driver;
         el('trip-date').value = result.plan.trip_date;
         el('trip-rate').value = result.plan.rate_per_mile;
+        el('trip-hourly-rate').value = result.plan.rate_per_hour || '0.00';
         el('trip-preference').value = result.plan.preference;
         vanQuote = result.plan;
         vanSaveRequest = makeRequestId();
@@ -221,6 +222,7 @@ function initialiseTripForm() {
     el('trip-start-postcode').readOnly = el('trip-finish-postcode').readOnly = false;
     el('trip-date').value = todayIso();
     el('trip-rate').value = travelSettings.rate_per_mile || '0.50';
+    el('trip-hourly-rate').value = '10.00';
     el('trip-preference').value = 'shortest';
     el('trip-driver-options').replaceChildren(...contacts.filter(contact => contact.active).map(contact => new Option(contact.name)));
     renderTripWork();
@@ -391,37 +393,43 @@ function renderVanPlan(plan,saved = null) {
         metrics.append(cell);
     }
     const shareVersion = saved ? 'trip-'+saved.id+'-revision-'+(saved.revision || 0) : plan.quote_id ? 'preview-'+plan.quote_id : '';
-    fragment.append(metrics,tripMapPanel(plan,{shareVersion}),textElement('p','Charges at ' + formatMileageRate(plan.rate_per_mile) + '/mile. Actual journey mileage at this rate: ' + money.format(plan.actual.total_cost_pence/100) + '. The stop charges below follow the agreed return-trip rule.','trip-field-help'));
-    const timeline = textElement('ol','','trip-stops');
-    const start = textElement('li','','trip-stop');
-    const startText = textElement('div','','trip-stop-header');
-    const startName = textElement('div');
-    startName.append(textElement('strong',plan.start.name),textElement('small','START · ' + plan.start.postcode));
-    startText.append(startName);
-    start.append(textElement('span','0','trip-stop-index'),startText);
-    if (plan.start.allocations?.length) start.append(textElement('p','Selected work at the starting point · no incoming travel charge.','trip-field-help'));
-    timeline.append(start);
-    plan.stops.forEach((stop,index) => {
-        const row = textElement('li','','trip-stop' + (stop.final ? ' finish' : ''));
-        const header = textElement('div','','trip-stop-header');
-        const name = textElement('div');
-        name.append(textElement('strong',stop.name),textElement('small',(stop.final ? 'FINISH · ' : 'STOP · ') + stop.postcode));
-        header.append(name,textElement('strong',money.format(stop.billing.total_cost_pence/100)));
-        row.append(textElement('span',String(index+1),'trip-stop-index'),header,
-            textElement('p',(stop.final ? 'Final leg from ' : 'Return trip from ') + stop.from_name + ' · ' + stop.billing.total_miles.toLocaleString('en-GB',{maximumFractionDigits:3}) + ' chargeable miles','trip-stop-rule'),
-            textElement('p','Road leg: ' + plan.actual.legs[index].miles.toLocaleString('en-GB',{maximumFractionDigits:1}) + ' miles · ' + tripDuration(plan.actual_legs[index].duration),'trip-field-help'));
-        const allocations = textElement('div','','trip-allocations');
-        if (stop.allocations.length) {
-            for (const allocation of stop.allocations) {
-                const item = textElement('div','','trip-allocation');
-                item.append(textElement('span','Issue #' + allocation.issue_id + (stop.allocations.length > 1 ? ' · equal unit share' : '')),textElement('strong',money.format(allocation.cost_pence/100)));
-                allocations.append(item);
-            }
-        } else allocations.append(textElement('div','Charged to this stop in the saved trip.','trip-field-help'));
-        row.append(allocations);
-        timeline.append(row);
-    });
-    fragment.append(timeline,textElement('p','Driving estimates: openrouteservice / OpenStreetMap contributors. Vehicle height and loaded weight are applied to the route calculations.','trip-field-help'));
+    fragment.append(metrics,tripMapPanel(plan,{shareVersion}),textElement('p','Mileage at ' + formatMileageRate(plan.rate_per_mile) + '/mile' + (plan.rate_per_hour != null ? ' + journey time at ' + money.format(Number(plan.rate_per_hour)) + '/hour' : ' · mileage-only saved version') + '. The stop charges below follow the agreed return-trip rule.','trip-field-help'));
+    if (saved) {
+        fragment.append(textElement('p','Unit contacts and issue status use current records. Journey costs are from this saved trip version.','saved-stop-note'));
+        fragment.append(TripStopDetails.render(TripStopDetails.models(plan,units,contacts)));
+    } else {
+        const timeline = textElement('ol','','trip-stops');
+        const start = textElement('li','','trip-stop');
+        const startText = textElement('div','','trip-stop-header');
+        const startName = textElement('div');
+        startName.append(textElement('strong',plan.start.name),textElement('small','START · ' + plan.start.postcode));
+        startText.append(startName);
+        start.append(textElement('span','0','trip-stop-index'),startText);
+        if (plan.start.allocations?.length) start.append(textElement('p','Selected work at the starting point · no incoming travel charge.','trip-field-help'));
+        timeline.append(start);
+        plan.stops.forEach((stop,index) => {
+            const row = textElement('li','','trip-stop' + (stop.final ? ' finish' : ''));
+            const header = textElement('div','','trip-stop-header');
+            const name = textElement('div');
+            name.append(textElement('strong',stop.name),textElement('small',(stop.final ? 'FINISH · ' : 'STOP · ') + stop.postcode));
+            header.append(name,textElement('strong',money.format((stop.total_cost_pence ?? stop.billing.total_cost_pence)/100)));
+            row.append(textElement('span',String(index+1),'trip-stop-index'),header,
+                textElement('p',(stop.final ? 'Final leg from ' : 'Return trip from ') + stop.from_name + ' · ' + stop.billing.total_miles.toLocaleString('en-GB',{maximumFractionDigits:3}) + ' chargeable miles','trip-stop-rule'),
+                textElement('p','Road leg: ' + plan.actual.legs[index].miles.toLocaleString('en-GB',{maximumFractionDigits:1}) + ' miles · ' + tripDuration(plan.actual_legs[index].duration),'trip-field-help'),
+                textElement('p','Mileage ' + money.format(stop.billing.total_cost_pence/100) + ' · Time ' + money.format((stop.time_cost_pence || 0)/100) + ' (' + TripStopDetails.duration(stop.billing_duration_seconds ?? null) + ')','trip-field-help'));
+            const allocations = textElement('div','','trip-allocations');
+            if (stop.allocations.length) {
+                for (const allocation of stop.allocations) {
+                    const item = textElement('div','','trip-allocation');
+                    item.append(textElement('span','Issue #' + allocation.issue_id + (stop.allocations.length > 1 ? ' · equal unit share' : '')),textElement('strong',money.format(allocation.cost_pence/100)));
+                    allocations.append(item);
+                }
+            } else allocations.append(textElement('div','Charged to this stop in the saved trip.','trip-field-help'));
+            row.append(allocations);
+            timeline.append(row);
+        });
+        fragment.append(timeline,textElement('p','Driving estimates: openrouteservice / OpenStreetMap contributors. Vehicle height and loaded weight are applied to the route calculations.','trip-field-help'));
+    }
     if (saved?.active) {
         const reverse = textElement('div','','trip-reverse');
         const button = textElement('button','Reverse trip charges','secondary');
@@ -479,7 +487,7 @@ async function calculateVanTrip() {
     tripMessage('Calculating the route. Larger trips may take a few minutes.');
     try {
         const started = await tripPost('/api/maintenance/routes/plan',{
-            issue_ids:tripSelectedIssues().map(({issue}) => issue.id),rate_per_mile:el('trip-rate').value,
+            issue_ids:tripSelectedIssues().map(({issue}) => issue.id),rate_per_mile:el('trip-rate').value,rate_per_hour:el('trip-hourly-rate').value,
             preference:el('trip-preference').value,start_name:el('trip-start-name').value,start_postcode:el('trip-start-postcode').value,
             start_unit_id:tripPointUnits.start?.id ?? null,
             finish_name:el('trip-finish-name').value,finish_postcode:el('trip-finish-postcode').value,finish_unit_id:tripPointUnits.finish?.id ?? null,
@@ -624,6 +632,7 @@ el('trip-print').addEventListener('click',() => {
     try {
         sessionStorage.setItem(key,JSON.stringify({plan:vanPreview,title:vanMode === 'saved' ? 'Van trip #'+vanSelectedTrip : vanEditingTrip ? 'Trip #'+vanEditingTrip.id+' · Edit preview' : 'Planned van trip',
             driver:vanMode === 'plan' ? el('trip-driver').value : vanPreview.driver,trip_date:vanMode === 'plan' ? el('trip-date').value : vanPreview.trip_date,
+            stop_details:vanMode === 'saved' ? TripStopDetails.models(vanPreview,units,contacts) : null,
             reversed:vanMode === 'saved' && vanTrips.find(trip => trip.id === vanSelectedTrip)?.active === 0}));
         const preview = window.open('/trip-print#'+token,'_blank');
         if (!preview) { sessionStorage.removeItem(key); tripMessage('Allow the print preview tab to open, then choose Print full trip again.',true); }
@@ -631,18 +640,19 @@ el('trip-print').addEventListener('click',() => {
     } catch { tripMessage('The print preview could not open. Refresh the page and try again.',true); }
 });
 for (const prefix of ['start','finish']) initialiseTripPointPicker(prefix);
-for (const id of ['trip-start-postcode','trip-finish-postcode','trip-rate','trip-preference']) el(id).addEventListener('input',() => {
+for (const id of ['trip-start-postcode','trip-finish-postcode','trip-rate','trip-hourly-rate','trip-preference']) el(id).addEventListener('input',() => {
     if (id.includes('postcode')) routeEndpointsEdited();
     invalidateVanQuote();
 });
 el('trip-export').addEventListener('click',() => {
     if (!vanPreview) return;
     const plan = vanPreview;
-    const rows = [plan.start,...plan.stops].flatMap((stop,index) => ((stop.allocations || []).length ? stop.allocations : [{issue_id:index === 0 ? 'Starting point' : 'Route stop',cost_pence:stop.billing?.total_cost_pence || 0}]).map(allocation => [
+    const rows = [plan.start,...plan.stops].flatMap((stop,index) => ((stop.allocations || []).length ? stop.allocations : [{issue_id:index === 0 ? 'Starting point' : 'Route stop',cost_pence:stop.total_cost_pence ?? stop.billing?.total_cost_pence ?? 0}]).map(allocation => [
         index,stop.name,stop.postcode,stop.from_name || stop.name,stop.from_postcode || stop.postcode,index === 0 ? 'Starting point — no incoming charge' : stop.final ? 'Final leg' : 'Return to previous stop',
-        stop.billing?.total_miles || 0,plan.rate_per_mile,((stop.billing?.total_cost_pence || 0)/100).toFixed(2),allocation.issue_id,(allocation.cost_pence/100).toFixed(2),
+        stop.billing?.total_miles || 0,plan.rate_per_mile,((stop.total_cost_pence ?? stop.billing?.total_cost_pence ?? 0)/100).toFixed(2),allocation.issue_id,(allocation.cost_pence/100).toFixed(2),
         vanMode === 'plan' ? el('trip-driver').value : plan.driver,vanMode === 'plan' ? el('trip-date').value : plan.trip_date,
+        (stop.billing?.total_cost_pence || 0)/100,stop.billing_duration_seconds == null ? '' : stop.billing_duration_seconds/3600,plan.rate_per_hour || '0',(stop.time_cost_pence || 0)/100,
     ]));
-    downloadCsv('van-trip.csv',['Stop','Destination','Postcode','From','From postcode','Charge basis','Billable miles','GBP per mile','Unit charge GBP','Issue','Issue share GBP','Driver','Travel date'],rows);
+    downloadCsv('van-trip.csv',['Stop','Destination','Postcode','From','From postcode','Charge basis','Billable miles','GBP per mile','Unit charge GBP','Issue','Issue share GBP','Driver','Travel date','Mileage charge GBP','Billable journey hours','GBP per hour','Journey time charge GBP'],rows);
 });
 updateTripSelection();

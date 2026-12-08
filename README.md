@@ -71,6 +71,14 @@ In **Van trips → Saved trips**, choose a journey and select **Edit trip**. Its
 
 Routes use the configured van height and loaded weight on every directed road connection. Up to 18 units can be planned in one trip. Stop order is solved exactly for up to 12 intermediate units; larger trips use a multistart improvement search. Calculations run in the background with progress updates, shared request pacing, and 30-minute road-matrix caching. Quotes expire after four hours. Saving checks selected issue, unit and endpoint revisions in a single transaction, and repeated saves of the same quote cannot create duplicate charges. Trip records and charges are included in the existing whole-database backups.
 
+## Saved trip stop details and hourly charges
+
+Saved trips show each stop as an operations card with a unit information panel, full address, kiosk type, Manager and GM contacts, selected issues, raised/planned/resolved dates, assigned contacts and phone numbers, instructions and each issue's charge share. Unit and issue information comes from the current maintenance records; the selected work descriptions and journey costs come from the saved trip version. The layout adapts to the available width and is included in **Print full trip**.
+
+New trip calculations include **£10 per hour** for driving time, alongside the mileage rate. Both rates can be edited in Plan a trip. Intermediate stops use their directed outward and return road times; the finishing stop uses the final one-way time. The start has no incoming charge. Each stop shows mileage cost, time cost and their subtotal. Time is charged from unrounded routing seconds and rounded to the nearest penny per stop, then the combined subtotal is split equally across selected issues using the existing penny allocation rule. The finishing-stop ledger, issue totals, reversal, trip edits, backups and trip CSV all include both components. Driving time excludes repair time at the unit.
+
+Older saved trips retain their recorded mileage-only charges. Return times that were not stored show **Not recorded**. To add hourly charges to an older trip, choose **Edit trip**, set Charge per hour to £10, recalculate and review the result before saving. Opening a saved trip or printing it never changes its costs.
+
 ## Managers, General Managers and unit images
 
 Unit CSV exports include **Manager number** immediately after **Manager**, and **General Manager number** immediately after **GM**, using the current contact phone numbers. These extra columns apply only to the unit CSV export.
