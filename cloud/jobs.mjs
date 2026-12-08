@@ -9,8 +9,11 @@ export class Jobs {
     async run(id){
         const worker=randomUUID(),job=await this.store.write('claim-job',state=>{const job=state.get('jobs',id);if(!job || ['ready','failed'].includes(job.state) || job.state==='running' && job.lease_until>now())return null;Object.assign(job,{state:'running',worker,lease_until:new Date(Date.now()+120000).toISOString()});return structuredClone(job);});if(!job)return;
         const progress=message=>this.store.write('job-progress',state=>{const current=state.get('jobs',id);requireValue(current?.worker===worker,'The operation was restarted.');current.message=message;current.lease_until=new Date(Date.now()+120000).toISOString();});
+        const heartbeat=setInterval(()=>{this.store.write('job-heartbeat',state=>{const current=state.get('jobs',id);if(current?.worker===worker && current.state==='running')current.lease_until=new Date(Date.now()+120000).toISOString();}).catch(()=>{});},30000);
+        heartbeat.unref?.();
         try{const result=await this.execute(job,progress);await this.store.write('finish-job',state=>{const current=state.get('jobs',id);if(current?.worker===worker)Object.assign(current,{state:'ready',message:'Ready.',result,finished_at:now(),lease_until:''});});}
         catch(error){await this.store.write('fail-job',state=>{const current=state.get('jobs',id);if(current?.worker===worker)Object.assign(current,{state:'failed',message:error instanceof AppError?error.message:'This operation could not finish. Check the saved records before retrying.',finished_at:now(),lease_until:''});});}
+        finally{clearInterval(heartbeat);}
     }
     async read(id,context){const job=await this.store.read(['jobs'],state=>state.get('jobs',id));requireValue(job,'This operation is no longer available. Try again.',404);if(job.state==='queued' || job.state==='running' && job.lease_until<=now())this.schedule(id,context);return {state:job.state,message:job.message,result:job.result,...(job.result?.plan?{plan:job.result.plan}:{})};}
 }
