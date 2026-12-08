@@ -3,6 +3,12 @@
 .trip-map-header h4 { margin:0; color:#274f60; font-size:.875rem; }
 .trip-map-header p { margin:.3rem 0 0; font-size:.75rem; color:#728792; }
 .trip-map-header button { min-height:32px; padding:.4rem .7rem; font-size:.75rem; }
+.trip-map-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+.trip-map-panel:fullscreen, .trip-map-fullscreen-dialog > .trip-map-panel { display:flex; flex-direction:column; width:100%; height:100%; margin:0; border:0; border-radius:0; background:#fff; }
+.trip-map-panel:fullscreen .trip-map-canvas, .trip-map-fullscreen-dialog .trip-map-canvas { flex:1; min-height:0; height:auto; }
+.trip-map-panel:fullscreen .trip-map-header, .trip-map-panel:fullscreen .trip-map-legend, .trip-map-panel:fullscreen .trip-map-caption, .trip-map-fullscreen-dialog .trip-map-header, .trip-map-fullscreen-dialog .trip-map-legend, .trip-map-fullscreen-dialog .trip-map-caption { flex-shrink:0; }
+.trip-map-fullscreen-dialog { position:fixed; inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0; }
+.trip-map-fullscreen-dialog::backdrop { background:#143743cc; }
 .trip-map-canvas { height:360px; width:100%; z-index:0; background:#e9eff0; font-family:inherit; }
 .trip-map-canvas .leaflet-control-attribution { font-size:10px; color:#344f5a; }
 .trip-map-canvas .leaflet-control-attribution a { color:#225c83; }

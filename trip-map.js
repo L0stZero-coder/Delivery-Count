@@ -2,13 +2,79 @@
 let activeTripMap = null;
 let tripMapObserver = null;
 let tripMapGeneration = 0;
+let tripMapFullscreenCleanup = null;
 
 function disposeTripMap() {
     tripMapGeneration++;
+    tripMapFullscreenCleanup?.();
+    tripMapFullscreenCleanup = null;
     tripMapObserver?.disconnect();
     tripMapObserver = null;
     activeTripMap?.remove();
     activeTripMap = null;
+}
+
+function installTripMapFullscreen(panel,button,map,fitRoute) {
+    let dialog = null;
+    let placeholder = null;
+    let entering = false;
+    let disposed = false;
+    const isFull = () => document.fullscreenElement === panel || Boolean(dialog?.open);
+    const refresh = () => {
+        if (disposed) return;
+        const full = isFull();
+        button.textContent = full ? 'Exit full screen' : 'Full screen';
+        button.setAttribute('aria-pressed',String(full));
+        requestAnimationFrame(() => {
+            if (activeTripMap !== map) return;
+            map.invalidateSize({pan:false});
+            fitRoute();
+        });
+    };
+    const restoreDialog = () => {
+        if (!dialog) return;
+        const closing = dialog;
+        dialog = null;
+        placeholder?.replaceWith(panel);
+        placeholder = null;
+        closing.remove();
+        refresh();
+        if (!disposed && panel.isConnected) button.focus({preventScroll:true});
+    };
+    const leave = () => {
+        if (document.fullscreenElement === panel) document.exitFullscreen().catch(() => {});
+        if (dialog) { dialog.close(); restoreDialog(); }
+    };
+    button.addEventListener('click',async () => {
+        if (entering || disposed) return;
+        if (isFull()) { leave(); return; }
+        entering = true;
+        try {
+            if (panel.requestFullscreen && document.fullscreenEnabled) {
+                try { await panel.requestFullscreen(); return; }
+                catch { /* A full-window dialog also works on browsers without native fullscreen. */ }
+            }
+            if (disposed || !panel.isConnected) return;
+            placeholder = document.createComment('journey map position');
+            panel.before(placeholder);
+            dialog = document.createElement('dialog');
+            dialog.className = 'trip-map-fullscreen-dialog';
+            dialog.setAttribute('aria-label','Journey map full screen');
+            dialog.append(panel);
+            document.body.append(dialog);
+            dialog.addEventListener('cancel',event => { event.preventDefault(); leave(); });
+            dialog.addEventListener('close',restoreDialog);
+            dialog.showModal();
+            refresh();
+            button.focus({preventScroll:true});
+        } finally { entering = false; }
+    });
+    document.addEventListener('fullscreenchange',refresh);
+    tripMapFullscreenCleanup = () => {
+        disposed = true;
+        document.removeEventListener('fullscreenchange',refresh);
+        leave();
+    };
 }
 
 function tripMapPanel(plan,{printMode = false,onReady = null} = {}) {
@@ -29,7 +95,16 @@ function tripMapPanel(plan,{printMode = false,onReady = null} = {}) {
     }
     const fit = textElement('button','Show full route','secondary');
     fit.type = 'button';
-    header.append(fit);
+    const actions = textElement('div','','trip-map-actions');
+    actions.append(fit);
+    const fullscreen = printMode ? null : textElement('button','Full screen','secondary');
+    if (fullscreen) {
+        fullscreen.type = 'button';
+        fullscreen.disabled = true;
+        fullscreen.setAttribute('aria-pressed','false');
+        actions.append(fullscreen);
+    }
+    header.append(actions);
     const canvas = textElement('div','','trip-map-canvas');
     canvas.setAttribute('role','region');
     canvas.setAttribute('aria-label','Interactive van route map. Use the numbered markers to review each stop.');
@@ -86,6 +161,10 @@ function tripMapPanel(plan,{printMode = false,onReady = null} = {}) {
             const fitRoute = () => map.fitBounds(bounds,{padding:[35,35],maxZoom:14,animate:false});
             fit.addEventListener('click',fitRoute);
             fitRoute();
+            if (fullscreen) {
+                installTripMapFullscreen(panel,fullscreen,map,fitRoute);
+                fullscreen.disabled = false;
+            }
             tripMapObserver = new ResizeObserver(() => { if (activeTripMap === map) map.invalidateSize({pan:false}); });
             tripMapObserver.observe(canvas);
         } catch {
