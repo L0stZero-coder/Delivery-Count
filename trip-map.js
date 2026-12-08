@@ -11,7 +11,7 @@ function disposeTripMap() {
     activeTripMap = null;
 }
 
-function tripMapPanel(plan) {
+function tripMapPanel(plan,{printMode = false,onReady = null} = {}) {
     const panel = textElement('section','','trip-map-panel');
     panel.setAttribute('aria-label','Journey map preview');
     const header = textElement('div','','trip-map-header');
@@ -24,6 +24,7 @@ function tripMapPanel(plan) {
             ? 'The map display could not load. Refresh the page to try again; your route and charges remain available below.' : plan.map?.unavailable
             ? 'The map service is temporarily unavailable. Your route, mileage and charges are still available below.'
             : 'This older trip has no saved map. New route calculations include a map preview.','trip-map-notice'));
+        if (onReady) requestAnimationFrame(() => onReady(false));
         return panel;
     }
     const fit = textElement('button','Show full route','secondary');
@@ -43,13 +44,14 @@ function tripMapPanel(plan) {
     panel.append(canvas,legend,status,textElement('p','The map follows the van’s journey. Return journeys used for charging are listed separately below. Postcodes provide estimated locations.','trip-map-caption'));
     const generation = tripMapGeneration;
     requestAnimationFrame(() => {
-        if (generation !== tripMapGeneration || !canvas.isConnected || view !== 'trips') return;
+        if (generation !== tripMapGeneration || !canvas.isConnected || (!printMode && view !== 'trips')) return;
         try {
-            const map = L.map(canvas,{scrollWheelZoom:false});
+            const map = L.map(canvas,{scrollWheelZoom:false,dragging:!printMode,zoomControl:!printMode,doubleClickZoom:!printMode,touchZoom:!printMode,boxZoom:!printMode,keyboard:!printMode});
             activeTripMap = map;
             const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
                 maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
             }).addTo(map);
+            tiles.once('load',() => onReady?.(true));
             tiles.on('tileerror',() => { status.textContent = 'Background map tiles could not load. The route and stop markers remain available; check the internet connection.'; });
             map.attributionControl.addAttribution('<a href="https://openrouteservice.org/" target="_blank" rel="noopener">openrouteservice</a>');
             L.geoJSON(plan.map.geometry,{style:{color:'#fff',weight:9,opacity:.9}}).addTo(map);
@@ -90,6 +92,7 @@ function tripMapPanel(plan) {
             activeTripMap?.remove();
             activeTripMap = null;
             canvas.replaceChildren(textElement('p','The map could not be displayed. The route and charges remain available below.','trip-map-notice'));
+            onReady?.(false);
         }
     });
     return panel;

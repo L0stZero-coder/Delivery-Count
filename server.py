@@ -344,6 +344,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
                   "/van-trips.js": ("van-trips.js", "text/javascript"),
                   "/trip-map.js": ("trip-map.js", "text/javascript"),
+                  "/trip-map.css": ("trip-map.css", "text/css"),
+                  "/trip-print": ("trip-print.html", "text/html"),
+                  "/trip-print.js": ("trip-print.js", "text/javascript"),
+                  "/trip-print.css": ("trip-print.css", "text/css"),
                   "/vendor/leaflet/leaflet.js": ("vendor/leaflet/leaflet.js", "text/javascript"),
                   "/vendor/leaflet/leaflet.css": ("vendor/leaflet/leaflet.css", "text/css"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}

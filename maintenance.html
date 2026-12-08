@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unit maintanance · Delivery Count</title>
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/maintenance.css">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/maintenance.css"><link rel="stylesheet" href="/trip-map.css">
 <script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/van-trips.js" defer></script></head>
 <body>
 <header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/maintenance" aria-current="page">Unit maintanance</a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
@@ -86,13 +86,13 @@
 <div class="trip-form-pair"><label>Driver<input id="trip-driver" list="trip-driver-options" maxlength="200" required></label><label>Travel date<input id="trip-date" type="date" required></label></div><datalist id="trip-driver-options"></datalist>
 <div class="trip-form-pair"><label>Charge per mile (£)<input id="trip-rate" type="number" min="0" max="100" step="0.001" required></label><label>Route preference<select id="trip-preference"><option value="shortest">Shortest distance</option><option value="fastest">Fastest journey</option></select></label></div>
 <button id="trip-calculate" type="submit">Calculate best route</button></form>
-<details class="trip-work-selection"><summary id="trip-work-summary">Selected work</summary><ul id="trip-work-list"></ul></details>
+<details class="trip-work-selection" open><summary id="trip-work-summary">Selected work</summary><p class="trip-field-help">Remove an issue to recalculate the remaining work. Recorded issues are kept.</p><ul id="trip-work-list"></ul></details>
 <p class="trip-billing-rule">Each repair stop is charged for the journey from the previous stop and back. Selected issues at the same unit share that charge equally. The final leg is charged to the finishing stop; if it has no selected issues, its charge stays against that stop in the saved trip.</p>
 </aside>
 <aside id="trip-history" class="trip-controls" hidden><h3>Saved van trips</h3><p class="trip-field-help">Review journeys and the charges applied to each issue.</p><label class="trip-history-search">Find a trip<input id="trip-history-search" type="search" placeholder="Trip, driver, unit or postcode"></label><div id="trip-history-list"></div></aside>
-<article id="trip-preview" class="trip-preview" aria-label="Route and charge preview"><div class="trip-placeholder"><span class="trip-placeholder-mark">↗</span><h3>Your route starts here</h3><p>Select at least two issues in Planned repairs, choose your start and finish, then calculate the route.</p></div></article>
+<article id="trip-preview" class="trip-preview" aria-label="Route and charge preview"><div class="trip-placeholder"><span class="trip-placeholder-mark">↗</span><h3>Your route starts here</h3><p>Select work in Planned repairs, choose your start and finish, then calculate the route.</p></div></article>
 </div>
-<div class="trip-footer"><span id="trip-footer-note">Charges are applied only when you save the reviewed trip.</span><div><button id="trip-export" type="button" class="secondary" hidden>Download trip CSV</button><button id="trip-save" type="button" hidden>Save trip &amp; apply charges</button></div></div>
+<div class="trip-footer"><span id="trip-footer-note">Charges are applied only when you save the reviewed trip.</span><div><button id="trip-print" type="button" class="secondary" hidden>Print full trip</button><button id="trip-export" type="button" class="secondary" hidden>Download trip CSV</button><button id="trip-save" type="button" hidden>Save trip &amp; apply charges</button></div></div>
 </section>
 </main>
 <dialog id="issue-dialog" aria-labelledby="issue-title">

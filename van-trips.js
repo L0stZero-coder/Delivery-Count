@@ -18,7 +18,7 @@ function tripSelectedIssues() {
 }
 function updateTripSelection() {
     const count = tripSelectedIssues().length;
-    el('plan-van-trip').hidden = view !== 'repairs' || count < 2;
+    el('plan-van-trip').hidden = view !== 'repairs' || !count;
     el('plan-van-trip').textContent = 'Plan van trip · ' + count + ' issues';
 }
 function tripMessage(text,error = false) {
@@ -36,18 +36,55 @@ function setTripMode(mode) {
     el('trip-save').hidden = mode !== 'plan' || !vanQuote;
     el('trip-footer-note').textContent = mode === 'plan' ? 'Charges are applied only when you save the reviewed trip.' : 'Saved charges stay linked to their issues. Reversals preserve the trip history.';
 }
-function tripEmpty(message = 'Select at least two issues in Planned repairs, choose your start and finish, then calculate the route.') {
+function tripEmpty(message = 'Select work in Planned repairs, choose your start and finish, then calculate the route.') {
     disposeTripMap();
     const empty = textElement('div','','trip-placeholder');
     empty.append(textElement('span','↗','trip-placeholder-mark'),textElement('h3','Your route starts here'),textElement('p',message));
     el('trip-preview').replaceChildren(empty);
     el('trip-export').hidden = true;
+    el('trip-print').hidden = true;
     el('trip-save').hidden = true;
     vanPreview = null;
 }
-function initialiseTripForm() {
+function renderTripWork() {
     const entries = tripSelectedIssues();
     const chosenUnits = [...new Map(entries.map(({unit}) => [unit.id,unit])).values()];
+    el('trip-selection-note').textContent = entries.length + ' selected '+(entries.length === 1 ? 'issue' : 'issues')+' · ' + chosenUnits.length + (chosenUnits.length === 1 ? ' unit' : ' units');
+    el('trip-work-summary').textContent = 'Selected work · ' + entries.length + (entries.length === 1 ? ' issue' : ' issues');
+    const list = document.createDocumentFragment();
+    for (const unit of chosenUnits) {
+        const item = textElement('li');
+        item.append(textElement('strong',unitLabel(unit)),textElement('small',unit.details['Post code'] || 'Postcode not added'));
+        for (const {issue} of entries.filter(entry => entry.unit.id === unit.id)) {
+            const row = textElement('div','','trip-work-issue');
+            const description = textElement('span','Issue #'+issue.id+' · '+issue.description);
+            const remove = textElement('button','Remove','secondary trip-work-remove');
+            remove.type = 'button';
+            remove.disabled = vanCalculating || vanSaving;
+            remove.setAttribute('aria-label','Remove issue '+issue.id+' from trip');
+            remove.addEventListener('click',() => removeTripWork(issue.id));
+            row.append(description,remove);
+            item.append(row);
+        }
+        list.append(item);
+    }
+    if (!entries.length) list.append(textElement('li','No selected work. Choose issues in Planned repairs.','trip-field-help'));
+    el('trip-work-list').replaceChildren(list);
+}
+function removeTripWork(issueId) {
+    if (vanCalculating || vanSaving) return;
+    selectedIssues.delete(issueId);
+    updateSelection();
+    vanQuote = null;
+    tripEmpty('Selected work changed. Updating the visiting order and travel charges.');
+    renderTripWork();
+    if (!tripSelectedIssues().length) {
+        tripEmpty('No selected work remains. Choose issues in Planned repairs to plan another route.');
+        tripMessage('All work removed from this trip. No charges have been applied.');
+    } else if (el('trip-form').checkValidity()) calculateVanTrip();
+    else tripMessage('Work removed. Complete the journey setup, then calculate the updated route.');
+}
+function initialiseTripForm() {
     const base = travelSettings.base_postcode || 'TW5 9PR';
     tripPointUnits.start = tripPointUnits.finish = null;
     el('trip-start-name').value = 'Heston warehouse';
@@ -58,23 +95,15 @@ function initialiseTripForm() {
     el('trip-date').value = todayIso();
     el('trip-rate').value = travelSettings.rate_per_mile || '0.50';
     el('trip-preference').value = 'shortest';
-    el('trip-selection-note').textContent = entries.length + ' selected issues · ' + chosenUnits.length + ' units';
-    el('trip-work-summary').textContent = 'Selected work · ' + entries.length + ' issues';
     el('trip-driver-options').replaceChildren(...contacts.filter(contact => contact.active).map(contact => new Option(contact.name)));
-    const list = document.createDocumentFragment();
-    for (const unit of chosenUnits) {
-        const item = textElement('li');
-        item.append(textElement('strong',unitLabel(unit)),textElement('small',(unit.details['Post code'] || 'Postcode not added') + ' · ' + entries.filter(entry => entry.unit.id === unit.id).length + ' issues'));
-        list.append(item);
-    }
-    el('trip-work-list').replaceChildren(list);
+    renderTripWork();
     for (const picker of Object.values(tripPointPickers)) picker.reset();
 }
 function openVanPlanner() {
     if (vanSaving || vanCalculating) return;
-    if (tripSelectedIssues().length < 2) {
+    if (!tripSelectedIssues().length) {
         setMaintenanceView('repairs');
-        el('page-message').textContent = 'Select at least two open or postponed issues, then choose Plan van trip.';
+        el('page-message').textContent = 'Select open or postponed issues, then choose Plan van trip.';
         return;
     }
     if (!setMaintenanceView('trips')) return;
@@ -282,6 +311,7 @@ function renderVanPlan(plan,saved = null) {
     }
     el('trip-preview').replaceChildren(fragment);
     el('trip-export').hidden = false;
+    el('trip-print').hidden = false;
     el('trip-save').hidden = Boolean(saved) || vanMode !== 'plan';
     el('trip-save').disabled = false;
 }
@@ -291,12 +321,12 @@ async function tripPost(path,values,signal) {
     if (!response.ok) throw new Error(result.error || 'Could not save this trip.');
     return result;
 }
-el('trip-form').addEventListener('submit',async event => {
-    event.preventDefault();
+async function calculateVanTrip() {
     if (vanCalculating || vanSaving) return;
-    if (tripSelectedIssues().length < 2) { tripMessage('Select at least two open or postponed issues in Planned repairs.',true); return; }
+    if (!tripSelectedIssues().length) { tripMessage('Select open or postponed issues in Planned repairs.',true); return; }
     for (const picker of Object.values(tripPointPickers)) picker.close();
     vanCalculating = true;
+    renderTripWork();
     vanQuote = null;
     vanRequest?.abort();
     vanRequest = new AbortController();
@@ -332,8 +362,10 @@ el('trip-form').addEventListener('submit',async event => {
         vanCalculating = false;
         controls.forEach(control => { control.disabled = false; });
         el('trip-calculate').textContent = 'Calculate best route';
+        renderTripWork();
     }
-});
+}
+el('trip-form').addEventListener('submit',event => { event.preventDefault(); calculateVanTrip(); });
 el('trip-save').addEventListener('click',async () => {
     if (!vanQuote || vanSaving) return;
     if (!el('trip-driver').reportValidity() || !el('trip-date').reportValidity()) return;
@@ -427,6 +459,19 @@ el('trip-refresh').addEventListener('click',async () => {
     catch (error) { tripMessage(error.message,true); }
 });
 el('trip-history-search').addEventListener('input',renderVanTripList);
+el('trip-print').addEventListener('click',() => {
+    if (!vanPreview || vanCalculating || vanSaving) return;
+    const token = makeRequestId();
+    const key = 'van-trip-print:'+token;
+    try {
+        sessionStorage.setItem(key,JSON.stringify({plan:vanPreview,title:vanMode === 'saved' ? 'Van trip #'+vanSelectedTrip : 'Planned van trip',
+            driver:vanPreview.driver || el('trip-driver').value,trip_date:vanPreview.trip_date || el('trip-date').value,
+            reversed:vanMode === 'saved' && vanTrips.find(trip => trip.id === vanSelectedTrip)?.active === 0}));
+        const preview = window.open('/trip-print#'+token,'_blank');
+        if (!preview) { sessionStorage.removeItem(key); tripMessage('Allow the print preview tab to open, then choose Print full trip again.',true); }
+        else setTimeout(() => sessionStorage.removeItem(key),120000);
+    } catch { tripMessage('The print preview could not open. Refresh the page and try again.',true); }
+});
 for (const prefix of ['start','finish']) initialiseTripPointPicker(prefix);
 for (const id of ['trip-start-postcode','trip-finish-postcode','trip-rate','trip-preference']) el(id).addEventListener('input',invalidateVanQuote);
 el('trip-export').addEventListener('click',() => {

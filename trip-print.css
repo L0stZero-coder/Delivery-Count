@@ -1,0 +1,39 @@
+* { box-sizing:border-box; }
+body { margin:0; background:#eaf0f3; color:#244452; font-family:Arial,Helvetica,sans-serif; }
+.print-toolbar { display:flex; align-items:center; gap:1rem; padding:1rem 1.5rem; background:#143743; color:#fff; }
+.print-toolbar > div { flex:1; }
+.print-toolbar p { font-size:12px; margin:.4rem 0 0; color:#c5d9e0; }
+button { font:600 12px Arial,sans-serif; border:1px solid #c7d9dc; background:#eaf5ef; color:#165e4c; border-radius:6px; padding:.6rem .9rem; cursor:pointer; }
+button:disabled { opacity:.5; cursor:wait; }
+.print-sheet { width:1000px; margin:20px auto; padding:0; background:#fff; box-shadow:0 2px 18px #163b491a; }
+.print-eyebrow { padding-top:22px; margin:0 22px 8px; font-size:10px; font-weight:bold; letter-spacing:1.5px; color:#176d58; }
+h1 { font-size:26px; margin:0 22px 8px; }
+h2 { font-size:16px; margin:20px 0 10px; }
+.print-meta { margin:0 22px 18px; font-size:12px; }
+.print-metrics { display:flex; border-top:1px solid #dce7eb; border-bottom:1px solid #dce7eb; padding:14px 22px; gap:25px; }
+.print-metrics > div { flex:1; }
+.print-metrics span { display:block; font-size:10px; color:#627e8b; }
+.print-metrics strong { display:block; margin-top:5px; font-size:18px; }
+.trip-print-map { margin:15px 0; border-radius:0; break-inside:avoid; }
+.trip-print-map .trip-map-canvas { height:380px; }
+.trip-print-map .trip-map-header button { display:none; }
+.print-sheet table { width:100%; border-collapse:collapse; font-size:11px; }
+th { padding:9px 8px; text-align:left; color:#315969; background:#edf4f7; border-bottom:1px solid #bdcfd7; }
+td { padding:10px 8px; vertical-align:top; border-bottom:1px solid #dce7eb; white-space:pre-line; overflow-wrap:anywhere; }
+td:first-child { width:45px; font-weight:bold; }
+td:nth-child(2) { width:220px; font-weight:bold; }
+td:nth-child(3) { width:100px; white-space:nowrap; }
+td:last-child, th:last-child { text-align:right; width:100px; white-space:nowrap; }
+thead { display:table-header-group; }
+tr { break-inside:avoid; }
+.print-note { font-size:10px; line-height:1.6; margin:15px 0; padding-bottom:18px; }
+.print-warning { padding:8px 22px; color:#974831; font-size:12px; }
+@page { size:A4 landscape; margin:12mm; }
+@media print {
+ body { background:#fff; }
+ .print-toolbar { display:none; }
+ .print-sheet { margin:0; box-shadow:none; }
+ .print-eyebrow { padding-top:0; }
+ .trip-map-canvas, .trip-map-legend, .print-metrics { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+ .trip-map-canvas .leaflet-control-attribution { background:#fff; }
+}

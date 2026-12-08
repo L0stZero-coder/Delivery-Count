@@ -243,11 +243,9 @@ def split_pence(total, issue_ids):
 
 
 def selection(database, issue_ids):
-    if not isinstance(issue_ids,list) or not 2 <= len(issue_ids) <= 200 or any(type(value) is not int or value <= 0 for value in issue_ids):
-        raise ValueError('Select at least two open or postponed issues to plan a trip.')
+    if not isinstance(issue_ids,list) or not 1 <= len(issue_ids) <= 200 or any(type(value) is not int or value <= 0 for value in issue_ids):
+        raise ValueError('Select at least one open or postponed issue to plan a trip.')
     ids = sorted(set(issue_ids))
-    if len(ids) < 2:
-        raise ValueError('Select at least two different issues to plan a trip.')
     with closing(sqlite3.connect(database)) as db:
         db.row_factory = sqlite3.Row
         rows = [dict(row) for row in db.execute('''SELECT i.id,i.unit,i.revision,i.status,i.description,

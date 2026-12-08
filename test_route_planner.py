@@ -184,13 +184,28 @@ class RoutePlannerTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.save(plan)
 
     def test_invalid_selection_postcodes_rate_and_duplicate_issue_ids(self):
-        for changes in (dict(issue_ids=[]),dict(issue_ids=[self.ids[0]]),dict(issue_ids=[self.ids[0],self.ids[0]]),dict(issue_ids=[True,False]),dict(issue_ids=[999,998]),dict(rate_per_mile='-1'),dict(start_postcode='bad'),dict(preference='car'),dict(finish_unit_id=999),dict(start_unit_id=999),dict(start_unit_id=True),dict(finish_unit_id='172')):
+        for changes in (dict(issue_ids=[]),dict(issue_ids=[True,False]),dict(issue_ids=[999,998]),dict(rate_per_mile='-1'),dict(start_postcode='bad'),dict(preference='car'),dict(finish_unit_id=999),dict(start_unit_id=999),dict(start_unit_id=True),dict(finish_unit_id='172')):
             with self.subTest(changes=changes),self.assertRaises(ValueError):self.quote(**changes)
         plan=self.quote(issue_ids=[*self.ids,self.ids[0]])
         self.assertEqual(len(plan['stops'][0]['allocations']),2)
         with closing(sqlite3.connect(self.database)) as db,db:
             db.execute("UPDATE maintenance_units SET details='{}' WHERE id=172")
         with self.assertRaises(ValueError):self.quote()
+
+    def test_removing_work_recalculates_stops_shares_and_a_single_remaining_issue(self):
+        smaller=self.quote(issue_ids=[self.ids[0],self.ids[-1]])
+        self.assertEqual(smaller['stops'][0]['allocations'],[{'issue_id':self.ids[0],'cost_pence':1050}])
+        single=self.quote(issue_ids=[self.ids[0]])
+        self.assertEqual([stop['unit_id'] for stop in single['stops']],[172,None])
+        self.assertEqual(single['actual']['total_miles'],21)
+        self.assertEqual(single['total_cost_pence'],1600)
+        self.assertEqual(self.quote(issue_ids=[self.ids[0],self.ids[0]])['stops'],single['stops'])
+        self.save(single)
+        records=self.records()
+        self.assertEqual(len(records),3)
+        self.assertEqual(records[self.ids[0]]['route_cost_pence'],1050)
+        self.assertEqual(records[self.ids[1]]['route_cost_pence'],0)
+        self.assertEqual(records[self.ids[-1]]['route_cost_pence'],0)
 
     def test_exact_order_handles_asymmetric_distances_and_matches_exhaustive_search(self):
         matrix=[[{'distance':0 if a==b else ((a+3)*(b+7)*13)%53+1} for b in range(7)] for a in range(7)]
