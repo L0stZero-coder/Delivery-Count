@@ -12,6 +12,8 @@ let vanSelectedTrip = null;
 let vanHistoryGeneration = 0;
 const tripPointUnits = {start:null,finish:null};
 const tripPointPickers = {};
+let vanRoute = [];
+let vanManualOrder = false;
 
 function tripSelectedIssues() {
     return units.flatMap(unit => unit.issues.filter(issue => selectedIssues.has(issue.id) && issue.status !== 'solved').map(issue => ({unit,issue})));
@@ -46,22 +48,81 @@ function tripEmpty(message = 'Select work in Planned repairs, choose your start 
     el('trip-save').hidden = true;
     vanPreview = null;
 }
+function routePointFromForm(prefix) {
+    return {point_id:makeRequestId(),unit_id:tripPointUnits[prefix]?.id ?? null,
+        name:el('trip-'+prefix+'-name').value,postcode:el('trip-'+prefix+'-postcode').value,work_stop:false};
+}
+function reconcileTripRoute() {
+    const selected = [...new Map(tripSelectedIssues().map(({unit}) => [unit.id,unit])).values()];
+    if (!vanRoute.length) vanRoute = [routePointFromForm('start'),routePointFromForm('finish')];
+    vanRoute = vanRoute.filter((point,index) => index === 0 || index === vanRoute.length-1 || !point.work_stop || selected.some(unit => unit.id === point.unit_id));
+    for (const unit of selected) {
+        if (!vanRoute.some(point => point.unit_id === unit.id)) vanRoute.splice(vanRoute.length-1,0,{
+            point_id:makeRequestId(),unit_id:unit.id,name:unitLabel(unit),postcode:unit.details['Post code'] || '',work_stop:true,
+        });
+    }
+}
+function routeEndpointsEdited() {
+    if (!vanRoute.length) return;
+    vanRoute[0] = {...routePointFromForm('start'),point_id:vanRoute[0].point_id};
+    const last = vanRoute.length-1;
+    vanRoute[last] = {...routePointFromForm('finish'),point_id:vanRoute[last].point_id};
+    const endpointIds = [vanRoute[0].unit_id,vanRoute[last].unit_id].filter(id => id != null);
+    vanRoute = vanRoute.filter((point,index) => index === 0 || index === last || !endpointIds.includes(point.unit_id));
+    reconcileTripRoute();
+}
+function syncTripEndpointFields() {
+    for (const [prefix,point] of [['start',vanRoute[0]],['finish',vanRoute[vanRoute.length-1]]]) {
+        tripPointUnits[prefix] = units.find(unit => unit.id === point.unit_id) || null;
+        el('trip-'+prefix+'-name').value = point.name;
+        el('trip-'+prefix+'-postcode').value = point.postcode;
+        el('trip-'+prefix+'-postcode').readOnly = point.unit_id != null;
+        tripPointPickers[prefix]?.reset();
+    }
+}
+function refreshSelectedRoute(message) {
+    vanQuote = null;
+    tripEmpty(message);
+    renderTripWork();
+    if (tripSelectedIssues().length && el('trip-form').checkValidity()) calculateVanTrip();
+    else tripMessage(message+' Complete the journey setup and select work before calculating.');
+}
+function moveTripStop(pointId,direction) {
+    if (vanCalculating || vanSaving) return;
+    const index = vanRoute.findIndex(point => point.point_id === pointId), target = index+direction;
+    if (index < 0 || target < 0 || target >= vanRoute.length) return;
+    [vanRoute[index],vanRoute[target]] = [vanRoute[target],vanRoute[index]];
+    vanManualOrder = true;
+    syncTripEndpointFields();
+    refreshSelectedRoute('Route order changed. Updating the map and charges in your chosen order.');
+}
 function renderTripWork() {
     const entries = tripSelectedIssues();
-    const chosenUnits = [...new Map(entries.map(({unit}) => [unit.id,unit])).values()];
-    const routeStops = !vanCalculating && vanQuote ? vanQuote.stops : [];
-    if (routeStops.length) chosenUnits.sort((a,b) => routeStops.findIndex(stop => stop.unit_id === a.id)-routeStops.findIndex(stop => stop.unit_id === b.id));
-    el('trip-selection-note').textContent = entries.length + ' selected '+(entries.length === 1 ? 'issue' : 'issues')+' · ' + chosenUnits.length + (chosenUnits.length === 1 ? ' unit' : ' units');
-    el('trip-work-summary').textContent = 'Selected work · ' + entries.length + (entries.length === 1 ? ' issue' : ' issues');
+    reconcileTripRoute();
+    el('trip-selection-note').textContent = 'Selected route · '+vanRoute.length+' points · '+entries.length+(entries.length === 1 ? ' issue' : ' issues');
+    el('trip-work-summary').textContent = 'Selected route · '+vanRoute.length+' points';
+    el('trip-optimise').disabled = vanCalculating || vanSaving || vanRoute.length < 4;
+    el('trip-order-note').textContent = vanManualOrder ? 'Your stop order is kept. Road routes are calculated between each point.' : 'Middle stops will be optimised. Move a point to set your own order.';
+    if (!vanCalculating) el('trip-calculate').textContent = vanManualOrder ? 'Update route' : 'Calculate best route';
     const list = document.createDocumentFragment();
-    for (const unit of chosenUnits) {
+    vanRoute.forEach((point,index) => {
         const item = textElement('li');
         const heading = textElement('div','','trip-work-heading');
-        const stopIndex = routeStops.findIndex(stop => stop.unit_id === unit.id);
-        if (stopIndex >= 0) heading.append(textElement('span','Stop '+(stopIndex+1)+(routeStops[stopIndex].final ? ' · Finish (F)' : ''),'trip-work-stop'));
-        heading.append(textElement('strong',unitLabel(unit)));
-        item.append(heading,textElement('small',unit.details['Post code'] || 'Postcode not added'));
-        for (const {issue} of entries.filter(entry => entry.unit.id === unit.id)) {
+        heading.append(textElement('span',index === 0 ? 'Start (S)' : index === vanRoute.length-1 ? 'Finish (F)' : 'Stop '+index,'trip-work-stop'),textElement('strong',point.name || 'Choose a location'));
+        const controls = textElement('div','','trip-route-controls');
+        for (const [direction,label,symbol] of [[-1,'up','↑'],[1,'down','↓']]) {
+            const move = textElement('button',symbol,'secondary trip-route-move');
+            move.type = 'button';
+            move.setAttribute('aria-label','Move '+point.name+' '+label);
+            move.disabled = vanCalculating || vanSaving || index+direction < 0 || index+direction >= vanRoute.length;
+            move.addEventListener('click',() => moveTripStop(point.point_id,direction));
+            controls.append(move);
+        }
+        item.append(heading,textElement('small',point.postcode || 'Postcode not added'),controls);
+        const assignedIndex = vanRoute[vanRoute.length-1].unit_id === point.unit_id ? vanRoute.length-1 : vanRoute.findIndex(record => record.unit_id === point.unit_id);
+        const work = point.unit_id != null && index === assignedIndex ? entries.filter(entry => entry.unit.id === point.unit_id) : [];
+        if (index === 0 && work.length) item.append(textElement('small','Starting work · no incoming travel charge'));
+        for (const {issue} of work) {
             const row = textElement('div','','trip-work-issue');
             const description = textElement('span','Issue #'+issue.id+' · '+issue.description);
             const remove = textElement('button','Remove','secondary trip-work-remove');
@@ -72,9 +133,19 @@ function renderTripWork() {
             row.append(description,remove);
             item.append(row);
         }
+        if (index > 0 && index < vanRoute.length-1 && !work.length) {
+            const remove = textElement('button','Remove stop','secondary trip-work-remove');
+            remove.type = 'button';
+            remove.disabled = vanCalculating || vanSaving;
+            remove.addEventListener('click',() => {
+                if (vanCalculating || vanSaving) return;
+                vanRoute = vanRoute.filter(record => record.point_id !== point.point_id);
+                syncTripEndpointFields(); refreshSelectedRoute('Stop removed. Updating the route.');
+            });
+            item.append(remove);
+        }
         list.append(item);
-    }
-    if (!entries.length) list.append(textElement('li','No selected work. Choose issues in Planned repairs.','trip-field-help'));
+    });
     el('trip-work-list').replaceChildren(list);
 }
 function removeTripWork(issueId) {
@@ -92,6 +163,8 @@ function removeTripWork(issueId) {
 }
 function initialiseTripForm() {
     const base = travelSettings.base_postcode || 'TW5 9PR';
+    vanRoute = [];
+    vanManualOrder = false;
     tripPointUnits.start = tripPointUnits.finish = null;
     el('trip-start-name').value = 'Heston warehouse';
     el('trip-finish-name').value = 'Heston warehouse';
@@ -129,6 +202,7 @@ function invalidateVanQuote() {
         renderTripWork();
         tripMessage('Calculate again to update the route and charges.');
     }
+    renderTripWork();
 }
 function tripPointChanged(prefix) {
     const name = el('trip-' + prefix + '-name').value.trim();
@@ -139,6 +213,7 @@ function tripPointChanged(prefix) {
     else if (name.toLocaleLowerCase() === 'heston warehouse') el('trip-' + prefix + '-postcode').value = travelSettings.base_postcode || 'TW5 9PR';
     else if (previous) el('trip-' + prefix + '-postcode').value = '';
     el('trip-' + prefix + '-postcode').readOnly = Boolean(selected);
+    routeEndpointsEdited();
     invalidateVanQuote();
 }
 function initialiseTripPointPicker(prefix) {
@@ -247,9 +322,9 @@ function renderVanPlan(plan,saved = null) {
     const fragment = document.createDocumentFragment();
     const heading = textElement('div','','trip-plan-heading');
     const text = textElement('div');
-    text.append(textElement('h3',saved ? 'Trip #' + saved.id : 'Recommended journey'),textElement('p',
+    text.append(textElement('h3',saved ? 'Trip #' + saved.id : plan.order_mode === 'manual' ? 'Selected journey' : 'Recommended journey'),textElement('p',
         (plan.preference === 'shortest' ? 'Shortest-distance routing' : 'Fastest-journey routing') + ' · ' + plan.vehicle.height_m + ' m van · ' + (plan.vehicle.loaded_weight_kg/1000).toLocaleString('en-GB') + ' tonnes'));
-    heading.append(text,textElement('span',saved ? (saved.active ? 'Saved' : 'Reversed') : (plan.exact_order ? 'Best stop order' : 'Optimised stop order'),'trip-plan-badge' + (saved && !saved.active ? ' reversed' : '')));
+    heading.append(text,textElement('span',saved ? (saved.active ? 'Saved' : 'Reversed') : (plan.order_mode === 'manual' ? 'Your stop order' : plan.exact_order ? 'Best stop order' : 'Optimised stop order'),'trip-plan-badge' + (saved && !saved.active ? ' reversed' : '')));
     fragment.append(heading);
     if (saved) fragment.append(textElement('p',showDate(plan.trip_date) + ' · Driver: ' + plan.driver,'issue-meta'));
     if (saved && !saved.active) fragment.append(textElement('p','This trip’s charges have been reversed. The original journey and amounts are retained below.','trip-charge-note'));
@@ -267,6 +342,7 @@ function renderVanPlan(plan,saved = null) {
     startName.append(textElement('strong',plan.start.name),textElement('small','START · ' + plan.start.postcode));
     startText.append(startName);
     start.append(textElement('span','0','trip-stop-index'),startText);
+    if (plan.start.allocations?.length) start.append(textElement('p','Selected work at the starting point · no incoming travel charge.','trip-field-help'));
     timeline.append(start);
     plan.stops.forEach((stop,index) => {
         const row = textElement('li','','trip-stop' + (stop.final ? ' finish' : ''));
@@ -284,7 +360,7 @@ function renderVanPlan(plan,saved = null) {
                 item.append(textElement('span','Issue #' + allocation.issue_id + (stop.allocations.length > 1 ? ' · equal unit share' : '')),textElement('strong',money.format(allocation.cost_pence/100)));
                 allocations.append(item);
             }
-        } else allocations.append(textElement('div','Charged to this finishing stop in the saved trip.','trip-field-help'));
+        } else allocations.append(textElement('div','Charged to this stop in the saved trip.','trip-field-help'));
         row.append(allocations);
         timeline.append(row);
     });
@@ -331,6 +407,7 @@ async function tripPost(path,values,signal) {
 async function calculateVanTrip() {
     if (vanCalculating || vanSaving) return;
     if (!tripSelectedIssues().length) { tripMessage('Select open or postponed issues in Planned repairs.',true); return; }
+    reconcileTripRoute();
     for (const picker of Object.values(tripPointPickers)) picker.close();
     vanCalculating = true;
     renderTripWork();
@@ -349,6 +426,7 @@ async function calculateVanTrip() {
             preference:el('trip-preference').value,start_name:el('trip-start-name').value,start_postcode:el('trip-start-postcode').value,
             start_unit_id:tripPointUnits.start?.id ?? null,
             finish_name:el('trip-finish-name').value,finish_postcode:el('trip-finish-postcode').value,finish_unit_id:tripPointUnits.finish?.id ?? null,
+            route_points:vanRoute.map(({point_id,unit_id,name,postcode}) => ({point_id,unit_id,name,postcode})),optimise_order:!vanManualOrder,
         },vanRequest.signal);
         while (generation === vanGeneration && view === 'trips' && vanMode === 'plan') {
             const response = await fetch('/api/maintenance/routes/jobs/'+started.job_id,{signal:vanRequest.signal});
@@ -358,6 +436,11 @@ async function calculateVanTrip() {
             if (result.state === 'failed') throw new Error(result.message);
             if (result.state === 'ready') {
                 vanQuote = result.plan;
+                if (vanQuote.route_points) {
+                    const selectedIds = new Set(tripSelectedIssues().map(({unit}) => unit.id));
+                    vanRoute = vanQuote.route_points.map(point => ({point_id:point.point_id || makeRequestId(),unit_id:point.unit_id ?? null,name:point.name,postcode:point.postcode,work_stop:selectedIds.has(point.unit_id)}));
+                    syncTripEndpointFields();
+                }
                 vanSaveRequest = makeRequestId();
                 renderVanPlan(vanQuote);
                 break;
@@ -373,6 +456,11 @@ async function calculateVanTrip() {
     }
 }
 el('trip-form').addEventListener('submit',event => { event.preventDefault(); calculateVanTrip(); });
+el('trip-optimise').addEventListener('click',() => {
+    if (vanCalculating || vanSaving) return;
+    vanManualOrder = false;
+    refreshSelectedRoute('Optimising middle stops while keeping your starting and finishing points.');
+});
 el('trip-save').addEventListener('click',async () => {
     if (!vanQuote || vanSaving) return;
     if (!el('trip-driver').reportValidity() || !el('trip-date').reportValidity()) return;
@@ -480,13 +568,16 @@ el('trip-print').addEventListener('click',() => {
     } catch { tripMessage('The print preview could not open. Refresh the page and try again.',true); }
 });
 for (const prefix of ['start','finish']) initialiseTripPointPicker(prefix);
-for (const id of ['trip-start-postcode','trip-finish-postcode','trip-rate','trip-preference']) el(id).addEventListener('input',invalidateVanQuote);
+for (const id of ['trip-start-postcode','trip-finish-postcode','trip-rate','trip-preference']) el(id).addEventListener('input',() => {
+    if (id.includes('postcode')) routeEndpointsEdited();
+    invalidateVanQuote();
+});
 el('trip-export').addEventListener('click',() => {
     if (!vanPreview) return;
     const plan = vanPreview;
-    const rows = plan.stops.flatMap((stop,index) => (stop.allocations.length ? stop.allocations : [{issue_id:'Finishing stop',cost_pence:stop.billing.total_cost_pence}]).map(allocation => [
-        index+1,stop.name,stop.postcode,stop.from_name,stop.from_postcode,stop.final ? 'Final leg' : 'Return to previous stop',
-        stop.billing.total_miles,plan.rate_per_mile,(stop.billing.total_cost_pence/100).toFixed(2),allocation.issue_id,(allocation.cost_pence/100).toFixed(2),
+    const rows = [plan.start,...plan.stops].flatMap((stop,index) => ((stop.allocations || []).length ? stop.allocations : [{issue_id:index === 0 ? 'Starting point' : 'Route stop',cost_pence:stop.billing?.total_cost_pence || 0}]).map(allocation => [
+        index,stop.name,stop.postcode,stop.from_name || stop.name,stop.from_postcode || stop.postcode,index === 0 ? 'Starting point — no incoming charge' : stop.final ? 'Final leg' : 'Return to previous stop',
+        stop.billing?.total_miles || 0,plan.rate_per_mile,((stop.billing?.total_cost_pence || 0)/100).toFixed(2),allocation.issue_id,(allocation.cost_pence/100).toFixed(2),
         plan.driver || el('trip-driver').value,plan.trip_date || el('trip-date').value,
     ]));
     downloadCsv('van-trip.csv',['Stop','Destination','Postcode','From','From postcode','Charge basis','Billable miles','GBP per mile','Unit charge GBP','Issue','Issue share GBP','Driver','Travel date'],rows);

@@ -290,24 +290,67 @@ def endpoint(database, values, prefix):
     return {'name':name,'postcode':travel.postcode(values.get(prefix+'_postcode',''))}
 
 
+def selected_route(database, values, groups):
+    points = values.get('route_points')
+    if not isinstance(points,list) or not 2 <= len(points) <= MAX_STOPS+2:
+        raise ValueError('Choose a starting point, finishing point and up to 18 middle stops.')
+    result, identifiers = [], set()
+    for index,point in enumerate(points):
+        if not isinstance(point,dict):
+            raise ValueError('Choose valid route points.')
+        record = endpoint(database,{'point_'+key:value for key,value in point.items()},'point')
+        identifier = point.get('point_id',str(index))
+        if not isinstance(identifier,str) or not identifier or len(identifier)>80 or identifier in identifiers:
+            raise ValueError('Each route point must have a unique identifier.')
+        identifiers.add(identifier)
+        result.append(record|{'point_id':identifier,'issues':[]})
+    for group in groups:
+        positions = [index for index,point in enumerate(result) if point.get('unit_id')==group['unit_id']]
+        if not positions:
+            raise ValueError('Every selected issue must have its unit in the route. Refresh the selected route.')
+        if len(positions)>1 and positions != [0,len(result)-1]:
+            raise ValueError('A selected unit can appear once, or as both the start and finish.')
+        position = positions[-1] if positions[-1] == len(result)-1 else positions[0]
+        result[position]['issues'] = group['issues']
+    return result
+
+
 def quote(database, values, progress=lambda message: None):
     groups = selection(database,values.get('issue_ids'))
     rate = str(travel.rate_value(values.get('rate_per_mile','0.50')))
     preference = values.get('preference','shortest')
     if preference not in ('shortest','fastest'):
         raise ValueError('Choose shortest distance or fastest journey.')
-    start = endpoint(database,values,'start')
-    finish = endpoint(database,values,'finish')
-    finish_id = finish.get('unit_id')
-    held_finish = next((group for group in groups if group['unit_id']==finish_id),None)
-    intermediate = [group for group in groups if group is not held_finish]
+    manual = 'route_points' in values
+    if manual:
+        nodes = selected_route(database,values,groups)
+        start, finish = nodes[0],nodes[-1]
+        intermediate = nodes[1:-1]
+        optimise = values.get('optimise_order',False)
+        if type(optimise) is not bool:
+            raise ValueError('Choose a valid route order.')
+    else:
+        start = endpoint(database,values,'start')
+        finish = endpoint(database,values,'finish')
+        held_finish = next((group for group in groups if group['unit_id']==finish.get('unit_id')),None)
+        held_start = next((group for group in groups if group['unit_id']==start.get('unit_id') and group is not held_finish),None)
+        start['issues'] = held_start['issues'] if held_start else []
+        finish['issues'] = held_finish['issues'] if held_finish else []
+        intermediate = [group for group in groups if group is not held_finish and group is not held_start]
+        optimise = True
     codes = list(dict.fromkeys([start['postcode'],*[group['postcode'] for group in intermediate],finish['postcode']]))
     matrix, vehicle = road_matrix(codes,preference,progress)
     # Different units can share a postcode; give each stop its own optimisation node.
     nodes = [start,*intermediate,finish]
     indexed = [[matrix[codes.index(a['postcode'])][codes.index(b['postcode'])] for b in nodes] for a in nodes]
-    order, exact = best_order(indexed,list(range(1,len(nodes)-1)),0,len(nodes)-1,'distance' if preference=='shortest' else 'duration')
+    if optimise:
+        order, exact = best_order(indexed,list(range(1,len(nodes)-1)),0,len(nodes)-1,'distance' if preference=='shortest' else 'duration')
+    else:
+        order, exact = list(range(1,len(nodes)-1)),False
     ordered = [*map(lambda index:nodes[index],order),finish]
+    start.update(initial=True,final=False,from_name=start['name'],from_postcode=start['postcode'],
+                 billing=travel.mileage_route([start['postcode'],start['postcode']],[0],rate),
+                 allocations=split_pence(0,[issue['id'] for issue in start.get('issues',[])]),unallocated_pence=0)
     stops, actual_legs = [], []
     previous = start
     for index, stop in enumerate(ordered,1):
@@ -316,9 +359,9 @@ def quote(database, values, progress=lambda message: None):
         final = index == len(ordered)
         distances = [outbound['distance']] if final else [outbound['distance'],back['distance']]
         billing = travel.mileage_route([previous['postcode'],stop['postcode']] if final else [previous['postcode'],stop['postcode'],previous['postcode']],distances,rate)
-        issues = held_finish['issues'] if final and held_finish else stop.get('issues',[])
+        issues = stop.get('issues',[])
         allocations = split_pence(billing['total_cost_pence'],[issue['id'] for issue in issues])
-        stops.append({'name':stop['name'],'postcode':stop['postcode'],'unit_id':stop.get('unit_id'),
+        stops.append({'name':stop['name'],'postcode':stop['postcode'],'unit_id':stop.get('unit_id'),'point_id':stop.get('point_id'),
                       'from_name':previous['name'],'from_postcode':previous['postcode'],
                       'final':final,'billing':billing,'allocations':allocations,
                       'unallocated_pence':0 if allocations else billing['total_cost_pence']})
@@ -327,6 +370,7 @@ def quote(database, values, progress=lambda message: None):
         previous = stop
     actual = travel.mileage_route([start['postcode'],*[stop['postcode'] for stop in stops]], [leg['distance'] for leg in actual_legs],rate)
     payload = {'start':start,'finish':finish,'stops':stops,'groups':groups,'actual':actual,'actual_legs':actual_legs,
+               'route_points':[start,*ordered],'order_mode':'optimised' if optimise else 'manual',
                'duration_seconds':sum(leg['duration'] for leg in actual_legs),'exact_order':exact,'preference':preference,
                'rate_per_mile':rate,'vehicle':vehicle,'total_cost_pence':sum(stop['billing']['total_cost_pence'] for stop in stops),
                'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops)),
@@ -362,7 +406,7 @@ def save(database, values):
         if not row or row['expires'] < now().isoformat():
             raise ValueError('This route preview has expired. Calculate it again before saving.')
         plan = json.loads(row['payload'])
-        for point in (plan['start'],plan['finish']):
+        for point in plan.get('route_points',[plan['start'],plan['finish']]):
             if 'unit_revision' in point:
                 unit = db.execute('SELECT revision FROM maintenance_units WHERE id=?',(point['unit_id'],)).fetchone()
                 if not unit or unit['revision'] != point['unit_revision']:
@@ -377,8 +421,8 @@ def save(database, values):
                     return False
         plan.update(driver=driver,trip_date=trip_date)
         trip_id = db.execute('INSERT INTO maintenance_route_trips(quote_id,request_id,payload) VALUES(?,?,?)',(row['id'],request_id,json.dumps(plan))).lastrowid
-        for index,stop in enumerate(plan['stops'],1):
-            for allocation in stop['allocations']:
+        for index,stop in enumerate([plan['start'],*plan['stops']]):
+            for allocation in stop.get('allocations',[]):
                 issue_id, amount = allocation['issue_id'],allocation['cost_pence']
                 issue = db.execute('SELECT cost_pence,parts_cost_pence,travel FROM maintenance_issues WHERE id=?',(issue_id,)).fetchone()
                 existing_cost = db.execute('''SELECT COALESCE(SUM(c.cost_pence),0) FROM maintenance_route_charges c
@@ -428,7 +472,7 @@ def issue_charges(db):
         JOIN maintenance_route_trips t ON t.id=c.trip WHERE t.active=1 ORDER BY t.id DESC'''):
         record = dict(row)
         plan = json.loads(record.pop('payload'))
-        stop = plan['stops'][record['stop_index']-1]
+        stop = plan['start'] if record['stop_index']==0 else plan['stops'][record['stop_index']-1]
         result.setdefault(record['issue'],[]).append(record|{'driver':plan['driver'],'trip_date':plan['trip_date'],
             'rate_per_mile':plan['rate_per_mile'],'stop':stop})
     return result

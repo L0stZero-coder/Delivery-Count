@@ -28,4 +28,15 @@
 .trip-map-notice { padding:1rem; }
 .trip-map-status { color:#975825; }
 .trip-map-status:empty { display:none; }
+.trip-map-share { padding:.75rem 1rem; border-top:1px solid #dce7eb; flex-shrink:0; background:#f8fbfc; }
+.trip-map-share summary { font-size:.75rem; font-weight:650; color:#285d76; cursor:pointer; }
+.trip-map-share p { margin:.65rem 0; font-size:.6875rem; line-height:1.6; color:#69818d; }
+.trip-share-row { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.5rem; margin:.6rem 0; }
+.trip-share-row label { display:grid; gap:.3rem; flex:1 1 230px; min-width:0; font-size:.6875rem; color:#416273; }
+.trip-share-row input { min-width:0; width:100%; min-height:32px; padding:.4rem; font-size:.6875rem; border:1px solid #c2d5df; border-radius:5px; background:#fff; color:#315b72; }
+.trip-map-share button { min-height:32px; padding:.4rem .65rem; font-size:.6875rem; }
+.trip-share-row a { padding:.5rem 0; font-size:.6875rem; color:#246787; }
+.trip-share-status:empty { display:none; }
+.trip-map-share .trip-share-status { color:#176d58; font-weight:600; }
+.trip-map-panel:fullscreen .trip-map-share, .trip-map-fullscreen-dialog .trip-map-share { max-height:25vh; overflow-y:auto; }
 @media(max-width:650px) { .trip-map-canvas { height:290px; } .trip-map-legend { gap:.65rem; } }

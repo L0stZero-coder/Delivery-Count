@@ -55,10 +55,11 @@ try {
     const stops = [plan.start,...plan.stops];
     stops.forEach((stop,index) => {
         const row = document.createElement('tr');
-        const issues = index ? plan.groups.find(group => group.unit_id === stop.unit_id)?.issues || [] : [];
+        const issueIds = new Set((stop.allocations || []).map(part => part.issue_id));
+        const issues = plan.groups.flatMap(group => group.issues).filter(issue => issueIds.has(issue.id));
         row.append(textElement('td',index === 0 ? 'S' : index === stops.length-1 ? 'F' : String(index)),
             textElement('td',stop.name),textElement('td',stop.postcode),
-            textElement('td',issues.length ? issues.map(issue => 'Issue #'+issue.id+' · '+issue.description).join('\n\n') : index ? 'Finishing stop' : 'Starting point'),
+            textElement('td',issues.length ? issues.map(issue => 'Issue #'+issue.id+' · '+issue.description).join('\n\n') : index === 0 ? 'Starting point' : index === stops.length-1 ? 'Finishing stop' : 'Route stop'),
             textElement('td',index ? printMoney.format(stop.billing.total_cost_pence/100) : '—'));
         body.append(row);
     });

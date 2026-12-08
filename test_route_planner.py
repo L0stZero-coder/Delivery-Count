@@ -74,6 +74,55 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':1000}])
         self.assertEqual(plan['total_cost_pence'],2050)
 
+    def route_points(self,*points):
+        return [dict(point_id=str(index),unit_id=point if isinstance(point,int) else None,name='Depot',postcode=BASE)
+                for index,point in enumerate(points)]
+
+    def test_manual_order_and_optimise_middle_stops_keep_endpoints(self):
+        points=self.route_points(None,173,172,None)
+        manual=self.quote(route_points=points)
+        self.assertEqual(manual['order_mode'],'manual')
+        self.assertEqual([stop['unit_id'] for stop in manual['stops']],[173,172,None])
+        self.assertEqual(manual['actual']['total_miles'],133)
+        self.assertEqual(manual['total_cost_pence'],9150)
+        optimal=self.quote(route_points=points,optimise_order=True)
+        self.assertEqual([stop['unit_id'] for stop in optimal['stops']],[172,173,None])
+        self.assertEqual(optimal['total_cost_pence'],4650)
+        self.assertEqual(optimal['route_points'][0]['point_id'],'0')
+        self.assertEqual(optimal['route_points'][-1]['point_id'],'3')
+
+    def test_moved_starting_unit_has_no_incoming_charge_and_old_endpoint_can_be_a_middle_stop(self):
+        plan=self.quote(route_points=self.route_points(172,None,173,None))
+        self.assertEqual(plan['start']['unit_id'],172)
+        self.assertEqual([part['cost_pence'] for part in plan['start']['allocations']],[0,0])
+        self.assertEqual([stop['unit_id'] for stop in plan['stops']],[None,173,None])
+        self.assertEqual(plan['stops'][0]['unallocated_pence'],1050)
+        self.assertEqual(plan['actual']['total_miles'],141)
+        trip=self.save(plan)
+        records=self.records()
+        self.assertEqual(records[self.ids[0]]['route_cost_pence'],0)
+        self.assertTrue(records[self.ids[0]]['route_charges'][0]['stop']['initial'])
+        self.assertEqual(records[self.ids[-1]]['route_cost_pence'],6500)
+        self.assertTrue(planner.reverse(self.database,trip,0))
+        self.assertEqual(self.records()[self.ids[0]]['route_charges'],[])
+
+    def test_moved_finishing_unit_receives_final_leg_and_invalid_route_points_are_rejected(self):
+        plan=self.quote(route_points=self.route_points(None,172,None,173))
+        self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':5000}])
+        for points in ([],self.route_points(None,172,None),self.route_points(None,172,172,173,None),[{},{}],self.route_points(None,999,172,173,None)):
+            with self.subTest(points=points),self.assertRaises(ValueError):self.quote(route_points=points)
+        points=self.route_points(None,172,173,None);points[1]['point_id']=points[0]['point_id']
+        with self.assertRaises(ValueError):self.quote(route_points=points)
+        with self.assertRaises(ValueError):self.quote(route_points=self.route_points(None,172,173,None),optimise_order='yes')
+
+    def test_stale_middle_waypoint_unit_prevents_saving(self):
+        self.add_endpoint_units()
+        plan=self.quote(route_points=self.route_points(None,173,174,172,None))
+        with closing(sqlite3.connect(self.database)) as db,db:
+            db.execute('UPDATE maintenance_units SET revision=revision+1 WHERE id=174')
+        self.assertFalse(self.save(plan))
+        self.assertEqual(planner.trips(self.database),[])
+
     def test_map_follows_optimised_order_and_survives_save_and_provider_failure(self):
         plan=self.quote()
         points=self.map_mock.call_args.args[0]

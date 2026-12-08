@@ -4,6 +4,64 @@ let tripMapObserver = null;
 let tripMapGeneration = 0;
 let tripMapFullscreenCleanup = null;
 
+function googleJourneyLinks(plan) {
+    const points = [plan.start,...plan.stops].map(point => point.postcode+', UK');
+    const links = [];
+    // Three middle waypoints are supported even when a link opens in a mobile browser.
+    for (let index = 0; index < points.length-1; index += 4) {
+        const part = points.slice(index,index+5);
+        const url = new URL('https://www.google.com/maps/dir/');
+        url.search = new URLSearchParams({api:'1',origin:part[0],destination:part[part.length-1],travelmode:'driving'}).toString();
+        if (part.length > 2) url.searchParams.set('waypoints',part.slice(1,-1).join('|'));
+        links.push({url:url.href,from:index,to:index+part.length-1});
+    }
+    return links;
+}
+function googleJourneyShare(plan) {
+    const details = textElement('details','','trip-map-share');
+    details.append(textElement('summary','Share journey in Google Maps'));
+    const links = googleJourneyLinks(plan);
+    details.append(textElement('p',links.length > 1 ? 'This journey is split into '+links.length+' consecutive links so all stops are included on phones. Share all parts in order.' : 'Copy the journey link to share the start, stops and finish.'));
+    const message = textElement('p','','trip-share-status');
+    message.setAttribute('role','status');
+    const copy = async (value,input) => {
+        try {
+            if (!navigator.clipboard?.writeText) throw new Error();
+            await navigator.clipboard.writeText(value);
+            message.textContent = 'Journey link'+(links.length > 1 ? 's' : '')+' copied.';
+        } catch {
+            const field = document.createElement('textarea');
+            field.value = value; field.style.position = 'fixed'; field.style.opacity = '0';
+            details.append(field); field.focus(); field.select();
+            let copied = false;
+            try { copied = document.execCommand('copy'); } catch { /* The visible field also supports manual copy. */ }
+            field.remove();
+            if (!copied) { input.focus(); input.select(); }
+            message.textContent = copied ? 'Journey link'+(links.length > 1 ? 's' : '')+' copied.' : 'Select the link and copy it using your device’s copy command.';
+        }
+    };
+    let firstInput;
+    links.forEach((part,index) => {
+        const row = textElement('div','','trip-share-row');
+        const label = textElement('label',links.length > 1 ? 'Part '+(index+1)+' · route points '+part.from+'–'+part.to : 'Journey link');
+        const input = document.createElement('input');
+        input.readOnly = true; input.value = part.url; input.type = 'text';
+        label.append(input);
+        firstInput ||= input;
+        const button = textElement('button','Copy link','secondary'); button.type = 'button';
+        button.addEventListener('click',() => copy(part.url,input));
+        const open = textElement('a','Open in Google Maps'); open.href = part.url; open.target = '_blank'; open.rel = 'noopener';
+        row.append(label,button,open); details.append(row);
+    });
+    if (links.length > 1) {
+        const all = textElement('button','Copy all journey links','secondary'); all.type = 'button';
+        all.addEventListener('click',() => copy(links.map((part,index) => 'Part '+(index+1)+'/'+links.length+': '+part.url).join('\n'),firstInput));
+        details.append(all);
+    }
+    details.append(message,textElement('p','The stop order is shared. Google Maps may choose different roads and does not carry over this planner’s van height or weight restrictions.','trip-share-note'));
+    return details;
+}
+
 function disposeTripMap() {
     tripMapGeneration++;
     tripMapFullscreenCleanup?.();
@@ -91,6 +149,7 @@ function tripMapPanel(plan,{printMode = false,onReady = null} = {}) {
             ? 'The map service is temporarily unavailable. Your route, mileage and charges are still available below.'
             : 'This older trip has no saved map. New route calculations include a map preview.','trip-map-notice'));
         if (onReady) requestAnimationFrame(() => onReady(false));
+        if (!printMode) panel.append(googleJourneyShare(plan));
         return panel;
     }
     const fit = textElement('button','Show full route','secondary');
@@ -111,12 +170,13 @@ function tripMapPanel(plan,{printMode = false,onReady = null} = {}) {
     const status = textElement('p','','trip-map-status');
     status.setAttribute('role','status');
     const legend = textElement('div','','trip-map-legend');
-    for (const [symbol,label,type] of [['S','Starting point','start'],['1','Repair stops','stop'],['F','Finishing point','finish']]) {
+    for (const [symbol,label,type] of [['S','Starting point','start'],['1','Route stops','stop'],['F','Finishing point','finish']]) {
         const item = textElement('span');
         item.append(textElement('b',symbol,'trip-map-key '+type),document.createTextNode(label));
         legend.append(item);
     }
     panel.append(canvas,legend,status,textElement('p','The map follows the van’s journey. Return journeys used for charging are listed separately below. Postcodes provide estimated locations.','trip-map-caption'));
+    if (!printMode) panel.append(googleJourneyShare(plan));
     const generation = tripMapGeneration;
     requestAnimationFrame(() => {
         if (generation !== tripMapGeneration || !canvas.isConnected || (!printMode && view !== 'trips')) return;

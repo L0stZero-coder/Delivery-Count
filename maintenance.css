@@ -557,3 +557,6 @@ button.contact-remove:hover { background:#f9e4dc; }
 .trip-work-selection > p { margin-top:.6rem; }
 .trip-work-heading { display:flex; align-items:flex-start; flex-wrap:wrap; gap:.45rem; }
 .trip-work-stop { display:inline-flex; padding:.15rem .4rem; background:#e8f2f9; border:1px solid #c9dfea; border-radius:5px; color:#225f86; font-size:.6875rem; font-weight:700; white-space:nowrap; }
+.trip-route-controls { display:flex; gap:.35rem; margin:.45rem 0; }
+.trip-route-move { min-height:30px; width:34px; padding:.2rem; font-size:1rem; }
+#trip-optimise { min-height:32px; font-size:.75rem; margin:.6rem 0; }
