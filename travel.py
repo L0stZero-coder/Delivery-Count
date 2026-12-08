@@ -166,7 +166,7 @@ def save_fuel(database, values):
 
 
 def request_json(url, payload=None, api_key=None):
-    headers = {"User-Agent":"DeliveryCount/1.0", "Accept":"application/json"}
+    headers = {"User-Agent":"DeliveryCount/1.0", "Accept":"application/geo+json" if url.endswith('/geojson') else "application/json"}
     if api_key:
         headers["Authorization"] = api_key
     if payload is not None:

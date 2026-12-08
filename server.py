@@ -343,6 +343,9 @@ class Handler(BaseHTTPRequestHandler):
                   "/date-range.js": ("date-range.js", "text/javascript"),
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
                   "/van-trips.js": ("van-trips.js", "text/javascript"),
+                  "/trip-map.js": ("trip-map.js", "text/javascript"),
+                  "/vendor/leaflet/leaflet.js": ("vendor/leaflet/leaflet.js", "text/javascript"),
+                  "/vendor/leaflet/leaflet.css": ("vendor/leaflet/leaflet.css", "text/css"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
         if url.path in assets:
             filename, mime = assets[url.path]

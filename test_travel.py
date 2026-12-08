@@ -1,3 +1,4 @@
+import io
 import json
 import sqlite3
 import tempfile
@@ -12,6 +13,14 @@ import travel
 
 
 class TravelTests(unittest.TestCase):
+    def test_geojson_requests_advertise_the_matching_response_format(self):
+        for suffix,expected in (('/geojson','application/geo+json'),('','application/json')):
+            with self.subTest(suffix=suffix),patch.object(travel,'urlopen',return_value=io.BytesIO(b'{"ok":true}')) as request:
+                self.assertEqual(travel.request_json('https://example.test/route'+suffix,{'coordinates':[]},'private-test-key'),{'ok':True})
+                headers=request.call_args.args[0].headers
+                self.assertEqual(headers['Accept'],expected)
+                self.assertEqual(headers['Content-type'],'application/json')
+
     def test_mileage_legs_and_editable_rate_saved_with_issue(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "mileage.sqlite3"

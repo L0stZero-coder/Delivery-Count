@@ -37,6 +37,7 @@ function setTripMode(mode) {
     el('trip-footer-note').textContent = mode === 'plan' ? 'Charges are applied only when you save the reviewed trip.' : 'Saved charges stay linked to their issues. Reversals preserve the trip history.';
 }
 function tripEmpty(message = 'Select at least two issues in Planned repairs, choose your start and finish, then calculate the route.') {
+    disposeTripMap();
     const empty = textElement('div','','trip-placeholder');
     empty.append(textElement('span','↗','trip-placeholder-mark'),textElement('h3','Your route starts here'),textElement('p',message));
     el('trip-preview').replaceChildren(empty);
@@ -205,6 +206,7 @@ function tripDuration(seconds) {
     return (minutes >= 60 ? Math.floor(minutes/60) + 'h ' : '') + minutes%60 + 'm';
 }
 function renderVanPlan(plan,saved = null) {
+    disposeTripMap();
     vanPreview = plan;
     const fragment = document.createDocumentFragment();
     const heading = textElement('div','','trip-plan-heading');
@@ -221,7 +223,7 @@ function renderVanPlan(plan,saved = null) {
         cell.append(textElement('span',label),textElement('strong',value));
         metrics.append(cell);
     }
-    fragment.append(metrics,textElement('p','Charges at ' + formatMileageRate(plan.rate_per_mile) + '/mile. Actual journey mileage at this rate: ' + money.format(plan.actual.total_cost_pence/100) + '. The stop charges below follow the agreed return-trip rule.','trip-field-help'));
+    fragment.append(metrics,tripMapPanel(plan),textElement('p','Charges at ' + formatMileageRate(plan.rate_per_mile) + '/mile. Actual journey mileage at this rate: ' + money.format(plan.actual.total_cost_pence/100) + '. The stop charges below follow the agreed return-trip rule.','trip-field-help'));
     const timeline = textElement('ol','','trip-stops');
     const start = textElement('li','','trip-stop');
     const startText = textElement('div','','trip-stop-header');
@@ -406,6 +408,7 @@ async function openSavedVanTrips(preferredId) {
 function beforeTripViewChange(next) {
     if (vanSaving) return false;
     if (next !== 'trips') {
+        disposeTripMap();
         vanGeneration++;
         vanHistoryGeneration++;
         vanRequest?.abort();

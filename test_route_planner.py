@@ -22,6 +22,9 @@ BASE,A,B='TW5 9PR','UB2 4BD','UB3 1EZ'
 
 class RoutePlannerTests(unittest.TestCase):
     def setUp(self):
+        self.map_patch=patch.object(planner,'route_map',return_value={'geometry':{'type':'LineString','coordinates':[[-.4,51.5],[-.3,51.6]]},'stops':[]})
+        self.map_mock=self.map_patch.start()
+        self.addCleanup(self.map_patch.stop)
         self.folder=tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.database=Path(self.folder.name)/'routes.sqlite3'
@@ -70,6 +73,44 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(plan['stops'][-1]['billing']['total_miles'],20)
         self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':1000}])
         self.assertEqual(plan['total_cost_pence'],2050)
+
+    def test_map_follows_optimised_order_and_survives_save_and_provider_failure(self):
+        plan=self.quote()
+        points=self.map_mock.call_args.args[0]
+        self.assertEqual([point['postcode'] for point in points],[BASE,A,B,BASE])
+        trip=self.save(plan)
+        self.assertEqual(planner.trip(self.database,trip)['plan']['map'],plan['map'])
+        with patch.object(planner,'route_map',side_effect=ValueError('Provider unavailable')):
+            fallback=self.quote()
+        self.assertEqual(fallback['map'],{'unavailable':True})
+        self.assertEqual(fallback['total_cost_pence'],plan['total_cost_pence'])
+
+    def test_map_geometry_uses_van_restrictions_and_preserves_shared_stop_locations(self):
+        self.map_patch.stop()
+        points={BASE:[-.4,51.5],A:[-.3,51.6],B:[-.2,51.7]}
+        config={'openrouteservice_api_key':'test-key'}
+        stops=[dict(name='Depot',postcode=BASE),dict(name='First',postcode=A),dict(name='Shared',postcode=A),dict(name='Return',postcode=BASE)]
+        response={'features':[{'geometry':{'type':'LineString','coordinates':[points[BASE],points[A],points[BASE]]}}]}
+        with patch.dict(planner._map_cache,clear=True),patch.object(planner,'vehicle_config',return_value=(config,3.25,4700)),patch.object(planner.travel,'coordinates',side_effect=lambda code:points[code]),patch.object(planner.travel,'request_json',return_value=response) as request,patch.object(planner.time,'sleep'):
+            result=planner.route_map(stops,'shortest')
+            self.assertEqual(len(result['stops']),4)
+            self.assertEqual(result['stops'][1]['coordinates'],result['stops'][2]['coordinates'])
+            url,payload,key=request.call_args.args
+            self.assertTrue(url.endswith('/driving-hgv/geojson'))
+            self.assertEqual(payload['coordinates'],[points[BASE],points[A],points[BASE]])
+            self.assertEqual(payload['options']['profile_params']['restrictions'],{'height':3.25,'weight':4.7})
+            self.assertEqual(payload['preference'],'shortest')
+            self.assertEqual(planner.route_map(stops,'shortest'),result)
+            self.assertEqual(request.call_count,1)
+            self.assertNotIn('test-key',json.dumps(result))
+            with patch.dict(planner._map_cache,clear=True):
+                request.return_value={'features':[{'geometry':{'type':'LineString','coordinates':[[float('nan'),51],[-.3,51]]}}]}
+                with self.assertRaises(ValueError):planner.route_map(stops,'shortest')
+            with patch.dict(planner._map_cache,clear=True):
+                request.reset_mock()
+                zero=planner.route_map([stops[0],stops[0]],'shortest')
+                self.assertEqual(zero['geometry']['coordinates'],[points[BASE],points[BASE]])
+                request.assert_not_called()
 
     def add_endpoint_units(self):
         with closing(sqlite3.connect(self.database)) as db,db:

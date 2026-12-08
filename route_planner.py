@@ -17,6 +17,7 @@ _jobs = {}
 _lock = threading.Lock()
 _slots = threading.BoundedSemaphore(2)
 _matrix_cache = {}
+_map_cache = {}
 _routing_lock = threading.Lock()
 _last_routing_request = 0.0
 
@@ -144,6 +145,51 @@ def road_matrix(codes, preference, progress=lambda message: None):
             _matrix_cache.pop(min(_matrix_cache,key=lambda key:_matrix_cache[key][0]))
         _matrix_cache[cache_key] = (time.monotonic(),matrix)
     return matrix, {'height_m':height,'loaded_weight_kg':weight}
+
+
+def route_map(stops, preference, progress=lambda message: None):
+    """Fetch the road geometry in the reviewed visiting order, without billing detours."""
+    config, height, weight = vehicle_config()
+    codes = tuple(stop['postcode'] for stop in stops)
+    key = (codes,preference,height,weight)
+    with _lock:
+        cached = _map_cache.get(key)
+    if cached and time.monotonic()-cached[0] < 1800:
+        geometry, points = cached[1:]
+    else:
+        progress('Drawing the planned van route on the map…')
+        points = [travel.coordinates(code) for code in codes]
+        active = [points[0]]
+        for point in points[1:]:
+            if point != active[-1]:
+                active.append(point)
+        if len(active) == 1:
+            geometry = {'type':'LineString','coordinates':[active[0],active[0]]}
+        else:
+            payload = {'coordinates':active,'instructions':False,'preference':preference,
+                       'options':{'vehicle_type':'goods','profile_params':{'restrictions':{'height':height,'weight':weight/1000}}}}
+            global _last_routing_request
+            with _routing_lock:
+                time.sleep(max(0,2.0-(time.monotonic()-_last_routing_request)))
+                _last_routing_request = time.monotonic()
+                result = travel.request_json('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson',payload,config['openrouteservice_api_key'])
+            try:
+                geometry = result['features'][0]['geometry']
+                coordinates = geometry['coordinates']
+                if geometry['type'] != 'LineString' or len(coordinates) < 2 or any(
+                    not isinstance(point,list) or len(point) != 2
+                    or not all(isinstance(value,(int,float)) and math.isfinite(value) for value in point)
+                    or not -180 <= point[0] <= 180 or not -90 <= point[1] <= 90 for point in coordinates):
+                    raise ValueError()
+                geometry = {'type':'LineString','coordinates':coordinates}
+            except (KeyError,IndexError,TypeError,ValueError):
+                raise ValueError('The route map is temporarily unavailable.') from None
+        with _lock:
+            if len(_map_cache) >= 24:
+                _map_cache.pop(min(_map_cache,key=lambda item:_map_cache[item][0]))
+            _map_cache[key] = (time.monotonic(),geometry,points)
+    return {'geometry':geometry,'stops':[{'name':stop['name'],'postcode':stop['postcode'],'coordinates':point}
+                                      for stop,point in zip(stops,points)]}
 
 
 def best_order(matrix, stops, start, finish, metric='distance'):
@@ -287,6 +333,11 @@ def quote(database, values, progress=lambda message: None):
                'rate_per_mile':rate,'vehicle':vehicle,'total_cost_pence':sum(stop['billing']['total_cost_pence'] for stop in stops),
                'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops)),
                'finishing_stop_cost_pence':stops[-1]['billing']['total_cost_pence']}
+    try:
+        payload['map'] = route_map([start,*stops],preference,progress)
+    except ValueError:
+        # A map-provider failure must not discard a usable route or its reviewed costs.
+        payload['map'] = {'unavailable':True}
     quote_id = str(uuid.uuid4())
     with closing(sqlite3.connect(database)) as db, db:
         db.execute('DELETE FROM maintenance_route_quotes WHERE expires<? AND id NOT IN (SELECT quote_id FROM maintenance_route_trips)',(now().isoformat(),))
