@@ -485,6 +485,7 @@ function selectionBox(selection, id, label) {
     input.type = 'checkbox';
     input.className = 'maintenance-select';
     input.checked = selection.has(id);
+    if (selection === selectedIssues) input.dataset.issueSelection = String(id);
     input.setAttribute('aria-label', label);
     input.addEventListener('change', () => {
         if (input.checked) selection.add(id);
@@ -495,10 +496,42 @@ function selectionBox(selection, id, label) {
 }
 
 function updateSelection() {
+    for (const input of document.querySelectorAll('input[data-issue-selection]')) input.checked = selectedIssues.has(Number(input.dataset.issueSelection));
+    for (const input of document.querySelectorAll('input[data-repair-unit]')) {
+        const unit = units.find(unit => unit.id === Number(input.dataset.repairUnit));
+        if (unit) syncRepairUnitSelection(input,unit);
+    }
     el('clear-selected').hidden = !selectedUnits.size && !selectedIssues.size;
     el('export-units').textContent = selectedUnits.size ? 'Export ' + selectedUnits.size + ' units CSV' : 'Export matching units CSV';
     el('export-issues').textContent = selectedIssues.size ? 'Export ' + selectedIssues.size + ' issues CSV' : 'Export matching issues CSV';
     if (typeof updateTripSelection === 'function') updateTripSelection();
+}
+
+function syncRepairUnitSelection(input,unit) {
+    const pending = unit.issues.filter(issue => ['open','postponed'].includes(issue.status));
+    const count = pending.filter(issue => selectedIssues.has(issue.id)).length;
+    input.checked = pending.length > 0 && count === pending.length;
+    input.indeterminate = count > 0 && count < pending.length;
+}
+
+function repairUnitSelection(unit) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'maintenance-select repair-unit-select';
+    input.dataset.repairUnit = String(unit.id);
+    input.setAttribute('aria-label','Select all planned issues for '+unitLabel(unit));
+    input.title = 'Select all open and postponed issues for this unit, including issues hidden by filters.';
+    syncRepairUnitSelection(input,unit);
+    input.addEventListener('click',event => event.stopPropagation());
+    input.addEventListener('keydown',event => { if ([' ','Enter'].includes(event.key)) event.stopPropagation(); });
+    input.addEventListener('change',() => {
+        for (const issue of unit.issues.filter(issue => ['open','postponed'].includes(issue.status))) {
+            if (input.checked) selectedIssues.add(issue.id);
+            else selectedIssues.delete(issue.id);
+        }
+        updateSelection();
+    });
+    return input;
 }
 
 function populateFilters() {
@@ -643,7 +676,9 @@ function renderRepairs(resolved) {
         }
         else {
             const identity = textElement('span','','repair-unit-identity');
-            identity.append(textElement('strong',unit.details['Unit name'] || unit.details['Units number']));
+            const title = textElement('span','','repair-unit-title');
+            title.append(repairUnitSelection(unit),textElement('strong',unit.details['Unit name'] || unit.details['Units number']));
+            identity.append(title);
             const open = issues.filter(issue => issue.status === 'open').length;
             const postponed = issues.length - open;
             identity.append(textElement('span',[

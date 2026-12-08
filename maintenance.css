@@ -178,6 +178,8 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 :is(#repairs, #resolved) .repair-unit[open] > .repair-unit-summary { background:#eef6f4; border-left-color:#197562; }
 :is(#repairs, #resolved) .repair-overdue > .repair-unit-summary { border-left-color:#bf4e3b; }
 .repair-unit-identity { display:grid; gap:.4rem; min-width:0; }
+.repair-unit-title { display:flex; align-items:center; gap:.7rem; min-width:0; }
+.repair-unit-title .repair-unit-select { flex-shrink:0; margin:0; cursor:pointer; }
 .repair-unit-identity strong { font-size:.9375rem; font-weight:700; color:#153542; line-height:1.45; overflow-wrap:anywhere; }
 .repair-unit-subtitle { color:#677b85; font-size:.8125rem; line-height:1.5; }
 .repair-unit-schedule { display:grid; gap:.4rem; justify-items:end; }
