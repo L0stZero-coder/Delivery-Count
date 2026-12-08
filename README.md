@@ -41,6 +41,16 @@ Maintenance opens on Planned repairs, followed by Resolved plans, Units and M/GM
 
 In Record issue and Update issue, **Who can do it** uses the **M/GM** list. Search active Managers, General Managers and Maintenance contacts by name or phone, then choose a suggestion or press Enter to add each person as a removable tag. Multiple contacts can be assigned to one issue. Contact IDs keep assignments linked when someone is renamed or combined in M/GM. Removed contacts stay on their existing issues but cannot receive new assignments until restored. Historical assignments that do not match an M/GM contact remain saved on their issues; new assignments must come from M/GM. The Assigned to filter matches any person on an issue. The separate Staff tab and API have been removed; previously saved staff data remains in database backups.
 
+## Van trip planning
+
+In **Planned repairs**, expand units and select at least two open or postponed issues. **Plan van trip** then appears beside the other actions. Set the starting and finishing names/postcodes, driver, travel date, mileage rate (default £0.50/mile), and shortest-distance or fastest-journey preference. Selected units can be chosen as endpoints; separate warehouses can be entered by name and postcode.
+
+The planner groups issues at the same unit into one visit. Each intermediate unit is charged for its directed outward and return road legs from the previous stop. The final leg is charged one way to the finishing stop. If the finishing point is a selected unit, its selected issues receive that final-leg charge. A separate warehouse’s final-leg charge is retained against the named warehouse in the trip record and CSV. Each unit’s charge is split equally across its selected issues, with spare pennies assigned consistently so every share adds up.
+
+Review the visiting order, actual road miles/time, chargeable miles and issue shares before choosing **Save trip & apply charges**. Previewing applies no charges. Saved trip charges are added to issue travel costs and final totals, and shown in issue histories, printouts and issue CSVs. **Van trips** opens saved journeys, trip CSV downloads and the reversible charge action. Reversing a trip removes its active issue charges while preserving its history. Existing manual travel records are retained.
+
+Routes use the configured van height and loaded weight on every directed road connection. Up to 18 units can be planned in one trip. Stop order is solved exactly for up to 12 intermediate units; larger trips use a multistart improvement search. Calculations run in the background with progress updates, shared request pacing, and 30-minute road-matrix caching. Quotes expire after four hours. Saving checks issue and unit revisions in a single transaction, and repeated saves of the same quote cannot create duplicate charges. Trip records and charges are included in the existing whole-database backups.
+
 ## Managers, General Managers and unit images
 
 Unit CSV exports include **Manager number** immediately after **Manager**, and **General Manager number** immediately after **GM**, using the current contact phone numbers. These extra columns apply only to the unit CSV export.

@@ -19,6 +19,7 @@ from openpyxl.utils.cell import range_boundaries
 
 import maintenance
 import travel
+import route_planner
 
 from backup import BACKUPS
 from box_counts import count_boxes
@@ -310,6 +311,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        job = re.fullmatch(r'/api/maintenance/routes/jobs/([a-f0-9-]{36})',url.path)
+        if job:
+            result = route_planner.job(job[1])
+            self.json(200 if result else 404,result or {'error':'This calculation is no longer available. Calculate the trip again.'})
+            return
+        if url.path == '/api/maintenance/routes':
+            self.json(200,{'trips':route_planner.trips(self.server.database)})
+            return
+        saved_trip = re.fullmatch(r'/api/maintenance/routes/(\d+)',url.path)
+        if saved_trip:
+            result = route_planner.trip(self.server.database,int(saved_trip[1]))
+            self.json(200 if result else 404,{'trip':result} if result else {'error':'Trip not found.'})
+            return
         unit_photo = re.fullmatch(r"/api/maintenance/units/(\d+)/photo",url.path)
         if unit_photo:
             photo=maintenance.read_unit_photo(self.server.database,int(unit_photo[1]))
@@ -328,6 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/style.css": ("style.css", "text/css"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
+                  "/van-trips.js": ("van-trips.js", "text/javascript"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
         if url.path in assets:
             filename, mime = assets[url.path]
@@ -672,6 +687,29 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.json(503,{"error":"Could not save the unit image. Try again."})
 
+    def maintenance_route(self, operation):
+        try:
+            length = int(self.headers.get('Content-Length','0'))
+            if self.headers.get('Content-Type') != 'application/json' or not 0 < length <= 100000:
+                raise ValueError('Invalid trip request.')
+            values = json.loads(self.rfile.read(length))
+            if not isinstance(values,dict):
+                raise ValueError('Invalid trip details.')
+            if operation == 'plan':
+                self.json(202,{'job_id':route_planner.start_job(self.server.database,values)})
+            elif operation == 'save':
+                trip_id = route_planner.save(self.server.database,values)
+                self.json(200 if trip_id else 409,{'trip_id':trip_id} if trip_id else {'error':'A selected issue or unit has changed. Calculate the route again before saving.'})
+            else:
+                if type(values.get('revision')) is not int:
+                    raise ValueError('Reload the trip before reversing its charges.')
+                changed = route_planner.reverse(self.server.database,int(operation.split('/')[0]),values['revision'])
+                self.json(200 if changed else 409,{'saved':True} if changed else {'error':'This trip has already changed. Reload the trip list.'})
+        except (ValueError,UnicodeDecodeError) as error:
+            self.json(400,{'error':str(error)})
+        except sqlite3.Error:
+            self.json(503,{'error':'Could not save the trip. Try again.'})
+
     def maintenance_travel(self, operation):
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -714,6 +752,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
+        route_action = re.fullmatch(r'/api/maintenance/routes/(plan|save|\d+/reverse)',url.path)
+        if route_action:
+            self.maintenance_route(route_action[1])
+            return
         photo=re.fullmatch(r"/api/maintenance/units/(\d+)/photo",url.path)
         if photo:
             self.maintenance_unit_photo(int(photo[1]),url.query)

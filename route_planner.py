@@ -1,0 +1,396 @@
+"""Van trip optimisation, reviewed quotes and additive issue charge allocations."""
+import json
+import math
+import sqlite3
+import uuid
+import threading
+import time
+from contextlib import closing
+from datetime import datetime, timezone, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from functools import lru_cache
+
+import travel
+
+MAX_STOPS = 18
+_jobs = {}
+_lock = threading.Lock()
+_slots = threading.BoundedSemaphore(2)
+_matrix_cache = {}
+_routing_lock = threading.Lock()
+_last_routing_request = 0.0
+
+
+def initialize(db):
+    db.executescript('''
+        CREATE TABLE IF NOT EXISTS maintenance_route_quotes (
+            id TEXT PRIMARY KEY, payload TEXT NOT NULL, expires TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS maintenance_route_trips (
+            id INTEGER PRIMARY KEY, quote_id TEXT NOT NULL UNIQUE,
+            request_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+        CREATE TABLE IF NOT EXISTS maintenance_route_charges (
+            trip INTEGER NOT NULL REFERENCES maintenance_route_trips(id),
+            issue INTEGER NOT NULL REFERENCES maintenance_issues(id),
+            unit INTEGER NOT NULL REFERENCES maintenance_units(id),
+            cost_pence INTEGER NOT NULL, stop_index INTEGER NOT NULL,
+            PRIMARY KEY(trip,issue));
+        CREATE INDEX IF NOT EXISTS maintenance_route_issue ON maintenance_route_charges(issue);
+    ''')
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def vehicle_config():
+    try:
+        config = json.loads(travel.CONFIG.read_text(encoding='utf-8'))
+        vehicle = config['vehicle']
+        height, weight = float(vehicle['height_m']), float(vehicle['loaded_weight_kg'])
+        if not config['openrouteservice_api_key'] or not 0 < height < 10 or not 0 < weight < 100000:
+            raise ValueError()
+        return config, height, weight
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ValueError('Configure the van and routing key locally first.') from None
+
+
+def road_matrix(codes, preference, progress=lambda message: None):
+    """Measure directed legs with the van restrictions applied to every option.
+
+    An Euler walk batches all directed pairs into ordinary waypoint requests.
+    This uses Directions because ORS Matrix cannot apply vehicle dimensions.
+    """
+    config, height, weight = vehicle_config()
+    cache_key = (tuple(codes),preference,height,weight)
+    with _lock:
+        cached = _matrix_cache.get(cache_key)
+    if cached and time.monotonic()-cached[0] < 1800:
+        progress('Comparing the saved van road connections…')
+        return cached[1],dict(height_m=height,loaded_weight_kg=weight)
+    points = []
+    for code in codes:
+        try:
+            points.append(travel.coordinates(code))
+        except ValueError as error:
+            raise ValueError(code+': '+str(error)) from None
+    size = len(codes)
+    matrix = [[{'distance':0.0,'duration':0.0} if i == j else None for j in range(size)] for i in range(size)]
+    edges = {i:list(reversed([j for j in range(size) if j != i])) for i in range(size)}
+    stack, walk = [0], []
+    while stack:
+        if edges[stack[-1]]:
+            stack.append(edges[stack[-1]].pop())
+        else:
+            walk.append(stack.pop())
+    walk.reverse()
+    total = size * (size-1)
+    completed = 0
+    def metres(a, b):
+        lon1, lat1, lon2, lat2 = map(math.radians,(*points[a],*points[b]))
+        h = math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2
+        return 12742000 * math.asin(min(1,math.sqrt(h)))
+    batches, batch, estimate = [], [walk[0]], 0
+    for start, end in zip(walk,walk[1:]):
+        distance = metres(start,end)
+        if len(batch) >= 40 or (estimate + distance > 1800000 and len(batch) > 1):
+            batches.append(batch)
+            batch, estimate = [start], 0
+        batch.append(end)
+        estimate += distance
+    if len(batch) > 1:
+        batches.append(batch)
+    for batch in batches:
+        # Identical postcode coordinates need no network calculation.
+        active, segments = [batch[0]], []
+        for index in batch[1:]:
+            if points[index] == points[active[-1]]:
+                segments.append(None)
+            else:
+                segments.append(len(active)-1)
+                active.append(index)
+        details = []
+        if len(active) > 1:
+            progress(f'Calculating van roads: {completed} of {total} connections…')
+            payload = {
+                'coordinates':[points[index] for index in active], 'instructions':True,
+                'geometry':False, 'preference':preference,
+                'options':{'vehicle_type':'goods','profile_params':{'restrictions':{'height':height,'weight':weight/1000}}},
+            }
+            # Share a conservative request pace between simultaneous planners.
+            global _last_routing_request
+            with _routing_lock:
+                time.sleep(max(0,2.0-(time.monotonic()-_last_routing_request)))
+                _last_routing_request = time.monotonic()
+                result = travel.request_json('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv',payload,config['openrouteservice_api_key'])
+            routes = result.get('routes') or []
+            details = routes[0].get('segments',[]) if routes else []
+            if len(details) != len(active)-1:
+                raise ValueError('The routing service did not return every connection. Try a smaller trip.')
+        for start, end, segment in zip(batch,batch[1:],segments):
+            item = {'distance':0.0,'duration':0.0} if segment is None else details[segment]
+            try:
+                distance, duration = float(item['distance']), float(item['duration'])
+                if not all(math.isfinite(value) and value >= 0 for value in (distance,duration)):
+                    raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                raise ValueError('No usable van route was returned for one of the stops.') from None
+            matrix[start][end] = {'distance':distance,'duration':duration}
+            completed += 1
+    progress('Finding the best visiting order…')
+    with _lock:
+        if len(_matrix_cache) >= 24:
+            _matrix_cache.pop(min(_matrix_cache,key=lambda key:_matrix_cache[key][0]))
+        _matrix_cache[cache_key] = (time.monotonic(),matrix)
+    return matrix, {'height_m':height,'loaded_weight_kg':weight}
+
+
+def best_order(matrix, stops, start, finish, metric='distance'):
+    """Exact asymmetric fixed-endpoint path for <=12 stops; multistart search above."""
+    if not stops:
+        return [], True
+    def cost(order):
+        route = [start,*order,finish]
+        return sum(matrix[a][b][metric] for a,b in zip(route,route[1:]))
+    if len(stops) <= 12:
+        @lru_cache(maxsize=None)
+        def solve(mask,last):
+            if not mask:
+                return matrix[last][finish][metric], ()
+            options = []
+            for index, stop in enumerate(stops):
+                if mask & (1 << index):
+                    remaining, order = solve(mask ^ (1 << index),stop)
+                    options.append((matrix[last][stop][metric]+remaining,(stop,*order)))
+            return min(options)
+        return list(solve((1 << len(stops))-1,start)[1]), True
+    candidates = []
+    for first in stops:
+        order, remaining = [first], set(stops)-{first}
+        while remaining:
+            next_stop = min(remaining,key=lambda stop:(matrix[order[-1]][stop][metric],stop))
+            order.append(next_stop)
+            remaining.remove(next_stop)
+        improved = True
+        while improved:
+            improved = False
+            baseline = cost(order)
+            for a in range(len(order)-1):
+                for b in range(a+1,len(order)):
+                    trial = order[:a]+list(reversed(order[a:b+1]))+order[b+1:]
+                    if cost(trial)+0.001 < baseline:
+                        order, improved = trial, True
+                        break
+                if improved:
+                    break
+        candidates.append(order)
+    return min(candidates,key=lambda order:(cost(order),order)), False
+
+
+def split_pence(total, issue_ids):
+    ids = sorted(set(issue_ids))
+    if not ids:
+        return []
+    base, remainder = divmod(total,len(ids))
+    return [{'issue_id':issue_id,'cost_pence':base+(index < remainder)} for index,issue_id in enumerate(ids)]
+
+
+def selection(database, issue_ids):
+    if not isinstance(issue_ids,list) or not 2 <= len(issue_ids) <= 200 or any(type(value) is not int or value <= 0 for value in issue_ids):
+        raise ValueError('Select at least two open or postponed issues to plan a trip.')
+    ids = sorted(set(issue_ids))
+    if len(ids) < 2:
+        raise ValueError('Select at least two different issues to plan a trip.')
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory = sqlite3.Row
+        rows = [dict(row) for row in db.execute('''SELECT i.id,i.unit,i.revision,i.status,i.description,
+            u.details,u.revision AS unit_revision FROM maintenance_issues i
+            JOIN maintenance_units u ON u.id=i.unit WHERE i.id IN ('''+','.join('?'*len(ids))+')',ids)]
+    if len(rows) != len(ids) or any(row['status'] not in ('open','postponed') for row in rows):
+        raise ValueError('Only existing open or postponed issues can be included. Refresh your selection.')
+    groups = {}
+    for row in rows:
+        details = json.loads(row['details'])
+        label = ' · '.join(filter(None,(details.get('Units number'),details.get('Unit name')))) or 'Unit '+str(row['unit'])
+        try:
+            code = travel.postcode(details.get('Post code',''))
+        except ValueError:
+            raise ValueError(label+': add a complete postcode in Units before planning this trip.') from None
+        group = groups.setdefault(row['unit'],{'unit_id':row['unit'],'name':label,'postcode':code,'issues':[],'unit_revision':row['unit_revision']})
+        group['issues'].append({'id':row['id'],'revision':row['revision'],'description':row['description']})
+    if len(groups) > MAX_STOPS:
+        raise ValueError(f'Plan up to {MAX_STOPS} different units in one trip.')
+    return list(groups.values())
+
+
+def quote(database, values, progress=lambda message: None):
+    groups = selection(database,values.get('issue_ids'))
+    rate = str(travel.rate_value(values.get('rate_per_mile','0.50')))
+    preference = values.get('preference','shortest')
+    if preference not in ('shortest','fastest'):
+        raise ValueError('Choose shortest distance or fastest journey.')
+    start = {'name':str(values.get('start_name','Starting point')).strip(),'postcode':travel.postcode(values.get('start_postcode',''))}
+    finish = {'name':str(values.get('finish_name','Finishing point')).strip(),'postcode':travel.postcode(values.get('finish_postcode',''))}
+    if any(not point['name'] or len(point['name'])>200 for point in (start,finish)):
+        raise ValueError('Enter a starting and finishing point name of up to 200 characters.')
+    finish_id = values.get('finish_unit_id')
+    if finish_id is not None and (type(finish_id) is not int or not any(group['unit_id']==finish_id for group in groups)):
+        raise ValueError('Choose a selected unit as the finishing point, or enter a separate warehouse.')
+    held_finish = next((group for group in groups if group['unit_id']==finish_id),None)
+    if held_finish:
+        finish = {'name':held_finish['name'],'postcode':held_finish['postcode'],'unit_id':finish_id}
+    intermediate = [group for group in groups if group is not held_finish]
+    codes = list(dict.fromkeys([start['postcode'],*[group['postcode'] for group in intermediate],finish['postcode']]))
+    matrix, vehicle = road_matrix(codes,preference,progress)
+    # Different units can share a postcode; give each stop its own optimisation node.
+    nodes = [start,*intermediate,finish]
+    indexed = [[matrix[codes.index(a['postcode'])][codes.index(b['postcode'])] for b in nodes] for a in nodes]
+    order, exact = best_order(indexed,list(range(1,len(nodes)-1)),0,len(nodes)-1,'distance' if preference=='shortest' else 'duration')
+    ordered = [*map(lambda index:nodes[index],order),finish]
+    stops, actual_legs = [], []
+    previous = start
+    for index, stop in enumerate(ordered,1):
+        outbound = matrix[codes.index(previous['postcode'])][codes.index(stop['postcode'])]
+        back = matrix[codes.index(stop['postcode'])][codes.index(previous['postcode'])]
+        final = index == len(ordered)
+        distances = [outbound['distance']] if final else [outbound['distance'],back['distance']]
+        billing = travel.mileage_route([previous['postcode'],stop['postcode']] if final else [previous['postcode'],stop['postcode'],previous['postcode']],distances,rate)
+        issues = held_finish['issues'] if final and held_finish else stop.get('issues',[])
+        allocations = split_pence(billing['total_cost_pence'],[issue['id'] for issue in issues])
+        stops.append({'name':stop['name'],'postcode':stop['postcode'],'unit_id':stop.get('unit_id'),
+                      'from_name':previous['name'],'from_postcode':previous['postcode'],
+                      'final':final,'billing':billing,'allocations':allocations,
+                      'unallocated_pence':0 if allocations else billing['total_cost_pence']})
+        actual_legs.append({'from_name':previous['name'],'to_name':stop['name'],'from_postcode':previous['postcode'],
+                            'to_postcode':stop['postcode'],**outbound})
+        previous = stop
+    actual = travel.mileage_route([start['postcode'],*[stop['postcode'] for stop in stops]], [leg['distance'] for leg in actual_legs],rate)
+    payload = {'start':start,'finish':finish,'stops':stops,'groups':groups,'actual':actual,'actual_legs':actual_legs,
+               'duration_seconds':sum(leg['duration'] for leg in actual_legs),'exact_order':exact,'preference':preference,
+               'rate_per_mile':rate,'vehicle':vehicle,'total_cost_pence':sum(stop['billing']['total_cost_pence'] for stop in stops),
+               'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops)),
+               'finishing_stop_cost_pence':stops[-1]['billing']['total_cost_pence']}
+    quote_id = str(uuid.uuid4())
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute('DELETE FROM maintenance_route_quotes WHERE expires<? AND id NOT IN (SELECT quote_id FROM maintenance_route_trips)',(now().isoformat(),))
+        db.execute('INSERT INTO maintenance_route_quotes VALUES(?,?,?)',(quote_id,json.dumps(payload),(now()+timedelta(hours=4)).isoformat()))
+    return {'quote_id':quote_id,**payload}
+
+
+def save(database, values):
+    driver = str(values.get('driver','')).strip()
+    if not driver or len(driver)>200:
+        raise ValueError('Enter the driver name, up to 200 characters.')
+    trip_date = travel.valid_route_date(values.get('trip_date'))
+    try:
+        request_id = str(uuid.UUID(str(values.get('request_id',''))))
+    except ValueError:
+        raise ValueError('Reload the planner before saving.') from None
+    with closing(sqlite3.connect(database)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN IMMEDIATE')
+        existing = db.execute('SELECT id FROM maintenance_route_trips WHERE request_id=? OR quote_id=?',(request_id,values.get('quote_id'))).fetchone()
+        if existing:
+            return existing['id']
+        row = db.execute('SELECT * FROM maintenance_route_quotes WHERE id=?',(values.get('quote_id'),)).fetchone()
+        if not row or row['expires'] < now().isoformat():
+            raise ValueError('This route preview has expired. Calculate it again before saving.')
+        plan = json.loads(row['payload'])
+        for group in plan['groups']:
+            unit = db.execute('SELECT revision FROM maintenance_units WHERE id=?',(group['unit_id'],)).fetchone()
+            if not unit or unit['revision'] != group['unit_revision']:
+                return False
+            for issue in group['issues']:
+                current = db.execute('SELECT revision,status FROM maintenance_issues WHERE id=? AND unit=?',(issue['id'],group['unit_id'])).fetchone()
+                if not current or current['revision'] != issue['revision'] or current['status'] not in ('open','postponed'):
+                    return False
+        plan.update(driver=driver,trip_date=trip_date)
+        trip_id = db.execute('INSERT INTO maintenance_route_trips(quote_id,request_id,payload) VALUES(?,?,?)',(row['id'],request_id,json.dumps(plan))).lastrowid
+        for index,stop in enumerate(plan['stops'],1):
+            for allocation in stop['allocations']:
+                issue_id, amount = allocation['issue_id'],allocation['cost_pence']
+                issue = db.execute('SELECT cost_pence,parts_cost_pence,travel FROM maintenance_issues WHERE id=?',(issue_id,)).fetchone()
+                existing_cost = db.execute('''SELECT COALESCE(SUM(c.cost_pence),0) FROM maintenance_route_charges c
+                    JOIN maintenance_route_trips t ON t.id=c.trip WHERE c.issue=? AND t.active=1''',(issue_id,)).fetchone()[0]
+                if (issue['cost_pence'] or 0)+(issue['parts_cost_pence'] or 0)+travel.trip_cost(json.loads(issue['travel']) if issue['travel'] else None)+existing_cost+amount > 9007199254740991:
+                    raise ValueError('One issue’s final cost is too large.')
+                db.execute('INSERT INTO maintenance_route_charges VALUES(?,?,?,?,?)',(trip_id,issue_id,stop['unit_id'],amount,index))
+                db.execute('UPDATE maintenance_issues SET revision=revision+1 WHERE id=?',(issue_id,))
+    return trip_id
+
+
+def trips(database):
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory = sqlite3.Row
+        result = []
+        for row in db.execute('SELECT id,active,revision,created_at,payload FROM maintenance_route_trips ORDER BY id DESC LIMIT 50'):
+            record = dict(row)
+            record['plan'] = json.loads(record.pop('payload'))
+            result.append(record)
+        return result
+
+
+def trip(database, trip_id):
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute('SELECT id,active,revision,created_at,payload FROM maintenance_route_trips WHERE id=?',(trip_id,)).fetchone()
+        if not row:
+            return None
+        record = dict(row)
+        record['plan'] = json.loads(record.pop('payload'))
+        return record
+
+
+def reverse(database, trip_id, revision):
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        changed = db.execute('UPDATE maintenance_route_trips SET active=0,revision=revision+1 WHERE id=? AND revision=? AND active=1',(trip_id,revision)).rowcount
+        if not changed:
+            return False
+        db.execute('UPDATE maintenance_issues SET revision=revision+1 WHERE id IN (SELECT issue FROM maintenance_route_charges WHERE trip=?)',(trip_id,))
+    return True
+
+
+def issue_charges(db):
+    result = {}
+    for row in db.execute('''SELECT c.*,t.payload FROM maintenance_route_charges c
+        JOIN maintenance_route_trips t ON t.id=c.trip WHERE t.active=1 ORDER BY t.id DESC'''):
+        record = dict(row)
+        plan = json.loads(record.pop('payload'))
+        stop = plan['stops'][record['stop_index']-1]
+        result.setdefault(record['issue'],[]).append(record|{'driver':plan['driver'],'trip_date':plan['trip_date'],
+            'rate_per_mile':plan['rate_per_mile'],'stop':stop})
+    return result
+
+
+def start_job(database, values):
+    selection(database,values.get('issue_ids'))
+    if not _slots.acquire(blocking=False):
+        raise ValueError('Two routes are already calculating. Try again when one finishes.')
+    token = str(uuid.uuid4())
+    def update(**changes):
+        with _lock:
+            _jobs[token].update(**changes,updated=time.monotonic())
+    with _lock:
+        for old in [key for key,item in _jobs.items() if item['state'] != 'working' and time.monotonic()-item['updated']>1800]:
+            del _jobs[old]
+        _jobs[token] = {'state':'working','message':'Checking selected units and postcodes…','updated':time.monotonic()}
+    def run():
+        try:
+            plan = quote(database,values,lambda message:update(message=message))
+            update(state='ready',plan=plan,message='Route ready for review.')
+        except ValueError as error:
+            update(state='failed',message=str(error))
+        except Exception:
+            update(state='failed',message='Could not calculate this trip. Try again.')
+        finally:
+            _slots.release()
+    threading.Thread(target=run,daemon=True).start()
+    return token
+
+
+def job(token):
+    with _lock:
+        item = _jobs.get(token)
+        return {key:value for key,value in item.items() if key != 'updated'} if item else None

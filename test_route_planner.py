@@ -1,0 +1,184 @@
+import itertools
+import json
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from contextlib import closing
+from datetime import date
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler,Request,build_opener
+
+import maintenance
+import route_planner as planner
+
+BASE,A,B='TW5 9PR','UB2 4BD','UB3 1EZ'
+
+
+class RoutePlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.folder=tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.database=Path(self.folder.name)/'routes.sqlite3'
+        with closing(sqlite3.connect(self.database)) as db,db:
+            maintenance.initialize(db)
+            for unit,code in ((172,A),(173,B)):
+                details={'Units number':str(unit),'Unit name':'Unit '+str(unit),'Post code':code}
+                db.execute('INSERT INTO maintenance_units(id,unit_key,details) VALUES(?,?,?)',(unit,str(unit),json.dumps(details)))
+        self.ids=[]
+        for unit in (172,172,173):
+            self.ids.append(maintenance.save_issue(self.database,unit,None,dict(description='Repair',cost='10',request_id=str(uuid.uuid4()))))
+        self.values=dict(issue_ids=self.ids,rate_per_mile='0.50',start_name='Heston warehouse',start_postcode=BASE,
+                         finish_name='Finishing warehouse',finish_postcode=BASE,preference='shortest')
+
+    def matrix(self,codes,preference,progress):
+        distances={(BASE,A):10,(A,BASE):11,(A,B):20,(B,A):22,(BASE,B):100,(B,BASE):30}
+        matrix=[[{'distance':distances.get((start,end),0)*1609.344,'duration':distances.get((start,end),0)*60} for end in codes] for start in codes]
+        return matrix,dict(height_m=3.25,loaded_weight_kg=4700)
+
+    def quote(self,**changes):
+        with patch.object(planner,'road_matrix',side_effect=self.matrix):
+            return planner.quote(self.database,self.values|changes)
+
+    def save(self,quote,**changes):
+        return planner.save(self.database,dict(quote_id=quote['quote_id'],driver='Alex',trip_date=date.today().isoformat(),request_id=str(uuid.uuid4()))|changes)
+
+    def records(self):
+        return {issue['id']:issue for unit in maintenance.read_units(self.database) for issue in unit['issues']}
+
+    def test_optimised_order_and_previous_stop_return_billing_and_finish_ledger(self):
+        plan=self.quote()
+        self.assertEqual([stop['unit_id'] for stop in plan['stops']],[172,173,None])
+        self.assertEqual(plan['actual']['total_miles'],60)
+        self.assertEqual([stop['billing']['total_miles'] for stop in plan['stops']],[21,42,30])
+        self.assertEqual([stop['billing']['total_cost_pence'] for stop in plan['stops']],[1050,2100,1500])
+        self.assertEqual([part['cost_pence'] for part in plan['stops'][0]['allocations']],[525,525])
+        self.assertEqual(plan['stops'][-1]['unallocated_pence'],1500)
+        self.assertEqual(plan['total_cost_pence'],4650)
+        self.assertEqual(planner.split_pence(100,[8,6,7]),[{'issue_id':6,'cost_pence':34},{'issue_id':7,'cost_pence':33},{'issue_id':8,'cost_pence':33}])
+        self.assertEqual(len(self.records()[self.ids[0]]['route_charges']),0)  # Preview never applies charges.
+
+    def test_selected_finish_unit_is_held_last_and_receives_its_one_way_charge(self):
+        plan=self.quote(finish_unit_id=173,finish_name='173 · Unit 173',finish_postcode=B)
+        self.assertEqual([stop['unit_id'] for stop in plan['stops']],[172,173])
+        self.assertEqual(plan['actual']['total_miles'],30)
+        self.assertEqual(plan['stops'][-1]['billing']['total_miles'],20)
+        self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':1000}])
+        self.assertEqual(plan['total_cost_pence'],2050)
+
+    def test_atomic_save_retries_issue_totals_edits_reversal_and_backup(self):
+        plan=self.quote()
+        request_id=str(uuid.uuid4())
+        trip_id=self.save(plan,request_id=request_id)
+        self.assertEqual(self.save(plan,request_id=request_id),trip_id)
+        self.assertEqual(self.save(plan),trip_id)  # Same quote cannot create another trip either.
+        records=self.records()
+        self.assertEqual(records[self.ids[0]]['route_cost_pence'],525)
+        self.assertEqual(records[self.ids[0]]['final_cost_pence'],1525)
+        self.assertEqual(records[self.ids[-1]]['final_cost_pence'],3100)
+        self.assertTrue(maintenance.save_issue(self.database,172,self.ids[0],dict(description='Updated repair',cost='20',revision=1)))
+        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],2525)
+        backup=Path(self.folder.name)/'backup.sqlite3'
+        with closing(sqlite3.connect(self.database)) as source,closing(sqlite3.connect(backup)) as target:
+            source.backup(target)
+        self.assertEqual(planner.trips(backup),planner.trips(self.database))
+        self.assertEqual(maintenance.read_units(backup),maintenance.read_units(self.database))
+        self.assertTrue(planner.reverse(self.database,trip_id,0))
+        self.assertFalse(planner.reverse(self.database,trip_id,0))
+        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],2000)
+        self.assertEqual(self.records()[self.ids[-1]]['final_cost_pence'],1000)
+        self.assertEqual(self.records()[self.ids[0]]['route_charges'],[])
+        self.assertEqual(planner.trips(self.database)[0]['active'],0)
+
+    def test_stale_issues_units_and_expired_quotes_cannot_apply_partial_charges(self):
+        plan=self.quote()
+        with closing(sqlite3.connect(self.database)) as db,db:
+            db.execute('UPDATE maintenance_units SET revision=revision+1 WHERE id=172')
+        self.assertFalse(self.save(plan))
+        plan=self.quote()
+        maintenance.update_issue_status(self.database,self.ids[-1],dict(status='solved',solved_date=date.today().isoformat(),revision=0))
+        self.assertFalse(self.save(plan))
+        self.assertEqual(planner.trips(self.database),[])
+        self.assertTrue(all(not issue['route_charges'] for issue in self.records().values()))
+        with self.assertRaises(ValueError):self.quote()
+        with closing(sqlite3.connect(self.database)) as db,db:
+            db.execute('UPDATE maintenance_route_quotes SET expires=?',('2000-01-01',))
+        with self.assertRaises(ValueError):self.save(plan)
+
+    def test_invalid_selection_postcodes_rate_and_duplicate_issue_ids(self):
+        for changes in (dict(issue_ids=[]),dict(issue_ids=[self.ids[0]]),dict(issue_ids=[self.ids[0],self.ids[0]]),dict(issue_ids=[True,False]),dict(issue_ids=[999,998]),dict(rate_per_mile='-1'),dict(start_postcode='bad'),dict(preference='car'),dict(finish_unit_id=999)):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):self.quote(**changes)
+        plan=self.quote(issue_ids=[*self.ids,self.ids[0]])
+        self.assertEqual(len(plan['stops'][0]['allocations']),2)
+        with closing(sqlite3.connect(self.database)) as db,db:
+            db.execute("UPDATE maintenance_units SET details='{}' WHERE id=172")
+        with self.assertRaises(ValueError):self.quote()
+
+    def test_exact_order_handles_asymmetric_distances_and_matches_exhaustive_search(self):
+        matrix=[[{'distance':0 if a==b else ((a+3)*(b+7)*13)%53+1} for b in range(7)] for a in range(7)]
+        stops=[1,2,3,4,5]
+        order,exact=planner.best_order(matrix,stops,0,6)
+        def cost(path):return sum(matrix[a][b]['distance'] for a,b in zip([0,*path],[*path,6]))
+        self.assertTrue(exact)
+        self.assertEqual(cost(order),min(cost(path) for path in itertools.permutations(stops)))
+        large=[[{'distance':abs(a-b)} for b in range(15)] for a in range(15)]
+        order,exact=planner.best_order(large,list(range(1,14)),0,14)
+        self.assertFalse(exact)
+        self.assertEqual(sorted(order),list(range(1,14)))
+
+    def test_road_matrix_applies_van_limits_and_measures_both_directions(self):
+        codes=[BASE,A,B]
+        points={code:[index,index+0.1] for index,code in enumerate(codes)}
+        config={'vehicle':{'height_m':3.25,'loaded_weight_kg':4700},'openrouteservice_api_key':'test-key'}
+        calls=[]
+        def request(url,body,key):
+            calls.append(body)
+            return {'routes':[{'segments':[{'distance':(a[0]+1)*100+b[0],'duration':10+a[0]+b[0]} for a,b in zip(body['coordinates'],body['coordinates'][1:])]}]}
+        with patch.dict(planner._matrix_cache,clear=True),patch.object(planner,'vehicle_config',return_value=(config,3.25,4700)),patch.object(planner.travel,'coordinates',side_effect=lambda code:points[code]),patch.object(planner.travel,'request_json',side_effect=request):
+            matrix,vehicle=planner.road_matrix(codes,'shortest')
+            count=len(calls)
+            repeated,_=planner.road_matrix(codes,'shortest')
+            self.assertEqual(repeated,matrix)
+            self.assertEqual(len(calls),count)
+        for a,b in itertools.permutations(range(3),2):self.assertEqual(matrix[a][b]['distance'],(a+1)*100+b)
+        for call in calls:
+            self.assertTrue(call['instructions'])  # ORS omits per-leg segments without instructions.
+            self.assertEqual(call['options']['profile_params']['restrictions'],{'height':3.25,'weight':4.7})
+            self.assertEqual(call['preference'],'shortest')
+            self.assertLessEqual(len(call['coordinates']),50)
+        self.assertEqual(vehicle['loaded_weight_kg'],4700)
+
+    def test_http_background_quote_save_and_reversal(self):
+        from server import Handler
+        with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server,patch.object(planner,'road_matrix',side_effect=self.matrix):
+            server.database=self.database
+            worker=threading.Thread(target=server.serve_forever);worker.start()
+            opener=build_opener(ProxyHandler({}));base=f'http://127.0.0.1:{server.server_port}'
+            def get(path):
+                with opener.open(base+path) as response:return json.load(response)
+            def post(path,values):
+                with opener.open(Request(base+path,data=json.dumps(values).encode(),headers={'Content-Type':'application/json'})) as response:return json.load(response)
+            try:
+                job=post('/api/maintenance/routes/plan',self.values)
+                deadline=time.monotonic()+3
+                while time.monotonic()<deadline:
+                    result=get('/api/maintenance/routes/jobs/'+job['job_id'])
+                    if result['state']!='working':break
+                    time.sleep(.02)
+                self.assertEqual(result['state'],'ready')
+                trip=post('/api/maintenance/routes/save',dict(quote_id=result['plan']['quote_id'],driver='Alex',trip_date=date.today().isoformat(),request_id=str(uuid.uuid4())))
+                self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],525)
+                self.assertEqual(get('/api/maintenance/routes')['trips'][0]['id'],trip['trip_id'])
+                self.assertEqual(get('/api/maintenance/routes/'+str(trip['trip_id']))['trip']['id'],trip['trip_id'])
+                post(f"/api/maintenance/routes/{trip['trip_id']}/reverse",dict(revision=0))
+                self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],0)
+            finally:
+                server.shutdown();worker.join()
+
+
+if __name__=='__main__':unittest.main()

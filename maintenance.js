@@ -116,6 +116,8 @@ function openIssue(unit = null, issue = null) {
         el(file.kind === 'invoice' ? 'invoice-attachments' : 'issue-attachments').append(li);
     }
     el('issue-description').value = numberIssueLines(issue?.description || '');
+    el('issue-route-charge-note').hidden = !issue?.route_charges?.length;
+    el('issue-route-charge-note').textContent = issue?.route_charges?.length ? 'Saved van trip charges: ' + money.format(issue.route_cost_pence/100) + '. These are included in the final total and managed in Van trips.' : '';
     updateFinalCost();
     issueAssignees = assigneeEntries(issue);
     el('issue-assignee').value = '';
@@ -331,6 +333,7 @@ function renderUnits() {
             }
             item.append(metadata);
             if (issue.travel) item.append(travelDetails(issue.travel));
+            for (const charge of issue.route_charges || []) item.append(routeChargeDetails(charge));
             if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 item.append(textElement('div', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
@@ -494,6 +497,7 @@ function updateSelection() {
     el('clear-selected').hidden = !selectedUnits.size && !selectedIssues.size;
     el('export-units').textContent = selectedUnits.size ? 'Export ' + selectedUnits.size + ' units CSV' : 'Export matching units CSV';
     el('export-issues').textContent = selectedIssues.size ? 'Export ' + selectedIssues.size + ' issues CSV' : 'Export matching issues CSV';
+    if (typeof updateTripSelection === 'function') updateTripSelection();
 }
 
 function populateFilters() {
@@ -694,6 +698,7 @@ function renderRepairs(resolved) {
             }
             content.append(info);
             if (issue.travel) content.append(travelDetails(issue.travel));
+            for (const charge of issue.route_charges || []) content.append(routeChargeDetails(charge));
             if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 content.append(textElement('p', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
@@ -1070,7 +1075,7 @@ el('export-issues').addEventListener('click', () => {
         issue.travel?.driver || '', issue.travel?.trip_date || '', issue.travel ? tripPostcodes(issue.travel)[0] : '',
         issue.travel ? tripPostcodes(issue.travel).slice(1,-1).join('; ') : '', issue.travel ? tripPostcodes(issue.travel).at(-1) : '',
         issue.travel ? tripMiles(issue.travel) : '', issue.travel?.rate_per_mile ?? '',
-        issue.travel ? (tripCost(issue.travel) / 100).toFixed(2) : '', issue.travel ? travelLegDescription(issue.travel) : '', issue.travel?.price_per_litre || '',
+        issue.travel || issue.route_charges?.length ? (issue.travel_cost_pence/100).toFixed(2) : '', [issue.travel ? travelLegDescription(issue.travel) : '',...(issue.route_charges || []).map(charge => 'Van trip #' + charge.trip + ': ' + money.format(charge.cost_pence/100))].filter(Boolean).join('; '), issue.travel?.price_per_litre || '',
         issue.attachments.map((file) => file.name).join('; '),
     ]));
 });
@@ -1089,6 +1094,7 @@ function printUnit(unit) {
         item.append(textElement('p','Raised ' + showDate(issue.raised_date || issue.created_at) + ' · Planned ' + showDate(issue.planned_date) + ' · Resolved ' + showDate(issue.solved_date)));
         item.append(textElement('p',[issue.contractor,issue.contractor_contact,issueCostText(issue)].filter(Boolean).join(' · ')));
         if (issue.travel) item.append(textElement('p',travelDescription(issue.travel)),textElement('p',travelLegDescription(issue.travel)));
+        for (const charge of issue.route_charges || []) item.append(textElement('p','Van trip #' + charge.trip + ' · ' + showDate(charge.trip_date) + ' · ' + charge.driver + ' · Issue share ' + money.format(charge.cost_pence/100)));
         item.append(textElement('p',issue.attachments.map((file) => file.name).join(', ')));
         output.append(item);
     }
@@ -1300,7 +1306,7 @@ function updateFinalCost() {
     el('issue-parts-total').textContent = incomplete ? 'Not set' : money.format(total / 100);
     const travelPence = travelCost();
     const travelIncomplete = el('include-travel').checked && travelPence == null;
-    el('issue-final-cost').textContent = incomplete || travelIncomplete ? 'Not set' : money.format((repair + total + (travelPence || 0)) / 100);
+    el('issue-final-cost').textContent = incomplete || travelIncomplete ? 'Not set' : money.format((repair + total + (travelPence || 0) + (editing?.issue?.route_cost_pence || 0)) / 100);
     el('travel-miles').textContent = travelQuote ? tripMiles(travelQuote).toLocaleString('en-GB', {maximumFractionDigits:3}) + ' miles' : 'Not calculated';
     el('travel-charge').textContent = travelPence == null ? 'Not calculated' : money.format(travelPence / 100);
 }
@@ -1317,7 +1323,7 @@ function issueCostText(issue) {
     if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
     if (issue.parts?.length) values.push('Parts: ' + issue.parts.map(partDescription).join('; '));
     if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
-    if (issue.travel) values.push('Travel ' + money.format(tripCost(issue.travel) / 100));
+    if (issue.travel || issue.route_charges?.length) values.push('Travel ' + money.format(issue.travel_cost_pence / 100));
     if (issue.parts_incomplete) values.push('Total not set — missing part cost');
     if (issue.final_cost_pence != null) values.push('Total ' + money.format(issue.final_cost_pence / 100));
     return values.join(' · ');
@@ -1432,6 +1438,17 @@ function travelDetails(trip) {
     details.append(textElement('summary','Travel · ' + money.format(tripCost(trip)/100) + ' · ' + trip.driver));
     details.append(textElement('p',travelDescription(trip),'issue-meta'));
     if (trip.legs) details.append(routeTable(trip));
+    return details;
+}
+function routeChargeDetails(charge) {
+    const details = textElement('details','','saved-route-charge');
+    details.append(textElement('summary','Van trip #' + charge.trip + ' · ' + money.format(charge.cost_pence/100)));
+    details.append(textElement('p',showDate(charge.trip_date) + ' · Driver ' + charge.driver));
+    details.append(textElement('p',(charge.stop.final ? 'Final leg from ' : 'Return trip from ') + charge.stop.from_name + ' to ' + charge.stop.name + '. Unit charge ' + money.format(charge.stop.billing.total_cost_pence/100) + ' at ' + formatMileageRate(charge.rate_per_mile) + '/mile. This issue’s share: ' + money.format(charge.cost_pence/100) + '.'));
+    const button = textElement('button','View trip','secondary');
+    button.type = 'button';
+    button.addEventListener('click',() => openSavedVanTrips(charge.trip));
+    details.append(button);
     return details;
 }
 function renderTravelBreakdown() {
@@ -1915,7 +1932,7 @@ el('add-assignee').addEventListener('click', () => { addAssignee(); el('issue-as
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
-    return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
+    return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || el('van-trip-dialog').open || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
 }
 
 async function refreshMaintenance() {

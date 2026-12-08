@@ -2,6 +2,7 @@
 import csv
 import travel
 import assignees
+import route_planner
 import hashlib
 from decimal import Decimal, InvalidOperation
 import json
@@ -62,6 +63,7 @@ def initialize(db):
         );
     """)
     expand_contact_roles(db)
+    route_planner.initialize(db)
     additions = {
         "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT"},
         "maintenance_issues": {
@@ -273,6 +275,7 @@ def read_units(database):
             attachments.setdefault(row["issue"], []).append(dict(row))
         issues = {}
         photos = {row["unit"]:dict(row) for row in db.execute("SELECT unit,name,mime,digest,revision,length(content) AS size FROM maintenance_unit_photos")}
+        charges = route_planner.issue_charges(db)
         for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
             record = dict(row)
             record["assignees"] = assignees.issue_names(record)
@@ -280,10 +283,12 @@ def read_units(database):
             record["assignee_contact_ids"] = assignees.issue_ids(record)
             record["raised_date"] = record["raised_date"] or record["created_at"][:10]
             record["travel"] = json.loads(record["travel"]) if record["travel"] else None
-            record["travel_cost_pence"] = travel.trip_cost(record["travel"])
+            record["route_charges"] = charges.get(record['id'],[])
+            record["route_cost_pence"] = sum(charge['cost_pence'] for charge in record['route_charges'])
+            record["travel_cost_pence"] = travel.trip_cost(record["travel"]) + record['route_cost_pence']
             record["parts"] = json.loads(record["parts"]) if record["parts"] is not None else legacy_parts(record)
             record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
-            record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"]) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"]
+            record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"] and not record['route_charges']) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"]
             issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
         return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]), "photo":photos.get(row["id"]),
                  "issues": issues.get(row["id"], [])}
@@ -385,6 +390,10 @@ def save_issue(database, unit_id, issue_id, values):
             if not old or old[0]!=values.get("revision"):
                 return False
             previous={"assigned_to":old[1],"assignees":old[2],"assignee_contact_ids":old[3]}
+            route_cost = db.execute('''SELECT COALESCE(SUM(c.cost_pence),0) FROM maintenance_route_charges c
+                JOIN maintenance_route_trips t ON t.id=c.trip WHERE c.issue=? AND t.active=1''',(issue_id,)).fetchone()[0]
+            if (parts_cost or 0)+(cost_pence or 0)+travel.trip_cost(trip)+route_cost > 9007199254740991:
+                raise ValueError('The final cost is too large.')
         names,contact_ids=assignees.resolve(db,names,values.get("assignee_contact_ids"),previous)
         assigned="; ".join(names)
         fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json,json.dumps(names),json.dumps(contact_ids))

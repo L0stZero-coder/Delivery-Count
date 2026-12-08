@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unit maintanance · Delivery Count</title>
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/maintenance.css">
-<script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script></head>
+<script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/van-trips.js" defer></script></head>
 <body>
 <header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/maintenance" aria-current="page">Unit maintanance</a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
 <main class="wrap">
@@ -16,7 +16,7 @@
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
 <button id="view-repairs" aria-pressed="true">Planned repairs</button><button id="view-resolved" aria-pressed="false">Resolved plans</button><button id="view-units" aria-pressed="false">Units</button><button id="view-contacts" aria-pressed="false">M/GM</button></div>
-<div id="maintenance-report-actions" class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
+<div id="maintenance-report-actions" class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="plan-van-trip" type="button" class="trip-plan-button" hidden>Plan van trip</button><button id="saved-van-trips" type="button" class="secondary">Van trips</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section id="maintenance-unit-filters" class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
 <label>Issue status<select data-multi-filter id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Resolved issues</option></select></label>
@@ -107,6 +107,7 @@
 </section>
 <section class="travel-section" aria-label="Travel charges">
 <h3>Travel</h3>
+<p id="issue-route-charge-note" class="trip-charge-note" hidden></p>
 <label class="travel-toggle"><input id="include-travel" type="checkbox">Include van travel charges</label>
 <div id="travel-fields" hidden>
 <p class="issue-meta">Enter the journey in travel order. Distances update automatically after you finish entering the postcodes.</p>
@@ -166,4 +167,28 @@
 </form></dialog>
 <dialog id="contact-status-dialog" aria-labelledby="contact-status-title"><h2 id="contact-status-title">Remove contact?</h2><p id="contact-status-description"></p>
 <p id="contact-status-message" role="status"></p><div class="issue-actions"><button id="contact-status-cancel" type="button" class="secondary">Cancel</button><button id="contact-status-save" type="button">Remove contact</button></div></dialog>
+<dialog id="van-trip-dialog" aria-labelledby="van-trip-title">
+<div class="trip-header"><div><p class="trip-eyebrow">FLEET OPERATIONS</p><h2 id="van-trip-title">Van trip planner</h2><p>Plan the journey. Review every stop. Assign the charges.</p></div><button id="trip-close" type="button" class="secondary">Close</button></div>
+<div class="trip-nav"><div role="group" aria-label="Trip view"><button id="trip-view-plan" type="button" aria-pressed="true">Plan a trip</button><button id="trip-view-saved" type="button" aria-pressed="false">Saved trips</button></div><span id="trip-selection-note"></span></div>
+<p id="trip-message" role="status"></p>
+<div class="trip-workspace">
+<aside id="trip-controls" class="trip-controls"><h3>Journey setup</h3>
+<form id="trip-form">
+<label>Starting point<input id="trip-start-name" list="trip-unit-options" maxlength="200" placeholder="Search a unit or enter a warehouse name" required></label>
+<label>Starting postcode<input id="trip-start-postcode" maxlength="10" autocomplete="postal-code" required></label>
+<label>Finishing point<input id="trip-finish-name" list="trip-unit-options" maxlength="200" placeholder="Search a selected unit or enter a warehouse name" required></label>
+<label>Finishing postcode<input id="trip-finish-postcode" maxlength="10" autocomplete="postal-code" required></label>
+<p class="trip-field-help">Choose a selected unit to finish there, or enter a warehouse name and postcode. The finishing stop is charged for the final leg.</p>
+<datalist id="trip-unit-options"></datalist>
+<div class="trip-form-pair"><label>Driver<input id="trip-driver" list="trip-driver-options" maxlength="200" required></label><label>Travel date<input id="trip-date" type="date" required></label></div><datalist id="trip-driver-options"></datalist>
+<div class="trip-form-pair"><label>Charge per mile (£)<input id="trip-rate" type="number" min="0" max="100" step="0.001" required></label><label>Route preference<select id="trip-preference"><option value="shortest">Shortest distance</option><option value="fastest">Fastest journey</option></select></label></div>
+<button id="trip-calculate" type="submit">Calculate best route</button></form>
+<details class="trip-work-selection"><summary id="trip-work-summary">Selected work</summary><ul id="trip-work-list"></ul></details>
+<p class="trip-billing-rule">Each repair stop is charged for the journey from the previous stop and back. Issues at the same unit share that charge equally. A separate warehouse’s finishing charge stays against that warehouse in the saved trip.</p>
+</aside>
+<aside id="trip-history" class="trip-controls" hidden><h3>Saved van trips</h3><p class="trip-field-help">Review journeys and the charges applied to each issue.</p><div id="trip-history-list"></div></aside>
+<article id="trip-preview" class="trip-preview" aria-label="Route and charge preview"><div class="trip-placeholder"><span class="trip-placeholder-mark">↗</span><h3>Your route starts here</h3><p>Select at least two issues in Planned repairs, choose your start and finish, then calculate the route.</p></div></article>
+</div>
+<div class="trip-footer"><span id="trip-footer-note">Charges are applied only when you save the reviewed trip.</span><div><button id="trip-export" type="button" class="secondary" hidden>Download trip CSV</button><button id="trip-save" type="button" hidden>Save trip &amp; apply charges</button></div></div>
+</dialog>
 </body></html>
