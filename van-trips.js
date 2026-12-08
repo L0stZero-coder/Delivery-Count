@@ -390,7 +390,8 @@ function renderVanPlan(plan,saved = null) {
         cell.append(textElement('span',label),textElement('strong',value));
         metrics.append(cell);
     }
-    fragment.append(metrics,tripMapPanel(plan),textElement('p','Charges at ' + formatMileageRate(plan.rate_per_mile) + '/mile. Actual journey mileage at this rate: ' + money.format(plan.actual.total_cost_pence/100) + '. The stop charges below follow the agreed return-trip rule.','trip-field-help'));
+    const shareVersion = saved ? 'trip-'+saved.id+'-revision-'+(saved.revision || 0) : plan.quote_id ? 'preview-'+plan.quote_id : '';
+    fragment.append(metrics,tripMapPanel(plan,{shareVersion}),textElement('p','Charges at ' + formatMileageRate(plan.rate_per_mile) + '/mile. Actual journey mileage at this rate: ' + money.format(plan.actual.total_cost_pence/100) + '. The stop charges below follow the agreed return-trip rule.','trip-field-help'));
     const timeline = textElement('ol','','trip-stops');
     const start = textElement('li','','trip-stop');
     const startText = textElement('div','','trip-stop-header');
