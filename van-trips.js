@@ -49,12 +49,18 @@ function tripEmpty(message = 'Select work in Planned repairs, choose your start 
 function renderTripWork() {
     const entries = tripSelectedIssues();
     const chosenUnits = [...new Map(entries.map(({unit}) => [unit.id,unit])).values()];
+    const routeStops = !vanCalculating && vanQuote ? vanQuote.stops : [];
+    if (routeStops.length) chosenUnits.sort((a,b) => routeStops.findIndex(stop => stop.unit_id === a.id)-routeStops.findIndex(stop => stop.unit_id === b.id));
     el('trip-selection-note').textContent = entries.length + ' selected '+(entries.length === 1 ? 'issue' : 'issues')+' · ' + chosenUnits.length + (chosenUnits.length === 1 ? ' unit' : ' units');
     el('trip-work-summary').textContent = 'Selected work · ' + entries.length + (entries.length === 1 ? ' issue' : ' issues');
     const list = document.createDocumentFragment();
     for (const unit of chosenUnits) {
         const item = textElement('li');
-        item.append(textElement('strong',unitLabel(unit)),textElement('small',unit.details['Post code'] || 'Postcode not added'));
+        const heading = textElement('div','','trip-work-heading');
+        const stopIndex = routeStops.findIndex(stop => stop.unit_id === unit.id);
+        if (stopIndex >= 0) heading.append(textElement('span','Stop '+(stopIndex+1)+(routeStops[stopIndex].final ? ' · Finish (F)' : ''),'trip-work-stop'));
+        heading.append(textElement('strong',unitLabel(unit)));
+        item.append(heading,textElement('small',unit.details['Post code'] || 'Postcode not added'));
         for (const {issue} of entries.filter(entry => entry.unit.id === unit.id)) {
             const row = textElement('div','','trip-work-issue');
             const description = textElement('span','Issue #'+issue.id+' · '+issue.description);
@@ -120,6 +126,7 @@ function invalidateVanQuote() {
     if (vanQuote) {
         vanQuote = null;
         tripEmpty('Journey details changed. Calculate the route again to review updated charges.');
+        renderTripWork();
         tripMessage('Calculate again to update the route and charges.');
     }
 }
