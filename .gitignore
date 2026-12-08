@@ -5,6 +5,7 @@ __pycache__/
 /dist/
 /NETLIFY-UPLOAD/
 /NETLIFY-UPLOAD.zip
+/node_modules/
 /.netlify/
 .env
 .env.*

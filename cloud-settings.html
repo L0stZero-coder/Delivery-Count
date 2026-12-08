@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en-GB">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud settings · Delivery Count</title>
+<link rel="stylesheet" href="/style.css"><script src="/api-client.js" defer></script><script src="/cloud-settings.js" defer></script></head>
+<body><header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/maintenance">Unit maintanance</a><a class="nav-link" href="/dispatch">Dispatch Tasks</a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
+<main class="wrap"><section class="hero"><p class="eyebrow">SYSTEM MANAGEMENT</p><h1>Cloud settings</h1><p>Shared records, secure file storage and backups hosted on Netlify.</p></section>
+<p id="cloud-message" role="status" aria-live="polite"></p>
+<div class="delivery-overview">
+<section class="card"><h2>Move existing PC records</h2><p id="migration-state">Checking migration status…</p><p>Select all numbered migration ZIP parts created by the export tool. Records become available together after every part is verified. Existing cloud records cannot be overwritten.</p>
+<form id="migration-form"><label>Private migration files<input id="migration-files" type="file" accept=".zip" multiple required></label><button id="migrate">Import existing records</button></form><p id="migration-message" role="status"></p></section>
+<section class="card"><h2>Van routing</h2><p id="routing-state">Checking routing service…</p><p>The routing key is stored privately. Routes use the van’s 3.25 m height and 4,700 kg loaded weight.</p><form id="routing-form"><label>Openrouteservice API key<input id="routing-key" type="password" autocomplete="off" maxlength="500" required></label><button>Save routing key</button></form><p id="routing-message" role="status"></p></section>
+</div>
+<section class="card"><h2>Automatic backups</h2><p>Saved in <strong>Netlify Blobs / delivery-files / backups</strong>. The scheduler checks hourly and creates a snapshot every 4 days. Photos, videos and invoices are retained as immutable files referenced by each snapshot.</p><button id="backup">Create backup now</button><p id="backup-message" role="status"></p><ul id="backups"></ul></section>
+</main></body></html>

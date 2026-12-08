@@ -5,9 +5,11 @@
 [build.environment]
   NODE_VERSION = "24"
 
-[[edge_functions]]
-  function = "gateway"
-  path = "/*"
+[functions]
+  node_bundler = "esbuild"
+
+[server]
+  region = "fra"
 
 [[redirects]]
   from = "/maintenance"
@@ -32,6 +34,11 @@
 [[redirects]]
   from = "/trip-print"
   to = "/trip-print.html"
+  status = 200
+
+[[redirects]]
+  from = "/cloud-settings"
+  to = "/cloud-settings.html"
   status = 200
 
 [[headers]]

@@ -1,74 +1,48 @@
-# Netlify deployment
+# Run the complete application on Netlify
 
-The GitHub repository supports Netlify for the website and a persistent Python service for the API/database. Connecting GitHub deploys the website code; it does not run `server.py` or copy your local database. Do not publish the repository folder directly or use a catch-all `/* /index.html 200` rule for the API.
+The cloud version runs JavaScript on **Netlify Server**, stores shared records in **Netlify Database (Postgres)** and saves photos, videos, invoices and backups in **Netlify Blobs**. It does not need a running PC, a Python host, DELIVERY_API_URL, DELIVERY_API_TOKEN or the old gateway login variables. The original Python/SQLite application remains available locally.
 
-## Website settings
+## Deploy the source
 
-To prepare a clean folder for upload, run `node scripts/package-netlify.mjs`. It creates **NETLIFY-UPLOAD**, containing the website source, prebuilt assets, Netlify configuration and gateway code. Upload the whole folder while signed in to Netlify so it can run the configured build, or use the already connected GitHub repository. Uploading the prebuilt `dist` folder alone publishes only static files and does not build the gateway. See [Netlify's upload/deploy options](https://docs.netlify.com/deploy/create-deploys/).
+Use a Netlify project with Netlify Server available and a credit-based plan supporting Netlify Database. Keep the project **private**, or use **Netlify team-login protection**. The API requires authenticated Netlify user context and fails closed if the project is made public. Access is shared by people allowed to view that private project; this application does not add separate staff permission roles.
 
-The upload package does not remove the one-time backend requirement. The message **Netlify backend setup is incomplete** means the Python service connection and access settings have not been configured in that Netlify project. A different folder or a new upload does not supply those values automatically.
+Build settings are included in netlify.toml:
 
-Use the existing Netlify site connected to this GitHub repository:
-
-- Branch: `main`
-- Base directory: repository root (leave blank)
+- Node: **24**
 - Build command: `node scripts/build-netlify.mjs`
 - Publish directory: `dist`
+- Server entry: `netlify/server/index.mjs`
+- Database migration: `netlify/database/migrations/202612080001_native_backend/migration.sql`
 
-`netlify.toml` includes these settings, the named page routes and the Edge Function API gateway. Use a deployment that runs the configured build so Netlify also builds the gateway. The generated `dist` folder contains only website assets and a JSON fallback for unavailable API routes. SQLite databases, uploads, Python source and routing keys are excluded.
+The @netlify/database dependency triggers database provisioning and migrations during Netlify's build. Netlify supplies database and Blobs credentials. Never copy credentials into frontend files. Normal Netlify account usage and credit limits apply.
 
-In **Project configuration → Environment variables**, set these variables with a scope that includes **Functions**, then redeploy:
+Connect this repository and deploy the branch containing the native backend, or run `node scripts/package-netlify.mjs` and upload the **whole NETLIFY-UPLOAD source folder while signed in** using Netlify's source-upload flow. A static-only deploy of dist cannot run an API. An authenticated CLI deployment can use `netlify deploy --build --prod`. Anonymous drag-and-drop hosting of prebuilt files is insufficient.
 
-| Variable | Value |
-| --- | --- |
-| `DELIVERY_API_URL` | Public HTTPS backend origin, for example `https://your-backend.example.com`; no `/api` suffix |
-| `DELIVERY_API_TOKEN` | A random secret of at least 32 characters; the same value on the backend |
-| `DELIVERY_SITE_USERNAME` | Your chosen website login name |
-| `DELIVERY_SITE_PASSWORD` | Your chosen website password, at least 12 characters |
+The native build has no API-to-HTML redirect or static JSON fallback intercepting the server. Missing API routes return JSON. The client handles HTML errors without showing a JSON parser exception. Large files use 3 MB chunks; workbook imports and route calculations run as durable jobs.
 
-The site login protects the shared records; the backend token is sent only between Netlify and Python. Neither is included in the browser files. Generate the API token locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and save it in the environment settings, never in GitHub.
+## Move existing PC records
 
-If the site already uses **Netlify-enforced visitor authentication**, you can set `DELIVERY_SITE_AUTH=netlify` instead of adding the username/password pair. Keep the platform's visitor protection enabled for production, previews and branch deploys using this setting. This is an explicit choice to use Netlify's existing access control; do not set it on an unprotected site. `dispatch-wye.netlify.app` was returning a Netlify Login Redirect when checked, so access is needed to verify its deployed pages.
+The public code package contains **no private database, attachments or API keys**. Existing records need a separate one-time migration:
 
-If the backend is not configured, the website can still load, but API requests return a clear JSON setup message. The app does not pretend that records have loaded or saved. Authentication pages, upstream HTML errors, redirects and connection failures cannot be treated as valid delivery JSON.
+1. On the source PC, run `.venv/Scripts/python.exe scripts/export-netlify.py`. It takes a consistent snapshot without changing the original. Private ZIP parts are saved under data/netlify-migration/<timestamp>.
+2. Sign in to the cloud website, open **Cloud settings**, and select **all** numbered ZIP parts. Keep the page open. If interrupted, select the same parts again; checksums make retries safe.
+3. Import is allowed only into an empty business database. Records become available in one transaction after all files have been verified. Existing cloud work cannot be overwritten.
+4. Check delivery totals, units, contacts, issues, attachments and trip charges before switching staff. Avoid concurrent PC/cloud edits during the switch; these become separate databases after migration.
 
-## Persistent backend
+Never put migration ZIP files in GitHub, dist or NETLIFY-UPLOAD. Migration retains IDs, revisions, assignments, Dispatch mappings, delivery activity, saved trips, allocations and trip versions. Expired route quotes can be recalculated.
 
-Run the included Python service on a host that supports a long-running process, an HTTPS endpoint and persistent storage. The included Dockerfile is one deployment option. Mount a persistent volume at `/var/lib/delivery-count`, writable by UID 10001. Use one backend instance, because route jobs run in that instance's memory.
+## Routing key
 
-Set:
+Use **Cloud settings > Van routing** to store the existing Openrouteservice key privately, or set OPENROUTESERVICE_API_KEY in the server environment. The settings API never returns the key. Routing retains the 3.25 m height / 4,700 kg loaded weight restrictions. Rates remain editable. Other features work without a routing key.
 
-| Backend variable | Value |
-| --- | --- |
-| `DELIVERY_CLOUD_MODE` | `1` (already set in Docker) |
-| `DELIVERY_API_TOKEN` | The same random secret configured in Netlify |
-| `DELIVERY_DATA_DIR` | Persistent data directory; Docker defaults to `/var/lib/delivery-count` |
-| `PORT` | Listening port assigned by the host; defaults to `8765` |
-| `OPENROUTESERVICE_API_KEY` | Your existing routing key, stored as a backend secret |
-| `DELIVERY_BACKUP_INTERVAL_DAYS` | `4` (already set in Docker) |
+## Backups
 
-Start command without Docker: `python server.py`. Health-check path: `/healthz`. All `/api` paths require the server token in cloud mode. Invalid/missing tokens prevent backend access. Routing retains the configured 3.25 m height, 4,700 kg loaded weight and Heston base when the routing key is supplied through the environment. An existing `travel-settings.json` in the persistent data directory can provide those settings instead.
+An hourly scheduled function checks whether 96 hours have passed since the latest completed backup. A database lock prevents duplicate overlapping backups. Production deploys run the schedule; previews do not. **Cloud settings** lists the storage path, recent backups, a manual backup button and downloads.
 
-Backups use SQLite's consistent snapshot API, are checked for integrity, and go to `data-directory/backups`. The cloud backup worker checks on startup and hourly, backing up when the last backup is at least four days old. `DELIVERY_BACKUP_DIR` can override the destination. The existing PC service and its Windows backup task retain their defaults.
+Snapshots contain records and immutable attachment references. Referenced photos, videos and invoices remain in the same private Blobs store; they are not embedded in downloaded JSON gzip files. Retain that store with the snapshots. This is a cloud recovery snapshot, not a self-contained offline archive. Do not delete referenced blobs. Backups are retained; monitor storage usage.
 
-### Use the existing PC as the backend
+## Verify
 
-Netlify cannot reach `localhost`, `192.168.x.x` or another private Wi-Fi address. A secured public HTTPS tunnel or equivalent reachable server endpoint is required. Do not point `DELIVERY_API_URL` at a Wi-Fi address.
+Run `node --test test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs` and the existing Python tests. After deployment, sign in and check /api/status reports netlify-native. Verify imports/replacement, CSV downloads, photos/videos, issue updates, Dispatch and trip save/edit/reversal. Check the scheduled backup function exists and run it from the Functions page.
 
-To retain the existing local website on port 8765, run a separate token-protected Python process on port 8766 against the same database, and point the HTTPS tunnel at that process. Set `DELIVERY_CLOUD_MODE=1` and `DELIVERY_API_TOKEN` for that process only. This keeps the normal local service available while protecting the internet-facing API. The PC and tunnel must stay running. A permanent tunnel URL is preferable to a temporary URL that changes on restart.
-
-### Keep the existing records when moving to a server
-
-Run `python backup.py` on the PC. Its printed SQLite backup path contains deliveries, unit images, issue attachments, contact records, saved trips and Dispatch tasks. Stop the destination backend, place that backup at its persistent data directory as `deliveries.sqlite3`, and restart it. Keep routing secrets in the backend environment or its private configuration. GitHub and the Netlify build deliberately do not upload your local data. Decide which database is the shared source before switching users to the hosted website.
-
-## Verification
-
-1. The backend `/healthz` responds with `{"status":"ok"}`.
-2. The backend rejects `/api/history` without its server token.
-3. Redeploy Netlify after setting the environment variables.
-4. Sign in to the website and confirm delivery history, maintenance and Dispatch show the existing data.
-5. Test an import and an attachment using a test delivery/issue, then check a saved trip and video playback.
-
-The gateway streams workbook and attachment bodies instead of encoding them inside a serverless JSON request. It preserves API paths/query strings, upload methods and video range responses. The Python application keeps its 50 MB file limit; hosting/tunnel limits and network timeouts can also affect uploads. A failed upload response is not confirmation that nothing was saved: check history before retrying.
-
-For routing and environment settings, see [Netlify Edge Functions](https://docs.netlify.com/build/edge-functions/get-started/) and [Edge environment variables](https://docs.netlify.com/build/edge-functions/environment-variables/).
+References: [Server and user context](https://docs.netlify.com/build/server/api/), [database provisioning](https://docs.netlify.com/build/data-and-storage/netlify-database/getting-started/), [Blobs](https://docs.netlify.com/build/data-and-storage/netlify-blobs/), [scheduled functions](https://docs.netlify.com/build/functions/scheduled-functions/).

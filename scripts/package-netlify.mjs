@@ -11,22 +11,23 @@ try {
     await rm(output,{recursive:true});
 } catch(error) {if(error.code!=='ENOENT')throw error;}
 await mkdir(output,{recursive:true});
-for(const file of [...webFiles,'netlify.toml','package.json','NETLIFY.md'])await copyFile(join(root,file),join(output,file));
-for(const folder of ['vendor','netlify','scripts','dist'])await cp(join(root,folder),join(output,folder),{recursive:true});
+for(const file of [...webFiles,'netlify.toml','package.json','package-lock.json','NETLIFY.md'])await copyFile(join(root,file),join(output,file));
+for(const folder of ['vendor','netlify','cloud','scripts','dist'])await cp(join(root,folder),join(output,folder),{recursive:true});
+// The Python gateway is retained only for regression tests of older deployments.
+await rm(join(output,'netlify','legacy-gateway'),{recursive:true,force:true});
 await writeFile(join(output,'START-HERE.txt'),[
     'DELIVERY COUNT - NETLIFY UPLOAD PACKAGE','',
     'Upload this whole NETLIFY-UPLOAD folder while signed in to Netlify, or use the GitHub deployment already connected to your site.',
     'Build command: node scripts/build-netlify.mjs',
-    'Publish directory: dist','',
-    'REQUIRED BEFORE THE SHARED APPLICATION CAN WORK:',
-    '1. A running, publicly reachable HTTPS Python backend for the shared database.',
-    '2. DELIVERY_API_URL: that backend origin, without /api.',
-    '3. DELIVERY_API_TOKEN: the same private server token in Netlify and the Python backend.',
-    '4. DELIVERY_SITE_USERNAME and DELIVERY_SITE_PASSWORD, or DELIVERY_SITE_AUTH=netlify if Netlify already enforces visitor authentication.',
-    'Set the Netlify variables in the Functions scope and redeploy. See NETLIFY.md.',
+    'Publish directory: dist','Node version: 24','',
+    'The API runs on Netlify Server. Netlify Database is provisioned at build time.',
+    'Images, videos, invoices and backups use Netlify Blobs.',
+    'Keep the project private or enable Netlify team-login protection.',
+    'No DELIVERY_API_URL, DELIVERY_API_TOKEN or separate Python backend is required.',
     '',
-    'A folder upload cannot start the Python backend or transfer your existing database automatically.',
-    'This package contains website code only. No SQLite files, unit photos, attachments or private routing keys are included.',
-    'Missing setup produces a clear setup message for every API instead of an HTML/JSON parser error.',''
+    'Upload the whole source folder while signed in. Uploading only dist publishes static pages without the backend.',
+    'After deployment, open Cloud settings to import private migration ZIP parts and configure your routing key.',
+    'The migration export is separate: existing private records and routing keys are never put in this website package.',
+    'See NETLIFY.md for deployment, data migration and backup details.',''
 ].join('\r\n'));
 console.log('Upload package:',output);

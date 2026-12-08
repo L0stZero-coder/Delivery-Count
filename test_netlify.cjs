@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {read}=require('./api-client.js');
 const client=require('./api-client.js');
-const load=import('./netlify/edge-functions/gateway.js');
+const load=import('./netlify/legacy-gateway/gateway.mjs');
 const config={DELIVERY_API_URL:'https://backend.example.com',DELIVERY_API_TOKEN:'x'.repeat(40),DELIVERY_SITE_USERNAME:'dispatch',DELIVERY_SITE_PASSWORD:'a-long-test-password'};
 const env=values=>name=>values[name];
 const context={next:()=>new Response('static website')};
@@ -10,7 +10,7 @@ const auth='Basic '+Buffer.from('dispatch:a-long-test-password').toString('base6
 const request=(path='/api/history',options={})=>new Request('https://dispatch-wye.netlify.app'+path,{...options,headers:{Authorization:auth,...options.headers}});
 
 test('the client handles HTML, bad JSON, JSON error messages and good API results',async()=>{
-    await assert.rejects(read(new Response('<!DOCTYPE html><title>Login</title>',{status:401,headers:{'Content-Type':'text/html'}})),error=>!error.message.includes('Unexpected token') && error.message.includes('backend'));
+    await assert.rejects(read(new Response('<!DOCTYPE html><title>Login</title>',{status:401,headers:{'Content-Type':'text/html'}})),error=>!error.message.includes('Unexpected token') && error.message.includes('server'));
     await assert.rejects(read(new Response('{broken',{headers:{'Content-Type':'application/json'}})),/invalid response/);
     await assert.rejects(read(new Response('{"error":"Backend setup incomplete"}',{status:503,headers:{'Content-Type':'application/json'}})),/Backend setup incomplete/);
     assert.deepEqual(await read(Response.json({rows:[]})),{rows:[]});

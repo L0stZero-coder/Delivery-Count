@@ -1,0 +1,106 @@
+import {createHash} from 'node:crypto';
+import {AppError,requireValue,text,uuid,now,parseJSON} from './core.mjs';
+import {PostgresStore,Files,collections} from './store.mjs';
+import * as deliveries from './deliveries.mjs';
+import * as maintenance from './maintenance.mjs';
+import * as dispatch from './dispatch.mjs';
+import * as routes from './routes.mjs';
+import {Routing,settings,fuelSettings,saveTravelSettings} from './travel.mjs';
+import {readWorkbook} from './spreadsheets.mjs';
+import {inspectFile,saveAttachment,savePhoto,fileResponse} from './files.mjs';
+import {Jobs} from './jobs.mjs';
+import {migrationUpload,migrationStatus,backupNow,backupList} from './migration.mjs';
+
+export const json=(status,data)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+const maintenanceCollections=['maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments','maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges','maintenance_fuel','maintenance_mileage','dispatch_contacts'];
+const deliveryCollections=['deliveries','products','delivery_lines','delivery_activity','delivery_activity_lines'];
+const dispatchCollections=[...maintenanceCollections,'dispatch_tasks'];
+export class Service {
+    constructor(options={}){this.options=options;this.files=options.files || new Files();this.inflight=new Set();}
+    get store(){return this.database ||= this.options.store || new PostgresStore();}
+    get jobs(){return this.jobRunner ||= new Jobs(this.store,(job,progress)=>this.execute(job,progress));}
+    async routing(){if(this.options.routing)return this.options.routing;const config=await this.store.read(['settings'],state=>state.get('settings','routing') || {});if(process.env.OPENROUTESERVICE_API_KEY)config.openrouteservice_api_key=process.env.OPENROUTESERVICE_API_KEY;const identity=createHash('sha256').update(JSON.stringify(config)).digest('hex');if(this.routingIdentity!==identity){this.routingIdentity=identity;this.routingClient=new Routing(config);}return this.routingClient;}
+    async body(request,limit=100000){requireValue((request.headers.get('content-type') || '').split(';')[0]==='application/json','Expected JSON.',415);const bytes=await this.bytes(request,limit);let value;try{value=JSON.parse(bytes.toString());}catch{throw new AppError('Invalid JSON request.');}requireValue(value && typeof value==='object' && !Array.isArray(value),'Invalid request details.');return value;}
+    async bytes(request,limit=50*1024*1024){const reader=request.body?.getReader();requireValue(reader,'Upload a non-empty file.');const chunks=[];let length=0;for(;;){const {value,done}=await reader.read();if(done)break;length+=value.length;if(length>limit){await reader.cancel();throw new AppError('The upload is too large.',413);}chunks.push(Buffer.from(value));}requireValue(length,'Upload a non-empty file.');return Buffer.concat(chunks,length);}
+    async execute(job,progress){
+        if(job.kind==='route'){const routing=await this.routing(),plan=await routes.calculateRoute(job.input,routing,progress);return this.store.write('route-quote',state=>({plan:routes.storeQuote(state,plan)}));}
+        if(job.kind==='travel'){await progress('Calculating van-compatible driving distances…');return {travel:await (await this.routing()).estimate(job.input)};}
+        if(job.kind==='delivery-import'){
+            await progress('Reading Sheet 1…');const bytes=await this.source(job.input),items=await readWorkbook(bytes,job.input.extension),query=new URLSearchParams(job.input.query);
+            await progress('Saving delivery records…');return this.store.write('import-delivery',state=>{const receipt=job.request_id?state.get('imports','delivery:'+job.request_id):null;if(receipt?.result)return receipt.result;const result=deliveries.saveDelivery(state,items,query,job.input.replaceId);if(job.request_id)state.set('imports','delivery:'+job.request_id,{id:'delivery:'+job.request_id,result});return result;});
+        }
+        if(job.kind==='binary-upload'){await progress('Checking and saving the file…');return this.binary(job.input.target,new URLSearchParams(job.input.query),await this.source(job.input));}
+        if(job.kind==='migration'){await progress('Checking and importing this migration part…');return migrationUpload(this.store,this.files,await this.source(job.input));}
+        throw new AppError('Unknown operation.');
+    }
+    async source(input){if(input.parts){const chunks=[];for(const part of input.parts){const value=await this.files.get(part);requireValue(value,'A file chunk is missing. Upload the file again.');chunks.push(value);}return Buffer.concat(chunks);}const value=await this.files.get(input.blob_key);requireValue(value,'The uploaded file is unavailable.');return value;}
+    async binary(path,query,bytes){
+        let match=/^\/api\/maintenance\/issues\/(\d+)\/attachments$/.exec(path);
+        const photo=/^\/api\/maintenance\/units\/(\d+)\/photo$/.exec(path);requireValue(match || photo,'Upload endpoint not found.',404);
+        const file=inspectFile(bytes,query.get('name'),Boolean(photo));await this.files.set(file.blob_key,bytes);
+        return this.store.write(photo?'unit-photo':'issue-attachment',state=>{if(photo)savePhoto(state,Number(photo[1]),Number(query.get('revision')),file);else saveAttachment(state,Number(match[1]),query.get('kind') || 'document',file);return {saved:true};});
+    }
+    async handle(request,context={}){
+        const url=new URL(request.url),path=url.pathname,query=url.searchParams,method=request.method;
+        if(path==='/healthz')return json(200,{status:'ok',mode:'netlify-native'});
+        if(path!=='/api' && !path.startsWith('/api/'))return json(404,{error:'Page not found.'});
+        if(!this.options.local && !context.user)return json(401,{error:'Sign in to this private Netlify project to access its records.'});
+        if(method!=='GET' && (request.headers.get('Sec-Fetch-Site')==='cross-site' || request.headers.get('Origin') && request.headers.get('Origin')!==url.origin))return json(403,{error:'Open this form on the application website before saving.'});
+        try{
+            let result,match;
+            if(method==='GET'){
+                if(path==='/api/status')result=await this.store.read(['settings'],()=>({status:'ok',mode:'netlify-native'}));
+                else if(path==='/api/history')result=await this.store.read(deliveryCollections,state=>deliveries.history(state,query));
+                else if(path==='/api/deliveries')result=await this.store.read(deliveryCollections,deliveries.deliveryList);
+                else if(path==='/api/activity')result=await this.store.read(deliveryCollections,deliveries.activities);
+                else if(path==='/api/maintenance')result=await this.store.read(maintenanceCollections,state=>({units:maintenance.readUnits(state),contacts:maintenance.readContacts(state),unit_fields:maintenance.unitFields,fuel_settings:fuelSettings(state),travel_settings:settings(state)}));
+                else if(path==='/api/dispatch')result=await this.store.read(dispatchCollections,dispatch.dispatchRead);
+                else if(path==='/api/dispatch/summary')result=await this.store.read(['maintenance_contacts','maintenance_issues','dispatch_contacts','dispatch_tasks'],dispatch.dispatchSummary);
+                else if(path==='/api/maintenance/routes')result=await this.store.read(['maintenance_route_trips'],state=>({trips:routes.trips(state)}));
+                else if((match=/^\/api\/maintenance\/routes\/(\d+)$/.exec(path)))result=await this.store.read(['maintenance_route_trips'],state=>{const trip=routes.trip(state,Number(match[1]));requireValue(trip,'Trip not found.',404);return {trip};});
+                else if((match=/^\/api\/(?:maintenance\/routes\/jobs|jobs)\/([a-f0-9-]{36})$/.exec(path)))result=await this.jobs.read(match[1],context);
+                else if((match=/^\/api\/maintenance\/(attachments\/(\d+)|units\/(\d+)\/photo)$/.exec(path))){const photo=Boolean(match[3]),file=await this.store.read([photo?'maintenance_unit_photos':'maintenance_attachments'],state=>state.get(photo?'maintenance_unit_photos':'maintenance_attachments',Number(match[3] || match[2])));requireValue(file,'File not found.',404);return fileResponse(file,await this.files.get(file.blob_key),request,photo || query.get('preview')==='1');}
+                else if(path==='/api/cloud/settings')result=await this.store.read(['settings','backups','imports'],state=>({mode:'netlify-native',routing_configured:Boolean(process.env.OPENROUTESERVICE_API_KEY || state.get('settings','routing')?.openrouteservice_api_key),backups:backupList(state),migration:migrationStatus(state)}));
+                else if((match=/^\/api\/cloud\/backups\/([a-f0-9-]+)$/.exec(path))){const backup=await this.store.read(['backups'],state=>state.get('backups',match[1]));requireValue(backup,'Backup not found.',404);return new Response(await this.files.get(backup.blob_key),{headers:{'Content-Type':'application/gzip','Content-Disposition':'attachment; filename="delivery-backup-'+backup.id+'.json.gz"','Cache-Control':'no-store'}});}
+                else throw new AppError('API endpoint not found.',404);
+            }else if(method==='POST'){
+                if(path==='/api/uploads/start'){
+                    const value=await this.body(request);requireValue(/^\/api\/(deliveries(?:\/\d+\/replace)?|maintenance\/(?:issues\/\d+\/attachments|units\/\d+\/photo))$/.test(new URL(value.target,'https://local.invalid').pathname) && !String(value.target).startsWith('//'),'Choose a valid upload target.');requireValue(Number.isInteger(value.size) && value.size>0 && value.size<=50*1024*1024,'Choose a file up to 50 MB.');
+                    const id=crypto.randomUUID();await this.store.write('start-upload',state=>state.set('imports','upload:'+id,{id,target:value.target,size:value.size,parts:[],created_at:now(),request_id:value.request_id || id}));result={upload_id:id};
+                }else if((match=/^\/api\/uploads\/([a-f0-9-]{36})\/(\d+)$/.exec(path))){
+                    const bytes=await this.bytes(request,4*1024*1024),index=Number(match[2]),id=match[1];requireValue(index<20,'Too many upload chunks.');const hash=createHash('sha256').update(bytes).digest('hex'),blobKey='uploads/'+id+'/'+index+'/'+hash;await this.files.set(blobKey,bytes);await this.store.write('upload-chunk',state=>{const upload=state.get('imports','upload:'+id);requireValue(upload,'Upload session not found.',404);upload.parts[index]={key:blobKey,size:bytes.length};});result={saved:true};
+                }else if((match=/^\/api\/uploads\/([a-f0-9-]{36})\/complete$/.exec(path))){
+                    const upload=await this.store.read(['imports'],state=>state.get('imports','upload:'+match[1]));requireValue(upload && upload.parts.length && Array.from(upload.parts).every(Boolean) && upload.parts.reduce((sum,part)=>sum+part.size,0)===upload.size,'The file upload is incomplete.');const target=new URL(upload.target,'https://local.invalid'),replace=/^\/api\/deliveries\/(\d+)\/replace$/.exec(target.pathname),delivery=target.pathname==='/api/deliveries' || replace;
+                    const job=await this.jobs.create(delivery?'delivery-import':'binary-upload',{parts:upload.parts.map(part=>part.key),target:target.pathname,query:target.search,extension:target.searchParams.get('extension')?.toLowerCase(),replaceId:replace?Number(replace[1]):null},context,upload.request_id);return json(202,{job_id:job,poll_url:'/api/jobs/'+job,auto_wait:true});
+                }else if(path==='/api/deliveries' || /^\/api\/deliveries\/\d+\/replace$/.test(path)){
+                    const bytes=await this.bytes(request),id=crypto.randomUUID(),blobKey='workbooks/'+id;await this.files.set(blobKey,bytes);const replace=/^\/api\/deliveries\/(\d+)\/replace$/.exec(path),job=await this.jobs.create('delivery-import',{blob_key:blobKey,query:url.search,extension:query.get('extension')?.toLowerCase(),replaceId:replace?Number(replace[1]):null},context,query.get('request_id') || request.headers.get('Idempotency-Key'));return json(202,{job_id:job,poll_url:'/api/jobs/'+job,auto_wait:true});
+                }else if(/^\/api\/maintenance\/(issues\/\d+\/attachments|units\/\d+\/photo)$/.test(path))result=await this.binary(path,query,await this.bytes(request));
+                else if(path==='/api/maintenance/routes/plan'){const values=await this.body(request),prepared=await this.store.read(maintenanceCollections,state=>routes.prepareRoute(state,values)),id=await this.jobs.create('route',prepared,context);return json(202,{job_id:id});}
+                else if(path==='/api/maintenance/travel/estimate'){const values=await this.body(request),id=await this.jobs.create('travel',values,context);return json(202,{job_id:id,poll_url:'/api/jobs/'+id,auto_wait:true});}
+                else if(path==='/api/cloud/migrate'){const bytes=await this.bytes(request,4*1024*1024),blobKey='migration-uploads/'+crypto.randomUUID();await this.files.set(blobKey,bytes);const id=await this.jobs.create('migration',{blob_key:blobKey},context);return json(202,{job_id:id,poll_url:'/api/jobs/'+id,auto_wait:true});}
+                else if(path==='/api/cloud/backup')result=await backupNow(this.store,this.files,true);
+                else {
+                    const values=await this.body(request);
+                    result=await this.store.write(path,state=>{
+                        let match;
+                        if((match=/^\/api\/deliveries\/(\d+)\/(edit|status)$/.exec(path)))return match[2]==='edit'?deliveries.editDelivery(state,Number(match[1]),values):deliveries.changeDeliveryStatus(state,Number(match[1]),values);
+                        if((match=/^\/api\/activity\/(\d+)\/undo$/.exec(path)))return deliveries.undoActivity(state,Number(match[1]));
+                        if(path==='/api/maintenance/units')return {unit_id:maintenance.saveUnit(state,null,values)};
+                        if((match=/^\/api\/maintenance\/units\/(\d+)\/edit$/.exec(path)))return {saved:maintenance.saveUnit(state,Number(match[1]),values)};
+                        if((match=/^\/api\/maintenance\/units\/(\d+)\/issues(?:\/(\d+))?$/.exec(path)))return {saved:true,issue_id:maintenance.saveIssue(state,Number(match[1]),match[2]?Number(match[2]):null,values)};
+                        if((match=/^\/api\/maintenance\/issues\/(\d+)\/status$/.exec(path)))return {saved:maintenance.updateIssueStatus(state,Number(match[1]),values)};
+                        if((match=/^\/api\/maintenance\/contacts(?:\/(\d+))?(?:\/(status))?$/.exec(path)))return match[2]?{saved:maintenance.setContactActive(state,Number(match[1]),values)}:{contact_id:maintenance.saveContact(state,match[1]?Number(match[1]):null,values)};
+                        if((match=/^\/api\/maintenance\/travel\/(fuel|rate)$/.exec(path)))return saveTravelSettings(state,match[1],values);
+                        if(path==='/api/maintenance/routes/save')return {trip_id:routes.saveTrip(state,values)};
+                        if((match=/^\/api\/maintenance\/routes\/(\d+)\/(edit|reverse)$/.exec(path)))return match[2]==='edit'?{plan:routes.editQuote(state,Number(match[1]),values.revision)}:{saved:routes.reverseTrip(state,Number(match[1]),values)};
+                        if((match=/^\/api\/dispatch\/tasks(?:\/(\d+))?$/.exec(path)))return dispatch.saveTask(state,match[1]?Number(match[1]):null,values);
+                        if((match=/^\/api\/dispatch\/issues\/(\d+)\/status$/.exec(path)))return dispatch.updateDispatchIssue(state,Number(match[1]),values);
+                        if(path==='/api/cloud/settings/routing'){const apiKey=text(values.api_key);requireValue(apiKey && apiKey.length<=500,'Enter the routing API key.');state.set('settings','routing',{openrouteservice_api_key:apiKey,base_postcode:'TW5 9PR',vehicle:{height_m:3.25,loaded_weight_kg:4700}});return {saved:true};}
+                        throw new AppError('API endpoint not found.',404);
+                    });
+                }
+            }else throw new AppError('Method not allowed.',405);
+            return json(200,result);
+        }catch(error){if(error instanceof AppError)return json(error.status,{error:error.message});console.error('Delivery API failed:',error.name);return json(503,{error:'The Netlify data service is temporarily unavailable. Try again. If you were saving, check the records before retrying.'});}
+    }
+}
