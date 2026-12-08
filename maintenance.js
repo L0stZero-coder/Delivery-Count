@@ -366,8 +366,9 @@ function renderUnits() {
     el('repair-workspace').hidden = view !== 'repairs';
     el('resolved').hidden = view !== 'resolved';
     el('contacts').hidden = view !== 'contacts';
-    el('maintenance-unit-filters').hidden = view === 'contacts';
-    el('maintenance-report-actions').hidden = view === 'contacts';
+    el('van-trips').hidden = view !== 'trips';
+    el('maintenance-unit-filters').hidden = ['contacts','trips'].includes(view);
+    el('maintenance-report-actions').hidden = ['contacts','trips'].includes(view);
     renderRepairs(false);
     renderRepairs(true);
     renderIssueSchedule();
@@ -1121,14 +1122,18 @@ el('clear-filters').addEventListener('click', () => {
 el('clear-selected').addEventListener('click', () => {
     selectedUnits.clear(); selectedIssues.clear(); renderUnits();
 });
-for (const name of ['units','repairs','resolved','contacts']) {
+function setMaintenanceView(name) {
+    if (typeof beforeTripViewChange === 'function' && !beforeTripViewChange(name)) return false;
+    view = name;
+    for (const tab of ['repairs','trips','resolved','units','contacts']) {
+        el('view-' + tab).setAttribute('aria-pressed',String(view === tab));
+    }
+    renderUnits();
+    return true;
+}
+for (const name of ['units','repairs','trips','resolved','contacts']) {
     el('view-' + name).addEventListener('click', () => {
-        view = name;
-        el('view-units').setAttribute('aria-pressed', String(view === 'units'));
-        el('view-repairs').setAttribute('aria-pressed', String(view === 'repairs'));
-        el('view-resolved').setAttribute('aria-pressed', String(view === 'resolved'));
-        el('view-contacts').setAttribute('aria-pressed', String(view === 'contacts'));
-        renderUnits();
+        if (setMaintenanceView(name) && name === 'trips') openSavedVanTrips();
     });
 }
 function unitLabel(unit) {
@@ -1932,7 +1937,7 @@ el('add-assignee').addEventListener('click', () => { addAssignee(); el('issue-as
 loadUnits().catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
-    return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || el('van-trip-dialog').open || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
+    return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || (typeof tripFormInProgress === 'function' && tripFormInProgress()) || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
 }
 
 async function refreshMaintenance() {

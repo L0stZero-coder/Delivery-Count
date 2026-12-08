@@ -8,6 +8,10 @@ let vanSaving = false;
 let vanCalculating = false;
 let vanRequest;
 let vanSaveRequest = null;
+let vanSelectedTrip = null;
+let vanHistoryGeneration = 0;
+const tripPointUnits = {start:null,finish:null};
+const tripPointPickers = {};
 
 function tripSelectedIssues() {
     return units.flatMap(unit => unit.issues.filter(issue => selectedIssues.has(issue.id) && issue.status !== 'solved').map(issue => ({unit,issue})));
@@ -16,7 +20,6 @@ function updateTripSelection() {
     const count = tripSelectedIssues().length;
     el('plan-van-trip').hidden = view !== 'repairs' || count < 2;
     el('plan-van-trip').textContent = 'Plan van trip · ' + count + ' issues';
-    el('saved-van-trips').hidden = view !== 'repairs';
 }
 function tripMessage(text,error = false) {
     el('trip-message').textContent = text;
@@ -26,6 +29,8 @@ function setTripMode(mode) {
     vanMode = mode;
     el('trip-controls').hidden = mode !== 'plan';
     el('trip-history').hidden = mode !== 'saved';
+    el('trip-refresh').hidden = mode !== 'saved';
+    for (const picker of Object.values(tripPointPickers)) picker.close();
     el('trip-view-plan').setAttribute('aria-pressed',String(mode === 'plan'));
     el('trip-view-saved').setAttribute('aria-pressed',String(mode === 'saved'));
     el('trip-save').hidden = mode !== 'plan' || !vanQuote;
@@ -43,6 +48,7 @@ function initialiseTripForm() {
     const entries = tripSelectedIssues();
     const chosenUnits = [...new Map(entries.map(({unit}) => [unit.id,unit])).values()];
     const base = travelSettings.base_postcode || 'TW5 9PR';
+    tripPointUnits.start = tripPointUnits.finish = null;
     el('trip-start-name').value = 'Heston warehouse';
     el('trip-finish-name').value = 'Heston warehouse';
     el('trip-start-postcode').value = base;
@@ -53,7 +59,6 @@ function initialiseTripForm() {
     el('trip-preference').value = 'shortest';
     el('trip-selection-note').textContent = entries.length + ' selected issues · ' + chosenUnits.length + ' units';
     el('trip-work-summary').textContent = 'Selected work · ' + entries.length + ' issues';
-    el('trip-unit-options').replaceChildren(...chosenUnits.map(unit => new Option(unitLabel(unit))));
     el('trip-driver-options').replaceChildren(...contacts.filter(contact => contact.active).map(contact => new Option(contact.name)));
     const list = document.createDocumentFragment();
     for (const unit of chosenUnits) {
@@ -62,16 +67,23 @@ function initialiseTripForm() {
         list.append(item);
     }
     el('trip-work-list').replaceChildren(list);
+    for (const picker of Object.values(tripPointPickers)) picker.reset();
 }
 function openVanPlanner() {
-    if (vanSaving) return;
+    if (vanSaving || vanCalculating) return;
+    if (tripSelectedIssues().length < 2) {
+        setMaintenanceView('repairs');
+        el('page-message').textContent = 'Select at least two open or postponed issues, then choose Plan van trip.';
+        return;
+    }
+    if (!setMaintenanceView('trips')) return;
+    vanHistoryGeneration++;
     vanQuote = null;
     vanSaveRequest = makeRequestId();
     initialiseTripForm();
     setTripMode('plan');
     tripEmpty();
     tripMessage('');
-    if (!el('van-trip-dialog').open) el('van-trip-dialog').showModal();
 }
 function invalidateVanQuote() {
     if (vanCalculating || vanSaving) return;
@@ -83,10 +95,110 @@ function invalidateVanQuote() {
 }
 function tripPointChanged(prefix) {
     const name = el('trip-' + prefix + '-name').value.trim();
-    const selected = tripSelectedIssues().find(({unit}) => unitLabel(unit) === name)?.unit;
+    const previous = tripPointUnits[prefix];
+    const selected = units.find(unit => unitLabel(unit).toLocaleLowerCase() === name.toLocaleLowerCase());
+    tripPointUnits[prefix] = selected || null;
     if (selected) el('trip-' + prefix + '-postcode').value = selected.details['Post code'] || '';
+    else if (name.toLocaleLowerCase() === 'heston warehouse') el('trip-' + prefix + '-postcode').value = travelSettings.base_postcode || 'TW5 9PR';
+    else if (previous) el('trip-' + prefix + '-postcode').value = '';
     el('trip-' + prefix + '-postcode').readOnly = Boolean(selected);
     invalidateVanQuote();
+}
+function initialiseTripPointPicker(prefix) {
+    const input = el('trip-'+prefix+'-name');
+    const label = input.parentElement;
+    const picker = textElement('div','','unit-contact-picker trip-unit-picker');
+    label.before(picker);
+    label.htmlFor = input.id;
+    input.remove();
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('role','combobox');
+    input.setAttribute('aria-autocomplete','list');
+    input.setAttribute('aria-expanded','false');
+    const controls = textElement('div','','unit-contact-control');
+    const clear = textElement('button','×','unit-contact-clear');
+    clear.type = 'button';
+    clear.setAttribute('aria-label','Clear '+prefix+' point');
+    const toggle = textElement('button','','unit-contact-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-label','Show '+prefix+' units');
+    const list = textElement('div','','unit-contact-options');
+    list.id = 'trip-'+prefix+'-options';
+    list.setAttribute('role','listbox');
+    list.setAttribute('aria-label',prefix === 'start' ? 'Starting point units' : 'Finishing point units');
+    input.setAttribute('aria-controls',list.id);
+    let matches = [], activeIndex = -1;
+    const close = () => {
+        list.hidden = true;
+        input.setAttribute('aria-expanded','false');
+        input.removeAttribute('aria-activedescendant');
+        activeIndex = -1;
+    };
+    const choose = point => {
+        input.value = point?.name || '';
+        tripPointChanged(prefix);
+        clear.hidden = !input.value;
+        input.focus();
+        close();
+    };
+    const show = () => {
+        const chosenName = tripPointUnits[prefix] ? unitLabel(tripPointUnits[prefix]) : 'Heston warehouse';
+        const query = input.value === chosenName ? '' : input.value.trim().toLocaleLowerCase();
+        const tokens = query.split(/\s+/).filter(Boolean);
+        const points = [{name:'Heston warehouse',postcode:travelSettings.base_postcode || 'TW5 9PR',town:'Heston',unit:null},
+            ...[...units].sort((a,b) => unitLabel(a).localeCompare(unitLabel(b),'en',{numeric:true})).map(unit => ({
+                name:unitLabel(unit),postcode:unit.details['Post code'] || '',town:unit.details['Town / City'] || '',unit,
+            }))];
+        matches = points.filter(point => {
+            const haystack = (point.name+' '+point.postcode+' '+point.town).toLocaleLowerCase().replace(/\s+/g,'');
+            return tokens.every(token => haystack.includes(token));
+        });
+        activeIndex = -1;
+        input.removeAttribute('aria-activedescendant');
+        const fragment = document.createDocumentFragment();
+        matches.forEach((point,index) => {
+            const option = textElement('button','','unit-contact-option');
+            option.type = 'button';
+            option.id = list.id+'-'+index;
+            option.setAttribute('role','option');
+            option.setAttribute('aria-selected',String(input.value === point.name));
+            option.tabIndex = -1;
+            option.append(textElement('span',point.name),textElement('small',[point.postcode || 'Postcode not added',point.town].filter(Boolean).join(' · ')));
+            option.addEventListener('mousedown',event => event.preventDefault());
+            option.addEventListener('click',() => choose(point));
+            fragment.append(option);
+        });
+        if (!matches.length) fragment.append(textElement('p','No matching units. You can enter a separate warehouse name and postcode.','issue-meta'));
+        list.replaceChildren(fragment);
+        list.hidden = false;
+        input.setAttribute('aria-expanded','true');
+    };
+    input.addEventListener('focus',show);
+    input.addEventListener('click',show);
+    input.addEventListener('input',() => { tripPointChanged(prefix); clear.hidden = !input.value; show(); });
+    picker.addEventListener('focusout',event => { if (!picker.contains(event.relatedTarget)) close(); });
+    input.addEventListener('keydown',event => {
+        if (event.key === 'Escape' && !list.hidden) { event.preventDefault(); event.stopPropagation(); close(); }
+        else if (event.key === 'Enter' && !list.hidden && matches.length) { event.preventDefault(); choose(matches[Math.max(0,activeIndex)]); }
+        else if (['ArrowDown','ArrowUp'].includes(event.key)) {
+            event.preventDefault();
+            if (list.hidden) show();
+            if (!matches.length) return;
+            const direction = event.key === 'ArrowDown' ? 1 : -1;
+            activeIndex = activeIndex < 0 ? (direction > 0 ? 0 : matches.length-1) : (activeIndex+direction+matches.length)%matches.length;
+            const options = [...list.querySelectorAll('[role="option"]')];
+            options.forEach((option,index) => option.setAttribute('aria-selected',String(index === activeIndex)));
+            input.setAttribute('aria-activedescendant',options[activeIndex].id);
+            options[activeIndex].scrollIntoView({block:'nearest'});
+        }
+    });
+    toggle.addEventListener('click',() => { if (!list.hidden) close(); else { input.focus(); show(); } });
+    clear.addEventListener('click',() => { choose(null); el('trip-'+prefix+'-postcode').value = ''; show(); });
+    controls.append(input,clear,toggle);
+    picker.append(label,controls,list);
+    close();
+    tripPointPickers[prefix] = {close,reset:() => { close(); clear.hidden = !input.value; }};
 }
 function tripDuration(seconds) {
     const minutes = Math.round(seconds/60);
@@ -151,7 +263,7 @@ function renderVanPlan(plan,saved = null) {
             keep.addEventListener('click',() => renderVanPlan(plan,saved));
             confirm.addEventListener('click',async () => {
                 vanSaving = true;
-                el('trip-close').disabled = true;
+                el('trip-back').disabled = true;
                 confirm.disabled = keep.disabled = true;
                 try {
                     await tripPost('/api/maintenance/routes/'+saved.id+'/reverse',{revision:saved.revision});
@@ -159,7 +271,7 @@ function renderVanPlan(plan,saved = null) {
                     await loadVanTrips(saved.id);
                     tripMessage('Trip #' + saved.id + ' reversed. Its issue charges have been removed.');
                 } catch (error) { tripMessage(error.message,true); confirm.disabled = keep.disabled = false; }
-                finally { vanSaving = false; el('trip-close').disabled = false; }
+                finally { vanSaving = false; el('trip-back').disabled = false; }
             });
             reverse.append(confirm,keep);
         });
@@ -181,6 +293,7 @@ el('trip-form').addEventListener('submit',async event => {
     event.preventDefault();
     if (vanCalculating || vanSaving) return;
     if (tripSelectedIssues().length < 2) { tripMessage('Select at least two open or postponed issues in Planned repairs.',true); return; }
+    for (const picker of Object.values(tripPointPickers)) picker.close();
     vanCalculating = true;
     vanQuote = null;
     vanRequest?.abort();
@@ -192,13 +305,13 @@ el('trip-form').addEventListener('submit',async event => {
     tripEmpty('Calculating van-compatible roads and comparing the visiting order. Your existing issues are unchanged.');
     tripMessage('Calculating the route. Larger trips may take a few minutes.');
     try {
-        const finishUnit = tripSelectedIssues().find(({unit}) => unitLabel(unit) === el('trip-finish-name').value.trim())?.unit;
         const started = await tripPost('/api/maintenance/routes/plan',{
             issue_ids:tripSelectedIssues().map(({issue}) => issue.id),rate_per_mile:el('trip-rate').value,
             preference:el('trip-preference').value,start_name:el('trip-start-name').value,start_postcode:el('trip-start-postcode').value,
-            finish_name:el('trip-finish-name').value,finish_postcode:el('trip-finish-postcode').value,finish_unit_id:finishUnit?.id ?? null,
+            start_unit_id:tripPointUnits.start?.id ?? null,
+            finish_name:el('trip-finish-name').value,finish_postcode:el('trip-finish-postcode').value,finish_unit_id:tripPointUnits.finish?.id ?? null,
         },vanRequest.signal);
-        while (generation === vanGeneration && el('van-trip-dialog').open) {
+        while (generation === vanGeneration && view === 'trips' && vanMode === 'plan') {
             const response = await fetch('/api/maintenance/routes/jobs/'+started.job_id,{signal:vanRequest.signal});
             const result = await response.json();
             if (!response.ok) throw new Error(result.error);
@@ -223,7 +336,7 @@ el('trip-save').addEventListener('click',async () => {
     if (!vanQuote || vanSaving) return;
     if (!el('trip-driver').reportValidity() || !el('trip-date').reportValidity()) return;
     vanSaving = true;
-    el('trip-save').disabled = el('trip-close').disabled = true;
+    el('trip-save').disabled = el('trip-back').disabled = true;
     try {
         const result = await tripPost('/api/maintenance/routes/save',{quote_id:vanQuote.quote_id,request_id:vanSaveRequest,
             driver:el('trip-driver').value,trip_date:el('trip-date').value});
@@ -233,63 +346,85 @@ el('trip-save').addEventListener('click',async () => {
         vanQuote = null;
         tripMessage('Trip #' + result.trip_id + ' saved. Charges applied to the selected issues and finishing stop.');
     } catch (error) { tripMessage(error.message || 'Connection lost. Retry Save to check this trip safely.',true); }
-    finally { vanSaving = false; el('trip-save').disabled = el('trip-close').disabled = false; }
+    finally { vanSaving = false; el('trip-save').disabled = el('trip-back').disabled = false; }
 });
 async function loadVanTrips(preferredId) {
+    const generation = ++vanHistoryGeneration;
     const response = await fetch('/api/maintenance/routes');
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not load saved trips.');
-    vanTrips = result.trips;
-    if (preferredId && !vanTrips.some(trip => trip.id === preferredId)) {
+    const records = result.trips;
+    if (preferredId && !records.some(trip => trip.id === preferredId)) {
         const response = await fetch('/api/maintenance/routes/'+preferredId);
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
-        vanTrips.push(result.trip);
+        records.push(result.trip);
     }
+    if (generation !== vanHistoryGeneration || view !== 'trips' || vanMode !== 'saved') return;
+    vanTrips = records;
     el('trip-selection-note').textContent = vanTrips.length + (vanTrips.length === 1 ? ' recent journey' : ' recent journeys');
     const chosen = vanTrips.find(trip => trip.id === preferredId) || vanTrips[0];
+    vanSelectedTrip = chosen?.id ?? null;
+    renderVanTripList();
+    if (chosen) renderVanPlan(chosen.plan,chosen);
+    else tripEmpty('Saved trips and their charges will appear here after you save your first journey.');
+}
+function renderVanTripList() {
+    const query = el('trip-history-search').value.trim().toLocaleLowerCase();
+    const tokens = query.split(/\s+/).filter(Boolean);
+    const matches = vanTrips.filter(trip => {
+        const haystack = [trip.id,trip.plan.driver,trip.plan.trip_date,trip.active ? 'saved' : 'reversed',trip.plan.start.name,trip.plan.start.postcode,
+            ...trip.plan.stops.flatMap(stop => [stop.name,stop.postcode])].join(' ').toLocaleLowerCase();
+        return tokens.every(token => haystack.includes(token));
+    });
     const list = document.createDocumentFragment();
-    for (const trip of vanTrips) {
+    for (const trip of matches) {
         const button = textElement('button','','trip-history-item');
         button.type = 'button';
-        button.setAttribute('aria-pressed',String(trip.id === chosen?.id));
+        button.setAttribute('aria-pressed',String(trip.id === vanSelectedTrip));
         button.append(textElement('strong','Trip #' + trip.id + ' · ' + money.format(trip.plan.total_cost_pence/100)),
             textElement('small',showDate(trip.plan.trip_date) + ' · ' + trip.plan.driver + (trip.active ? '' : ' · Reversed')));
         button.addEventListener('click',() => {
+            if (vanSaving) return;
+            vanSelectedTrip = trip.id;
             [...el('trip-history-list').children].forEach(item => item.setAttribute('aria-pressed',String(item === button)));
             renderVanPlan(trip.plan,trip);
         });
         list.append(button);
     }
-    if (!vanTrips.length) list.append(textElement('p','No van trips saved yet.','trip-field-help'));
+    if (!matches.length) list.append(textElement('p',vanTrips.length ? 'No trips match your search.' : 'No van trips saved yet.','trip-field-help'));
     el('trip-history-list').replaceChildren(list);
-    if (chosen) renderVanPlan(chosen.plan,chosen);
-    else tripEmpty('Saved trips and their charges will appear here after you save your first journey.');
 }
 async function openSavedVanTrips(preferredId) {
-    if (vanSaving) return;
+    if (vanSaving || vanCalculating || !setMaintenanceView('trips')) return;
     setTripMode('saved');
+    if (preferredId) el('trip-history-search').value = '';
     tripMessage('Loading saved trips…');
-    if (!el('van-trip-dialog').open) el('van-trip-dialog').showModal();
-    try { await loadVanTrips(preferredId); tripMessage(''); }
-    catch (error) { tripMessage(error.message,true); }
+    try { await loadVanTrips(preferredId); if (view === 'trips' && vanMode === 'saved') tripMessage(''); }
+    catch (error) { if (view === 'trips' && vanMode === 'saved') tripMessage(error.message,true); }
 }
-function closeVanPlanner() {
-    if (vanSaving) return;
-    vanGeneration++;
-    vanRequest?.abort();
-    el('van-trip-dialog').close();
+function beforeTripViewChange(next) {
+    if (vanSaving) return false;
+    if (next !== 'trips') {
+        vanGeneration++;
+        vanHistoryGeneration++;
+        vanRequest?.abort();
+        for (const picker of Object.values(tripPointPickers)) picker.close();
+    }
+    return true;
 }
-el('trip-close').addEventListener('click',closeVanPlanner);
-el('van-trip-dialog').addEventListener('cancel',event => {
-    if (vanSaving) event.preventDefault();
-    else { vanGeneration++; vanRequest?.abort(); }
-});
+function tripFormInProgress() { return vanSaving || vanCalculating || (view === 'trips' && vanMode === 'plan'); }
+el('trip-back').addEventListener('click',() => setMaintenanceView('repairs'));
 el('plan-van-trip').addEventListener('click',openVanPlanner);
-el('saved-van-trips').addEventListener('click',() => openSavedVanTrips());
 el('trip-view-plan').addEventListener('click',() => { if (!vanCalculating && !vanSaving) openVanPlanner(); });
 el('trip-view-saved').addEventListener('click',() => { if (!vanCalculating && !vanSaving) openSavedVanTrips(); });
-for (const prefix of ['start','finish']) el('trip-'+prefix+'-name').addEventListener('input',() => tripPointChanged(prefix));
+el('trip-refresh').addEventListener('click',async () => {
+    if (vanSaving) return;
+    try { await loadVanTrips(vanSelectedTrip); tripMessage('Trips refreshed.'); }
+    catch (error) { tripMessage(error.message,true); }
+});
+el('trip-history-search').addEventListener('input',renderVanTripList);
+for (const prefix of ['start','finish']) initialiseTripPointPicker(prefix);
 for (const id of ['trip-start-postcode','trip-finish-postcode','trip-rate','trip-preference']) el(id).addEventListener('input',invalidateVanQuote);
 el('trip-export').addEventListener('click',() => {
     if (!vanPreview) return;

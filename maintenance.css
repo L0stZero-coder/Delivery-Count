@@ -412,9 +412,8 @@ button.contact-remove:hover { background:#f9e4dc; }
 .assignee-tags { display:flex; flex-wrap:wrap; gap:.4rem; margin:.3rem 0 .6rem; }
 .assignee-contact { display:flex; flex-direction:column; align-items:flex-start; gap:.35rem; max-width:100%; }
 .trip-plan-button { box-shadow:0 0 0 3px #dcefe8; }
-#van-trip-dialog { width:min(1180px,calc(100vw - 2rem)); max-width:none; max-height:94vh; padding:0; border:1px solid #bacdd4; border-radius:14px; background:#f3f7f8; color:#244452; }
-#van-trip-dialog::backdrop { background:#102e3caa; }
-.trip-header { position:sticky; top:0; z-index:3; display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:1.5rem 1.75rem; background:#143743; color:#fff; }
+#van-trips { padding:0; border:1px solid #bacdd4; border-radius:12px; background:#f3f7f8; color:#244452; }
+.trip-header { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:1.5rem 1.75rem; border-radius:11px 11px 0 0; background:#143743; color:#fff; }
 .trip-header h2 { font-size:1.6rem; letter-spacing:-.035em; }
 .trip-header p { color:#b8d0d8; font-size:.8125rem; margin:.4rem 0 0; }
 .trip-header .trip-eyebrow { color:#80cbb7; margin:0 0 .5rem; font-size:.65rem; letter-spacing:.16em; font-weight:750; }
@@ -424,6 +423,12 @@ button.contact-remove:hover { background:#f9e4dc; }
 .trip-nav button { min-height:36px; background:transparent; color:#607c87; padding:.4rem .8rem; font-size:.8125rem; }
 .trip-nav button[aria-pressed="true"] { color:#165e4c; background:#eaf5ef; }
 .trip-nav > span { color:#6c828c; font-size:.75rem; }
+.trip-nav > button { border:1px solid #d2e1e6; background:#f4f8fa; }
+.trip-unit-picker .unit-contact-control > button { min-height:34px; }
+.trip-unit-picker .unit-contact-options { max-height:260px; z-index:6; }
+.trip-unit-picker .unit-contact-option { overflow-wrap:anywhere; }
+.trip-history-search { display:grid; gap:.4rem; margin:1rem 0; font-size:.75rem; color:#426372; }
+.trip-history-search input { min-width:0; font-size:.8125rem; }
 #trip-message { margin:0; padding:0 1.5rem; font-size:.8125rem; background:#fff; line-height:2.7; }
 #trip-message:empty { display:none; }
 .trip-workspace { display:grid; grid-template-columns:330px minmax(0,1fr); min-height:420px; }
@@ -486,7 +491,7 @@ button.contact-remove:hover { background:#f9e4dc; }
 .saved-route-charge p { font-size:.75rem; margin:.6rem 0; }
 .saved-route-charge button { min-height:32px; font-size:.75rem; }
 @media(max-width:850px) { .trip-workspace { grid-template-columns:280px minmax(0,1fr); } .trip-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem 0; } .trip-metrics div:nth-child(3) { border:0; } }
-@media(max-width:650px) { #van-trip-dialog { width:calc(100vw - 1rem); max-height:96vh; } .trip-header { padding:1.2rem; } .trip-header h2 { font-size:1.25rem; } .trip-nav { padding:.7rem 1rem; } .trip-workspace { grid-template-columns:1fr; } .trip-controls { border-right:0; border-bottom:1px solid #dce6eb; } .trip-preview { padding:1rem; } .trip-placeholder { min-height:180px; padding:1rem; } .trip-footer { padding:1rem; } .trip-stop { padding-left:3rem; } }
+@media(max-width:650px) { .trip-header { padding:1.2rem; flex-wrap:wrap; } .trip-header h2 { font-size:1.25rem; } .trip-nav { padding:.7rem 1rem; } .trip-workspace { grid-template-columns:1fr; } .trip-controls { border-right:0; border-bottom:1px solid #dce6eb; } .trip-preview { padding:1rem; } .trip-placeholder { min-height:180px; padding:1rem; } .trip-footer { padding:1rem; } .trip-stop { padding-left:3rem; } }
 .assignee-tag { display:inline-flex; align-items:center; gap:.4rem; max-width:100%; border:1px solid #c8e0d6; background:#eaf5ef; color:#245e4d; padding:.25rem .55rem; border-radius:6px; font-size:.8125rem; font-weight:600; line-height:1.5; overflow-wrap:anywhere; }
 .assignee-tag-remove { display:inline-flex; align-items:center; justify-content:center; min-height:26px; width:26px; padding:0; border-radius:4px; background:transparent; color:#245e4d; font-size:1.2rem; }
 .assignee-tag-remove:hover { background:#cde6da; }

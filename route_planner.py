@@ -224,22 +224,38 @@ def selection(database, issue_ids):
     return list(groups.values())
 
 
+def endpoint(database, values, prefix):
+    unit_id = values.get(prefix+'_unit_id')
+    if unit_id is not None:
+        if type(unit_id) is not int:
+            raise ValueError('Choose an existing unit for the '+prefix+' point.')
+        with closing(sqlite3.connect(database)) as db:
+            row = db.execute('SELECT details,revision FROM maintenance_units WHERE id=?',(unit_id,)).fetchone()
+        if not row:
+            raise ValueError('The '+prefix+' unit no longer exists. Choose it again from Units.')
+        details = json.loads(row[0])
+        name = ' · '.join(filter(None,(details.get('Units number'),details.get('Unit name')))) or 'Unit '+str(unit_id)
+        try:
+            code = travel.postcode(details.get('Post code',''))
+        except ValueError:
+            raise ValueError(name+': add a complete postcode in Units before planning this trip.') from None
+        return {'name':name,'postcode':code,'unit_id':unit_id,'unit_revision':row[1]}
+    name = str(values.get(prefix+'_name','')).strip()
+    if not name or len(name)>200:
+        raise ValueError('Enter a starting and finishing point name of up to 200 characters.')
+    return {'name':name,'postcode':travel.postcode(values.get(prefix+'_postcode',''))}
+
+
 def quote(database, values, progress=lambda message: None):
     groups = selection(database,values.get('issue_ids'))
     rate = str(travel.rate_value(values.get('rate_per_mile','0.50')))
     preference = values.get('preference','shortest')
     if preference not in ('shortest','fastest'):
         raise ValueError('Choose shortest distance or fastest journey.')
-    start = {'name':str(values.get('start_name','Starting point')).strip(),'postcode':travel.postcode(values.get('start_postcode',''))}
-    finish = {'name':str(values.get('finish_name','Finishing point')).strip(),'postcode':travel.postcode(values.get('finish_postcode',''))}
-    if any(not point['name'] or len(point['name'])>200 for point in (start,finish)):
-        raise ValueError('Enter a starting and finishing point name of up to 200 characters.')
-    finish_id = values.get('finish_unit_id')
-    if finish_id is not None and (type(finish_id) is not int or not any(group['unit_id']==finish_id for group in groups)):
-        raise ValueError('Choose a selected unit as the finishing point, or enter a separate warehouse.')
+    start = endpoint(database,values,'start')
+    finish = endpoint(database,values,'finish')
+    finish_id = finish.get('unit_id')
     held_finish = next((group for group in groups if group['unit_id']==finish_id),None)
-    if held_finish:
-        finish = {'name':held_finish['name'],'postcode':held_finish['postcode'],'unit_id':finish_id}
     intermediate = [group for group in groups if group is not held_finish]
     codes = list(dict.fromkeys([start['postcode'],*[group['postcode'] for group in intermediate],finish['postcode']]))
     matrix, vehicle = road_matrix(codes,preference,progress)
@@ -297,6 +313,11 @@ def save(database, values):
         if not row or row['expires'] < now().isoformat():
             raise ValueError('This route preview has expired. Calculate it again before saving.')
         plan = json.loads(row['payload'])
+        for point in (plan['start'],plan['finish']):
+            if 'unit_revision' in point:
+                unit = db.execute('SELECT revision FROM maintenance_units WHERE id=?',(point['unit_id'],)).fetchone()
+                if not unit or unit['revision'] != point['unit_revision']:
+                    return False
         for group in plan['groups']:
             unit = db.execute('SELECT revision FROM maintenance_units WHERE id=?',(group['unit_id'],)).fetchone()
             if not unit or unit['revision'] != group['unit_revision']:

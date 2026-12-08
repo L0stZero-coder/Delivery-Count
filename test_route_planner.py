@@ -71,6 +71,38 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':1000}])
         self.assertEqual(plan['total_cost_pence'],2050)
 
+    def add_endpoint_units(self):
+        with closing(sqlite3.connect(self.database)) as db,db:
+            for unit,name in ((174,'Starting depot'),(175,'Finishing depot')):
+                details={'Units number':str(unit),'Unit name':name,'Post code':BASE}
+                db.execute('INSERT INTO maintenance_units(id,unit_key,details) VALUES(?,?,?)',(unit,str(unit),json.dumps(details)))
+
+    def test_endpoints_can_be_any_units_and_use_their_saved_postcodes(self):
+        self.add_endpoint_units()
+        plan=self.quote(start_unit_id=174,finish_unit_id=175,start_name='ignored',finish_name='ignored',
+                        start_postcode='invalid',finish_postcode='invalid')
+        self.assertEqual(plan['start']['name'],'174 · Starting depot')
+        self.assertEqual(plan['finish']['name'],'175 · Finishing depot')
+        self.assertEqual(plan['start']['postcode'],BASE)
+        self.assertEqual(plan['finish']['postcode'],BASE)
+        self.assertEqual([stop['unit_id'] for stop in plan['stops']],[172,173,175])
+        self.assertEqual(plan['stops'][-1]['allocations'],[])
+        self.assertEqual(plan['stops'][-1]['unallocated_pence'],1500)
+        trip=self.save(plan)
+        self.assertEqual(planner.trip(self.database,trip)['plan']['finish']['unit_id'],175)
+        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],2100)
+
+    def test_changes_to_unselected_endpoint_units_invalidate_the_preview(self):
+        self.add_endpoint_units()
+        for unit in (174,175):
+            with self.subTest(unit=unit):
+                plan=self.quote(start_unit_id=174,finish_unit_id=175)
+                with closing(sqlite3.connect(self.database)) as db,db:
+                    db.execute('UPDATE maintenance_units SET revision=revision+1 WHERE id=?',(unit,))
+                self.assertFalse(self.save(plan))
+                self.assertEqual(planner.trips(self.database),[])
+                self.assertTrue(all(not issue['route_charges'] for issue in self.records().values()))
+
     def test_atomic_save_retries_issue_totals_edits_reversal_and_backup(self):
         plan=self.quote()
         request_id=str(uuid.uuid4())
@@ -111,7 +143,7 @@ class RoutePlannerTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.save(plan)
 
     def test_invalid_selection_postcodes_rate_and_duplicate_issue_ids(self):
-        for changes in (dict(issue_ids=[]),dict(issue_ids=[self.ids[0]]),dict(issue_ids=[self.ids[0],self.ids[0]]),dict(issue_ids=[True,False]),dict(issue_ids=[999,998]),dict(rate_per_mile='-1'),dict(start_postcode='bad'),dict(preference='car'),dict(finish_unit_id=999)):
+        for changes in (dict(issue_ids=[]),dict(issue_ids=[self.ids[0]]),dict(issue_ids=[self.ids[0],self.ids[0]]),dict(issue_ids=[True,False]),dict(issue_ids=[999,998]),dict(rate_per_mile='-1'),dict(start_postcode='bad'),dict(preference='car'),dict(finish_unit_id=999),dict(start_unit_id=999),dict(start_unit_id=True),dict(finish_unit_id='172')):
             with self.subTest(changes=changes),self.assertRaises(ValueError):self.quote(**changes)
         plan=self.quote(issue_ids=[*self.ids,self.ids[0]])
         self.assertEqual(len(plan['stops'][0]['allocations']),2)
