@@ -1,0 +1,43 @@
+[build]
+  command = "node scripts/build-netlify.mjs"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[[edge_functions]]
+  function = "gateway"
+  path = "/*"
+
+[[redirects]]
+  from = "/maintenance"
+  to = "/maintenance.html"
+  status = 200
+
+[[redirects]]
+  from = "/dispatch"
+  to = "/dispatch.html"
+  status = 200
+
+[[redirects]]
+  from = "/edit"
+  to = "/edit.html"
+  status = 200
+
+[[redirects]]
+  from = "/delivery"
+  to = "/delivery.html"
+  status = 200
+
+[[redirects]]
+  from = "/trip-print"
+  to = "/trip-print.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    X-Frame-Options = "SAMEORIGIN"
+    Cache-Control = "no-store"

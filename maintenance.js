@@ -380,8 +380,8 @@ async function loadUnits(auto = false) {
     unitRequest?.abort();
     const request = new AbortController();
     unitRequest = request;
-    const response = await fetch('/api/maintenance', {signal:request.signal});
-    const result = await response.json();
+    const response = await Api.fetch('/api/maintenance', {signal:request.signal});
+    const result = await Api.read(response);
     if (request.signal.aborted) return;
     if (!response.ok) throw new Error(result.error || 'Could not load units.');
     if (auto && formInProgress()) return;
@@ -450,8 +450,8 @@ el('issue-form').addEventListener('submit', async (event) => {
             revision: editing.issue?.revision,
         };
         const path = '/api/maintenance/units/' + editing.unit.id + '/issues' + (editing.issue ? '/' + editing.issue.id : '');
-        const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-        const result = await response.json();
+        const response = await Api.fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error || 'Could not save issue.');
         editing.issue = {...body, id: result.issue_id, revision: editing.issue ? editing.issue.revision + 1 : 0};
         const uploads = [
@@ -460,10 +460,10 @@ el('issue-form').addEventListener('submit', async (event) => {
         ];
         for (const {file,kind} of uploads) {
             const query = new URLSearchParams({name:file.name, kind});
-            const upload = await fetch('/api/maintenance/issues/' + result.issue_id + '/attachments?' + query, {
+            const upload = await Api.fetch('/api/maintenance/issues/' + result.issue_id + '/attachments?' + query, {
                 method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file,
             });
-            const uploaded = await upload.json();
+            const uploaded = await Api.read(upload);
             if (!upload.ok) throw new Error('Issue saved. Attachment failed: ' + uploaded.error + ' Retry Save issue.');
         }
         el('issue-dialog').close();
@@ -864,11 +864,11 @@ el('issue-check-form').addEventListener('submit', async event => {
     controls.forEach(control => { control.disabled = true; });
     el('issue-check-message').textContent = 'Saving…';
     try {
-        const response = await fetch('/api/maintenance/issues/' + checkingIssue.id + '/status', {
+        const response = await Api.fetch('/api/maintenance/issues/' + checkingIssue.id + '/status', {
             method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
                 status:el('issue-check-outcome').value, solved_date:el('issue-check-resolved').value,
                 planned_date:el('issue-check-planned').value, revision:checkingIssue.revision})});
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error || 'Could not update issue.');
         el('issue-check-dialog').close();
         try { await loadUnits(); } catch { el('page-message').textContent = 'Outcome saved. Refresh to load the updated schedule.'; }
@@ -1052,10 +1052,10 @@ el('unit-form').addEventListener('submit', async (event) => {
     }
     try {
         const path = editingUnit ? '/api/maintenance/units/' + editingUnit.id + '/edit' : '/api/maintenance/units';
-        const response = await fetch(path, {
+        const response = await Api.fetch(path, {
             method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({details, revision:editingUnit?.revision, request_id:newUnitRequest}),
         });
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         el('unit-dialog').close();
         try { await loadUnits(); } catch { el('page-message').textContent = 'Unit saved. Refresh to load updated information.'; }
@@ -1537,9 +1537,9 @@ async function calculateTravel() {
     el('calculate-travel').disabled = true;
     el('travel-message').textContent = 'Calculating driving miles for each leg…';
     try {
-        const response = await fetch('/api/maintenance/travel/estimate',{method:'POST',signal:request.signal,
+        const response = await Api.fetch('/api/maintenance/travel/estimate',{method:'POST',signal:request.signal,
             headers:{'Content-Type':'application/json'},body:JSON.stringify({postcodes:values,rate_per_mile:el('travel-rate').value})});
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!current()) return;
         if (!response.ok) throw new Error(result.error || 'Could not calculate the route.');
         travelQuote = result.travel;
@@ -1576,9 +1576,9 @@ el('save-mileage-rate').addEventListener('click', async () => {
     const button = el('save-mileage-rate');
     button.disabled = true;
     try {
-        const response = await fetch('/api/maintenance/travel/rate',{method:'POST',headers:{'Content-Type':'application/json'},
+        const response = await Api.fetch('/api/maintenance/travel/rate',{method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({rate_per_mile:el('travel-rate').value,revision:travelSettings.revision || 0})});
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         travelSettings = result.travel_settings;
         updateTravelState();
@@ -1634,8 +1634,8 @@ function unitPhotoPanel(unit) {
         message.textContent = '';
         try {
             const query = new URLSearchParams({name:image.name,revision:unit.photo?.revision || 0});
-            const response = await fetch('/api/maintenance/units/' + unit.id + '/photo?' + query,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:image});
-            const result = await response.json();
+            const response = await Api.fetch('/api/maintenance/units/' + unit.id + '/photo?' + query,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:image});
+            const result = await Api.read(response);
             if (!response.ok) throw new Error(result.error);
             try { await loadUnits(); } catch { message.textContent = 'Image saved. Refresh to see the updated photo.'; }
         } catch (error) {
@@ -1793,11 +1793,11 @@ el('contact-form').addEventListener('submit',async event => {
     controls.forEach(control => { control.disabled = true; });
     el('contact-message').textContent = 'Saving…';
     try {
-        const response = await fetch('/api/maintenance/contacts' + (editingContact ? '/' + editingContact.id : ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        const response = await Api.fetch('/api/maintenance/contacts' + (editingContact ? '/' + editingContact.id : ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
             role:el('contact-role').value,name:el('contact-name').value,phone:el('contact-phone').value,
             unit_ids:el('contact-role').value === 'maintenance' ? [] : [...contactUnitSelection],unit_revisions:Object.fromEntries(units.map(unit => [unit.id,unit.revision])),revision:editingContact?.revision,
             merge_revision:contactMergeTarget()?.revision})});
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         el('contact-dialog').close();
         try { await loadUnits(); } catch { el('page-message').textContent = 'Contact saved. Refresh to load updated details.'; }
@@ -1818,8 +1818,8 @@ el('contact-status-save').addEventListener('click',async () => {
     el('contact-status-cancel').disabled = true;
     const {contact,active} = contactStatusTarget;
     try {
-        const response = await fetch('/api/maintenance/contacts/' + contact.id + '/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({active,revision:contact.revision})});
-        const result = await response.json();
+        const response = await Api.fetch('/api/maintenance/contacts/' + contact.id + '/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({active,revision:contact.revision})});
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         el('contact-status-dialog').close();
         try { await loadUnits(); } catch { el('page-message').textContent = 'Contact updated. Refresh to load the directory.'; }
@@ -1975,7 +1975,7 @@ loadUnits().then(() => {
     const id = Number(value), unit = units.find(unit => unit.issues.some(issue => issue.id === id));
     if (unit) openIssue(unit,unit.issues.find(issue => issue.id === id));
     else el('page-message').textContent = 'This unit issue is no longer available.';
-}).catch(() => { el('page-message').textContent = 'Could not load units. Refresh to try again.'; });
+}).catch(error => { el('page-message').textContent = error.message || 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
     return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || (typeof tripFormInProgress === 'function' && tripFormInProgress()) || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;

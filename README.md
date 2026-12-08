@@ -6,6 +6,8 @@ Tick the rows you want and choose Download CSV. With nothing selected, the CSV i
 
 ## Run on the host PC
 
+For Netlify hosting, use [the deployment guide](NETLIFY.md). The website is built into `dist` and uses a protected API gateway to the persistent Python backend. The local database is never included in the public build. HTML/login/error pages from an unavailable API now produce clear connection messages instead of JSON parser exceptions.
+
 Requires Python 3.10 or newer. From the repository folder in PowerShell:
 
 ```powershell

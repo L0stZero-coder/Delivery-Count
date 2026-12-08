@@ -52,9 +52,9 @@ byId('export').addEventListener('click', async () => {
     button.disabled = true;
     status.textContent = '';
     try {
-        const response = await fetch('/api/history');
+        const response = await Api.fetch('/api/history');
         if (!response.ok) throw new Error();
-        const { rows } = await response.json();
+        const { rows } = await Api.read(response);
         const report = selection.size ? rows.filter((row) => selection.has(rowKey(row))) : rows;
         const url = URL.createObjectURL(new Blob(['\uFEFF', makeCsv(report, selection)], { type: 'text/csv;charset=utf-8' }));
         const link = document.createElement('a');
@@ -139,8 +139,8 @@ async function showHistory() {
     }
     const status = byId('history-status');
     try {
-        const response = await fetch('/api/history?' + query, { signal: search.signal });
-        const result = await response.json();
+        const response = await Api.fetch('/api/history?' + query, { signal: search.signal });
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error || 'Could not load delivery history.');
         const { rows, total } = result;
         if (result.filter_options) {
@@ -255,12 +255,12 @@ async function saveDeliveryStatus(status, arrival) {
     controls.forEach((control) => { control.disabled = true; });
     byId('status-save-message').textContent = 'Saving…';
     try {
-        const response = await fetch('/api/deliveries/' + statusDelivery.id + '/status', {
+        const response = await Api.fetch('/api/deliveries/' + statusDelivery.id + '/status', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({status, arrival,
                 previous_status: statusDelivery.status, previous_arrival: statusDelivery.arrival}),
         });
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         statusDialog.close();
         await Promise.all([showDeliverySchedule(), showHistory()]);
@@ -315,9 +315,9 @@ async function showDeliverySchedule() {
     scheduleRequest = request;
     const status = byId('schedule-status');
     try {
-        const response = await fetch('/api/deliveries', { signal: request.signal });
+        const response = await Api.fetch('/api/deliveries', { signal: request.signal });
         if (!response.ok) throw new Error();
-        const { deliveries, monthly_arrived_units } = await response.json();
+        const { deliveries, monthly_arrived_units } = await Api.read(response);
         if (request.signal.aborted) return;
         showDeliverySummary(deliveries, monthly_arrived_units);
         const arrived = deliveries.filter((delivery) => delivery.status === 'arrived').slice(0, 8);
@@ -358,12 +358,12 @@ byId('upload').addEventListener('submit', async (event) => {
     status.className = '';
     status.textContent = 'Saving delivery…';
     try {
-        const response = await fetch('/api/deliveries?' + query, {
+        const response = await Api.fetch('/api/deliveries?' + query, {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
             body: file,
         });
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         byId('workbook').value = '';
         byId('boxes').value = '';

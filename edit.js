@@ -71,9 +71,9 @@ async function loadActivity() {
     const request = new AbortController();
     activityRequest = request;
     try {
-        const response = await fetch('/api/activity', { signal: request.signal });
+        const response = await Api.fetch('/api/activity', { signal: request.signal });
         if (!response.ok) throw new Error();
-        const { activity } = await response.json();
+        const { activity } = await Api.read(response);
         if (request.signal.aborted) return;
         const fragment = document.createDocumentFragment();
         for (const entry of activity) {
@@ -117,10 +117,10 @@ async function undoActivity(entry, button) {
     activityMessage.className = '';
     activityMessage.textContent = 'Undoing change…';
     try {
-        const response = await fetch('/api/activity/' + entry.id + '/undo', {
+        const response = await Api.fetch('/api/activity/' + entry.id + '/undo', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
         });
-        const result = await response.json();
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         const current = deliveryCards.find(({ delivery }) => delivery.id === result.delivery.id);
         if (current) {
@@ -146,9 +146,9 @@ async function undoActivity(entry, button) {
 
 async function loadDeliveries() {
     try {
-        const response = await fetch('/api/deliveries');
+        const response = await Api.fetch('/api/deliveries');
         if (!response.ok) throw new Error();
-        const { deliveries, backup_path } = await response.json();
+        const { deliveries, backup_path } = await Api.read(response);
         if (backup_path) {
             document.getElementById("backup-path").textContent = backup_path;
             document.getElementById("backup-location").hidden = false;
@@ -201,11 +201,11 @@ async function loadDeliveries() {
                 message.textContent = 'Saving…';
                 message.className = '';
                 try {
-                    const response = await fetch('/api/deliveries/' + delivery.id + '/edit', {
+                    const response = await Api.fetch('/api/deliveries/' + delivery.id + '/edit', {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(details),
                     });
-                    const result = await response.json();
+                    const result = await Api.read(response);
                     if (!response.ok) throw new Error(result.error);
                     Object.assign(delivery, result);
                     boxSummary.textContent = deliveryBoxText(delivery.box_count, delivery.boxes);
@@ -253,10 +253,10 @@ async function loadDeliveries() {
                 replace.disabled = fileInput.disabled = true;
                 replacementMessage.textContent = 'Replacing delivery data…';
                 try {
-                    const response = await fetch('/api/deliveries/' + delivery.id + '/replace?' + query, {
+                    const response = await Api.fetch('/api/deliveries/' + delivery.id + '/replace?' + query, {
                         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
                     });
-                    const result = await response.json();
+                    const result = await Api.read(response);
                     if (!response.ok) throw new Error(result.error);
                     delivery.revision = result.revision;
                     delivery.box_count = result.box_count;

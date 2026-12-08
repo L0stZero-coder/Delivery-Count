@@ -1,5 +1,6 @@
 """Postcode van routes, editable mileage rates and legacy fuel charges."""
 import json
+import os
 import re
 import sqlite3
 import ssl
@@ -12,8 +13,23 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import truststore
+from deployment import DATA
 
-CONFIG = Path(__file__).resolve().parent / "data" / "travel-settings.json"
+CONFIG = Path(os.environ.get('DELIVERY_TRAVEL_CONFIG',str(DATA/'travel-settings.json')))
+
+
+def load_config():
+    try:
+        config = json.loads(CONFIG.read_text(encoding='utf-8'))
+    except (OSError,ValueError):
+        config = {}
+    if not isinstance(config,dict):
+        config = {}
+    if os.environ.get('OPENROUTESERVICE_API_KEY'):
+        config['openrouteservice_api_key'] = os.environ['OPENROUTESERVICE_API_KEY']
+        config.setdefault('base_postcode','TW5 9PR')
+        config.setdefault('vehicle',{'height_m':3.25,'loaded_weight_kg':4700})
+    return config
 
 
 def rate_value(value):
@@ -31,7 +47,7 @@ def settings(database):
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT * FROM maintenance_mileage WHERE id=1").fetchone()
     try:
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        config = load_config()
     except (OSError, ValueError):
         config = {}
     return {"base_postcode":config.get("base_postcode", "TW5 9PR"),
@@ -89,7 +105,7 @@ def estimate_route(values, rate="0.50"):
     codes = route_postcodes(values)
     rate_value(rate)
     try:
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        config = load_config()
         vehicle = config["vehicle"]
         key = config["openrouteservice_api_key"]
         if not key:
@@ -207,7 +223,7 @@ def coordinates(code):
 
 def estimate(destination):
     try:
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        config = load_config()
     except (OSError,ValueError):
         raise ValueError("Configure the van and routing key locally first.") from None
     key = config.get("openrouteservice_api_key")

@@ -56,7 +56,7 @@ def now():
 
 def vehicle_config():
     try:
-        config = json.loads(travel.CONFIG.read_text(encoding='utf-8'))
+        config = travel.load_config()
         vehicle = config['vehicle']
         height, weight = float(vehicle['height_m']), float(vehicle['loaded_weight_kg'])
         if not config['openrouteservice_api_key'] or not 0 < height < 10 or not 0 < weight < 100000:

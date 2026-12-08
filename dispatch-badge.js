@@ -14,8 +14,8 @@
         if (loading || document.hidden) return;
         loading = true;
         try {
-            const response = await fetch('/api/dispatch/summary');
-            if (response.ok) update((await response.json()).pending_count);
+            const response = await Api.fetch('/api/dispatch/summary');
+            if (response.ok) update((await Api.read(response)).pending_count);
         } catch { /* Keep the last known count and retry. */ }
         finally { loading = false; }
     };

@@ -66,7 +66,7 @@ async function loadDispatch(auto=false) {
     if(dispatchLoading || (auto && (dispatchEl('dispatch-task-dialog').open || MultiFilters.isOpen())))return;
     dispatchLoading=true;
     try {
-        const response=await fetch('/api/dispatch'),data=await response.json();
+        const response=await Api.fetch('/api/dispatch'),data=await Api.read(response);
         if(!response.ok)throw new Error(data.error || 'Could not load Dispatch tasks.');
         if(auto && dispatchEl('dispatch-task-dialog').open)return;
         const snapshot=JSON.stringify(data)+'|'+dispatchToday();
@@ -125,7 +125,7 @@ dispatchEl('dispatch-task-form').addEventListener('submit',async event => {
     const path=item?.kind==='issue'?'/api/dispatch/issues/'+item.id+'/status':'/api/dispatch/tasks'+(item?'/'+item.id:'');
     dispatchSaving=true;dispatchEl('dispatch-task-save').disabled=dispatchEl('dispatch-task-cancel').disabled=true;dispatchEl('dispatch-form-message').textContent='Saving…';
     try {
-        const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}),result=await response.json();
+        const response=await Api.fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}),result=await Api.read(response);
         if(!response.ok)throw new Error(result.error || 'Could not save this task.');
         dispatchEl('dispatch-task-dialog').close();await loadDispatch();
         dispatchEl('dispatch-message').className='success';dispatchEl('dispatch-message').textContent=item?'Task updated.':result.kind==='issue'?'Task recorded as a unit issue and assigned to Dispatch.':'Task added for Dispatch.';

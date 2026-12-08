@@ -1,4 +1,6 @@
 import argparse
+import os
+import hmac
 import io
 import json
 import re
@@ -21,8 +23,10 @@ import maintenance
 import travel
 import route_planner
 import dispatch_tasks
+import deployment
+from request_body import decode_chunked
 
-from backup import BACKUPS
+from backup import BACKUPS, start_backup_worker
 from box_counts import count_boxes
 
 ROOT = Path(__file__).resolve().parent
@@ -294,6 +298,39 @@ def delivery_box_count(db, delivery, declared):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        original = self.rfile
+        try:
+            super().handle_one_request()
+        finally:
+            if self.rfile is not original:
+                self.rfile.close()
+                self.rfile = original
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        path = urlsplit(self.path).path
+        token = getattr(self.server,'api_token','')
+        if token and (path=='/api' or path.startswith('/api/')) and not hmac.compare_digest(self.headers.get('X-Delivery-Token','').encode(),token.encode()):
+            self.close_connection = True
+            self.json(401,{'error':'Backend access denied. Check the server-side DELIVERY_API_TOKEN configuration.'})
+            return False
+        encoding = self.headers.get('Transfer-Encoding')
+        if encoding:
+            self.close_connection = True
+            if encoding.lower()!='chunked' or self.headers.get('Content-Length') is not None or self.command!='POST':
+                self.json(400,{'error':'Invalid upload transfer encoding.'})
+                return False
+            try:
+                self.rfile,length = decode_chunked(self.rfile,LIMIT)
+            except (ValueError,OverflowError) as error:
+                self.json(413 if isinstance(error,OverflowError) else 400,{'error':str(error)})
+                return False
+            del self.headers['Transfer-Encoding']
+            self.headers['Content-Length'] = str(length)
+        return True
+
     def log_message(self, format, *args):
         if sys.stderr is not None:
             super().log_message(format, *args)
@@ -312,6 +349,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path=='/healthz':
+            self.json(200,{'status':'ok'})
+            return
         if url.path in ('/api/dispatch','/api/dispatch/summary'):
             self.json(200,dispatch_tasks.summary(self.server.database) if url.path.endswith('/summary') else dispatch_tasks.read(self.server.database))
             return
@@ -350,6 +390,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/trip-map.js": ("trip-map.js", "text/javascript"),
                   "/trip-stop-details.js": ("trip-stop-details.js", "text/javascript"),
                   "/trip-stop-details.css": ("trip-stop-details.css", "text/css"),
+                  "/api-client.js": ("api-client.js", "text/javascript"),
                   "/trip-map.css": ("trip-map.css", "text/css"),
                   "/trip-print": ("trip-print.html", "text/html"),
                   "/trip-print.js": ("trip-print.js", "text/javascript"),
@@ -918,9 +959,13 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--database", type=Path, default=ROOT / "data" / "deliveries.sqlite3")
+    parser.add_argument("--port", type=int, default=int(os.environ.get('PORT','8765')))
+    parser.add_argument("--database", type=Path, default=deployment.DATA / "deliveries.sqlite3")
     args = parser.parse_args()
+    token = deployment.api_token()
+    backup_days = int(os.environ.get('DELIVERY_BACKUP_INTERVAL_DAYS','0'))
+    if backup_days<0:
+        raise ValueError('DELIVERY_BACKUP_INTERVAL_DAYS must be zero or greater.')
     args.database.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(args.database) as db:
         db.executescript("""
@@ -972,6 +1017,9 @@ def main():
         normalize_existing_models(db)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.database = args.database
+        server.api_token = token
+        if backup_days:
+            start_backup_worker(args.database,backup_days)
         print(f"Delivery Count is listening on {args.host}:{args.port}", flush=True)
         server.serve_forever()
 

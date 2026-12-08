@@ -7,11 +7,11 @@ async function loadDelivery() {
     try {
         if (!/^[1-9][0-9]*$/.test(deliveryId || '')) throw new Error('Choose a valid delivery.');
         const [listResponse, historyResponse] = await Promise.all([
-            fetch('/api/deliveries'), fetch('/api/history?delivery=' + deliveryId),
+            Api.fetch('/api/deliveries'), Api.fetch('/api/history?delivery=' + deliveryId),
         ]);
         if (!listResponse.ok || !historyResponse.ok) throw new Error('Could not load this delivery. Refresh to try again.');
-        const { deliveries } = await listResponse.json();
-        const { rows, total } = await historyResponse.json();
+        const { deliveries } = await Api.read(listResponse);
+        const { rows, total } = await Api.read(historyResponse);
         const delivery = deliveries.find((item) => String(item.id) === deliveryId);
         if (!delivery) throw new Error('This delivery could not be found.');
         document.title = 'Delivery #' + delivery.id + ' · Packing list';

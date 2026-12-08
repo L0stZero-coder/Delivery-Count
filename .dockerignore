@@ -1,0 +1,9 @@
+.git
+.venv
+.netlify
+dist
+data
+__pycache__
+.env
+.env.*
+test_*

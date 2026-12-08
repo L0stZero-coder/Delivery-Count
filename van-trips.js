@@ -464,8 +464,8 @@ function renderVanPlan(plan,saved = null) {
     el('trip-save').disabled = false;
 }
 async function tripPost(path,values,signal) {
-    const response = await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values),signal});
-    const result = await response.json();
+    const response = await Api.fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values),signal});
+    const result = await Api.read(response);
     if (!response.ok) throw new Error(result.error || 'Could not save this trip.');
     return result;
 }
@@ -495,8 +495,8 @@ async function calculateVanTrip() {
             ...(vanEditingTrip ? {edit_trip_id:vanEditingTrip.id,edit_revision:vanEditingTrip.revision} : {}),
         },vanRequest.signal);
         while (generation === vanGeneration && view === 'trips' && vanMode === 'plan') {
-            const response = await fetch('/api/maintenance/routes/jobs/'+started.job_id,{signal:vanRequest.signal});
-            const result = await response.json();
+            const response = await Api.fetch('/api/maintenance/routes/jobs/'+started.job_id,{signal:vanRequest.signal});
+            const result = await Api.read(response);
             if (!response.ok) throw new Error(result.error);
             tripMessage(result.message);
             if (result.state === 'failed') throw new Error(result.message);
@@ -547,13 +547,13 @@ el('trip-save').addEventListener('click',async () => {
 });
 async function loadVanTrips(preferredId) {
     const generation = ++vanHistoryGeneration;
-    const response = await fetch('/api/maintenance/routes');
-    const result = await response.json();
+    const response = await Api.fetch('/api/maintenance/routes');
+    const result = await Api.read(response);
     if (!response.ok) throw new Error(result.error || 'Could not load saved trips.');
     const records = result.trips;
     if (preferredId && !records.some(trip => trip.id === preferredId)) {
-        const response = await fetch('/api/maintenance/routes/'+preferredId);
-        const result = await response.json();
+        const response = await Api.fetch('/api/maintenance/routes/'+preferredId);
+        const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         records.push(result.trip);
     }
