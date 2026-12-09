@@ -42,6 +42,7 @@
     async function performRequest(input,options) {
         if(root.Api?.ready && !String(input).startsWith('/api/auth/'))await root.Api.ready;
         const accept=new Headers(options?.headers);if(!accept.has('Accept'))accept.set('Accept','application/json');
+        if(root.document?.documentElement?.dataset.localEpoch)accept.set('X-Local-Epoch',root.document.documentElement.dataset.localEpoch);
         options={...options,headers:accept,credentials:options?.credentials || 'same-origin'};
         const native=root.document?.documentElement?.dataset.hosting==='netlify';
         if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|maintenance\/)/.test(String(input))) {

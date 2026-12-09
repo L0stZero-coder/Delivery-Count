@@ -107,5 +107,23 @@ class SharedCloudTests(unittest.TestCase):
         self.assertEqual(status, 503); self.assertEqual(result['code'], 'SHARED_CLOUD_UNAVAILABLE')
         self.assertFalse(hasattr(self.local, 'database'))
 
+    def test_enabled_offline_service_handles_reads_and_requires_a_fresh_page_for_writes(self):
+        owner=self
+        class Cached(BaseHTTPRequestHandler):
+            def log_message(self,*_):pass
+            def do_GET(self):
+                self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{"offline":true}')
+        mirror=self.start(Cached)
+        class Bridge:
+            local_origin='http://127.0.0.1:'+str(mirror.server_port)
+            def status(self):return {'mode':'online','ready':True,'epoch':'current','pending':0}
+            def unavailable(self):pass
+            def refresh(self):pass
+        self.local.cloud_gateway=CloudGateway('http://127.0.0.1:1',allow_http=True,offline=Bridge(),timeout=.2)
+        self.assertEqual(self.request('/api/items')[1],{'offline':True})
+        status,result,_=self.request('/api/items','{}')
+        self.assertEqual(status,409);self.assertEqual(result['code'],'LOCAL_REFRESH_REQUIRED')
+        self.assertFalse(hasattr(self.local,'database'))
+
 
 if __name__ == '__main__': unittest.main()

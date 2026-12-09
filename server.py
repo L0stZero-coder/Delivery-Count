@@ -1076,10 +1076,14 @@ def main():
     from cloud_gateway import CloudGateway, configured_origin, handler_for
     shared = None if args.local_database or args.database is not None else configured_origin(ROOT)
     if shared:
-        with ThreadingHTTPServer((args.host, args.port), handler_for(Handler, ROOT)) as server:
-            server.cloud_gateway = CloudGateway(shared)
-            print(f'Delivery Count is listening on {args.host}:{args.port}; shared Netlify database: {shared}', flush=True)
-            server.serve_forever()
+        from offline_bridge import OfflineBridge
+        offline=OfflineBridge(ROOT,shared)
+        try:
+            with ThreadingHTTPServer((args.host, args.port), handler_for(Handler, ROOT)) as server:
+                server.cloud_gateway = CloudGateway(shared,offline=offline)
+                print(f'Delivery Count is listening on {args.host}:{args.port}; shared Netlify database: {shared}', flush=True)
+                server.serve_forever()
+        finally:offline.close()
         return
     args.database = args.database or deployment.DATA / 'deliveries.sqlite3'
     token = deployment.api_token()

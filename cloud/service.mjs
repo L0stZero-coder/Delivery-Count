@@ -11,6 +11,8 @@ import {inspectFile,saveAttachment,savePhoto,fileResponse} from './files.mjs';
 import {Jobs} from './jobs.mjs';
 import {migrationUpload,migrationStatus,backupNow,backupList} from './migration.mjs';
 import {can,apiSections} from './permissions.mjs';
+import {snapshot,snapshotCollections,applyChanges} from './offline-sync.mjs';
+import {gunzipSync} from 'node:zlib';
 
 export const json=(status,data)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const maintenanceCollections=['maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments','maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges','maintenance_fuel','maintenance_mileage','dispatch_contacts'];
@@ -53,6 +55,8 @@ export class Service {
             let result,match;
             if(method==='GET'){
                 if(path==='/api/status')result=await this.store.read(['settings'],()=>({status:'ok',mode:'netlify-native'}));
+                else if(path==='/api/cloud/offline/snapshot')result=await this.store.read(snapshotCollections,state=>{const result=snapshot(state),routing=routingConfiguration(state);if(routing.openrouteservice_api_key){result.records=result.records.filter(row=>!(row.collection==='settings' && row.record_id==='routing'));result.records.push({collection:'settings',record_id:'routing',data:routing});}return result;});
+                else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})$/.exec(path))){const bytes=await this.files.get('files/'+match[1]);requireValue(bytes,'File not found.',404);return new Response(bytes,{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});}
                 else if(path==='/api/history')result=await this.store.read(deliveryCollections,state=>deliveries.history(state,query));
                 else if(path==='/api/deliveries')result=await this.store.read(deliveryCollections,deliveries.deliveryList);
                 else if(path==='/api/activity')result=await this.store.read(deliveryCollections,deliveries.activities);
@@ -67,7 +71,12 @@ export class Service {
                 else if((match=/^\/api\/cloud\/backups\/([a-f0-9-]+)$/.exec(path))){const backup=await this.store.read(['backups'],state=>state.get('backups',match[1]));requireValue(backup,'Backup not found.',404);return new Response(await this.files.get(backup.blob_key),{headers:{'Content-Type':'application/gzip','Content-Disposition':'attachment; filename="delivery-backup-'+backup.id+'.json.gz"','Cache-Control':'no-store'}});}
                 else throw new AppError('API endpoint not found.',404);
             }else if(method==='POST'){
-                if(path==='/api/uploads/start'){
+                if(path==='/api/cloud/offline/sync'){
+                    const values=await this.body(request,4*1024*1024);let input;try{input=JSON.parse(gunzipSync(Buffer.from(values.payload,'base64'),{maxOutputLength:30*1024*1024}).toString());}catch{throw new AppError('Invalid offline sync package.');}
+                    const owner=(await this.options.auth.configuration()).username;result=await applyChanges(this.store,this.files,input,owner);
+                }else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})\/(\d+)$/.exec(path))){const index=Number(match[2]);requireValue(index<17,'Too many offline file parts.');const bytes=await this.bytes(request,3*1024*1024);await this.files.set('offline-parts/'+match[1]+'/'+index,bytes);result={saved:true};
+                }else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})\/complete$/.exec(path))){const values=await this.body(request);requireValue(Number.isInteger(values.parts) && values.parts>=1 && values.parts<=17,'Invalid offline file parts.');const chunks=[];for(let i=0;i<values.parts;i++){const part=await this.files.get('offline-parts/'+match[1]+'/'+i);requireValue(part,'An offline file part is missing.');chunks.push(part);}const bytes=Buffer.concat(chunks);requireValue(createHash('sha256').update(bytes).digest('hex')===match[1],'Offline file checksum did not match.');const file=inspectFile(bytes,values.name,Boolean(values.photo));await this.files.set(file.blob_key,bytes);result={saved:true};
+                }else if(path==='/api/uploads/start'){
                     const value=await this.body(request);requireValue(/^\/api\/(deliveries(?:\/\d+\/replace)?|maintenance\/(?:issues\/\d+\/attachments|units\/\d+\/photo))$/.test(new URL(value.target,'https://local.invalid').pathname) && !String(value.target).startsWith('//'),'Choose a valid upload target.');requireValue(Number.isInteger(value.size) && value.size>0 && value.size<=50*1024*1024,'Choose a file up to 50 MB.');
                     const id=crypto.randomUUID(),upload={id,target:value.target,size:value.size,parts:[],created_at:now(),request_id:value.request_id || id,owner:context.appUser?.username};this.checkUpload(upload,context);await this.store.write('start-upload',state=>state.set('imports','upload:'+id,upload));result={upload_id:id};
                 }else if((match=/^\/api\/uploads\/([a-f0-9-]{36})\/(\d+)$/.exec(path))){

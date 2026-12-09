@@ -34,12 +34,13 @@ def validate_origin(value, allow_http=False):
 
 
 class CloudGateway:
-    def __init__(self, origin, *, allow_http=False, timeout=90):
+    def __init__(self, origin, *, allow_http=False, timeout=90, offline=None):
         self.origin = validate_origin(origin, allow_http)
         self.target = urlsplit(self.origin)
         self.timeout = timeout
+        self.offline = offline
 
-    def forward(self, handler):
+    def forward(self, handler, force_local=False):
         target = urlsplit(handler.path)
         if target.scheme or target.netloc or not (target.path == '/api' or target.path.startswith('/api/')):
             handler.json(400, {'error': 'Invalid application API path.'})
@@ -57,12 +58,18 @@ class CloudGateway:
             return
         connection = None
         started = False
+        state = self.offline.status() if self.offline else {}
+        if self.offline and state.get('ready') and handler.command=='POST' and not target.path.startswith(('/api/auth/','/api/local-state')) and handler.headers.get('X-Local-Epoch')!=state.get('epoch'):
+            handler.json(409,{'error':'The offline changes have been synchronised. Refresh this page before saving again; any open form entries are still visible.','code':'LOCAL_REFRESH_REQUIRED'}); return
+        local = self.offline and (force_local or target.path.startswith('/api/local-state') or state.get('ready') and state.get('mode')!='online' and not (state.get('mode')=='syncing' and not state.get('pending')))
+        destination = urlsplit(self.offline.local_origin) if local else self.target
+        origin = self.offline.local_origin if local else self.origin
         try:
             body = handler.rfile.read(size) if size else None
             if body is not None and len(body) != size:
                 handler.json(400, {'error': 'The upload ended before the complete file arrived.'})
                 return
-            headers = {'Accept': handler.headers.get('Accept', 'application/json'), 'Origin': self.origin, 'User-Agent':'DeliveryCount-LocalGateway/1.0'}
+            headers = {'Accept': handler.headers.get('Accept', 'application/json'), 'Origin': origin, 'User-Agent':'DeliveryCount-LocalGateway/1.0'}
             for name in ('Content-Type', 'Range', 'If-Range', 'Idempotency-Key'):
                 if handler.headers.get(name):
                     headers[name] = handler.headers[name]
@@ -73,12 +80,16 @@ class CloudGateway:
                     headers['Cookie'] = 'delivery_session=' + cookie['delivery_session'].value
             except CookieError:
                 pass
-            if self.target.scheme == 'https':
-                connection = http.client.HTTPSConnection(self.target.hostname, self.target.port, timeout=self.timeout, context=ssl.create_default_context())
+            if destination.scheme == 'https':
+                connection = http.client.HTTPSConnection(destination.hostname, destination.port, timeout=min(self.timeout,20) if self.offline else self.timeout, context=ssl.create_default_context())
             else:
-                connection = http.client.HTTPConnection(self.target.hostname, self.target.port, timeout=self.timeout)
+                connection = http.client.HTTPConnection(destination.hostname, destination.port, timeout=self.timeout)
             connection.request(handler.command, handler.path, body=body, headers=headers)
             response = connection.getresponse()
+            if self.offline and not local and response.status in (429,500,502,503,504):
+                response.read(); connection.close(); self.offline.unavailable()
+                if handler.command=='GET': return self.forward(handler,force_local=True)
+                handler.json(503,{'error':'Netlify is unavailable. Offline mode is ready. This cloud save was not confirmed; check the record, then retry saving locally.','code':'OFFLINE_RETRY_REQUIRED'}); return
             if 300 <= response.status < 400:
                 handler.json(502, {'error': 'The cloud API redirected unexpectedly. Check the shared database URL.'})
                 return
@@ -104,8 +115,13 @@ class CloudGateway:
                 if not chunk:
                     break
                 handler.wfile.write(chunk)
+            if self.offline and not local and response.status<300 and (handler.command=='POST' or target.path.startswith('/api/jobs/')):
+                self.offline.refresh()
         except (OSError, http.client.HTTPException):
             handler.close_connection = True
+            if self.offline and not local:
+                self.offline.unavailable()
+                if not started and handler.command=='GET':return self.forward(handler,force_local=True)
             if not started:
                 handler.json(503, {'error': 'Cannot reach the shared Netlify database. Check the internet connection. No local copy was changed.', 'code': 'SHARED_CLOUD_UNAVAILABLE'})
         finally:
@@ -148,6 +164,9 @@ def handler_for(base_handler, root):
             if mime.startswith('text/html'):
                 content = content.replace(b'<html ', b'<html data-auth="required" data-hosting="netlify" data-database="shared-cloud" ', 1)
                 content = content.replace(b'</nav>', b'<a class="nav-link" href="/cloud-settings">Cloud settings</a></nav>')
+                if getattr(self.server.cloud_gateway,'offline',None):
+                    epoch=self.server.cloud_gateway.offline.status().get('epoch','')
+                    content=content.replace(b'<html ',b'<html data-local-epoch="'+epoch.encode()+b'" ',1).replace(b'</body>',b'<script src="/offline-state.js"></script></body>')
             super().reply(status, content, mime)
 
         def do_GET(self):
@@ -157,6 +176,8 @@ def handler_for(base_handler, root):
             elif path in ('/cloud-settings', '/cloud-settings.html', '/cloud-settings.js'):
                 filename = 'cloud-settings.js' if path.endswith('.js') else 'cloud-settings.html'
                 self.reply(200, (root / filename).read_bytes(), 'text/javascript; charset=utf-8' if filename.endswith('.js') else 'text/html; charset=utf-8')
+            elif path=='/offline-state.js':
+                self.reply(200,(root/'offline-state.js').read_bytes(),'text/javascript; charset=utf-8')
             elif path == '/healthz':
                 self.json(200, {'status': 'ok', 'mode': 'shared-netlify', 'database': self.server.cloud_gateway.origin})
             else:

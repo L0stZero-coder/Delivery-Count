@@ -8,7 +8,7 @@ Tick the rows you want and choose Download CSV. With nothing selected, the CSV i
 
 For Netlify hosting, use [the deployment guide](NETLIFY.md). The complete cloud application runs on Netlify Server, Netlify Database and Netlify Blobs. No separate Python backend or gateway token is needed. Private PC records move through a separate, verified migration; they are never included in the public website package.
 
-Requires Python 3.10 or newer. From the repository folder in PowerShell:
+Requires Python 3.10 or newer and Node.js 24 for the shared-cloud/offline service. Install the JavaScript dependencies with `npm ci` once. From the repository folder in PowerShell:
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -25,9 +25,23 @@ The host PC is configured to use **Netlify as the authoritative database**. `pri
 {"api_origin":"https://unitlink-operations.netlify.app"}
 ```
 
-`python server.py` detects this file and forwards every API request to that application. Localhost serves the interface locally; deliveries, maintenance, issues, attachments, trips, routing settings, backups, accounts and permissions come from Netlify. Changes through either website use the same records. No cloud database connection string, service account or saved administrator password is required on the PC. Each person signs in with their own cloud account. An internet connection is required; an outage stops cloud operations and never falls back to writing a separate local copy.
+`python server.py` detects this file and forwards API requests to that application while online. Localhost serves the interface locally; deliveries, maintenance, issues, attachments, trips, routing settings, backups, accounts and permissions come from Netlify. Changes through either website use the same records. No cloud database connection string, service account or saved administrator password is required on the PC. Each person signs in with their own cloud account. Localhost keeps a private offline mirror and automatically uses it if Netlify is unavailable. Operational changes are durably saved locally and synchronised back when the cloud returns.
 
 The existing **Delivery Count** Windows scheduled task still starts this service when the PC is on. The original SQLite file is retained for recovery, with a consistent snapshot under `data/shared-cloud-cutover/`. The one-time transfer utility `scripts/move-local-planned-issues.py` copies missing pending issues through the normal application APIs, using request IDs to avoid duplicates and retaining existing cloud records.
+
+### Offline operation
+
+Deploy the updated cloud service once before automatic snapshot refresh and queued synchronisation can work. A paused Netlify project must first have its service restored. Localhost can continue using an already recovered mirror while that deployment is pending; it preserves queued work without replacing it with the older standalone SQLite file.
+
+The local interface shows its connection status and last cloud-copy time. The private mirror is `data/offline/mirror.json`, with original media under `data/offline/files`. Password hashes, account permissions and the routing key are cached privately with the records; keep this directory out of GitHub and public hosting. An authenticated background pull refreshes the mirror approximately every minute and after online changes. The PC's existing private administrator configuration authorises these transfers; no plaintext password is stored.
+
+During a Netlify outage, sign in using the last synchronised accounts and continue delivery, maintenance, Dispatch and trip work. Changes survive a service or PC restart. Account/password administration and cloud settings require Netlify. New road distances still require the separate routing and postcode services; stored journeys, quantities, cost calculations and £10/hour charges remain available locally. If the entire internet connection is lost, an uncached new road route cannot be invented.
+
+When Netlify returns, queued records and media sync as a transaction. New record IDs are remapped safely, including trip allocations, so simultaneous cloud additions cannot be overwritten. If both sites changed the same record, an administrator can review both versions in the local status bar before choosing which to keep. Revoked cloud permissions are checked again before sync. A private recovery download retains pending data. After a sync, refresh an older open page before further saves; stale page IDs are rejected to prevent editing a different record after IDs are remapped.
+
+An interrupted sync whose cloud commit is uncertain is held for confirmation before accepting further saves. The same durable sync ID is retried, preventing duplicated deliveries or trip charges. Existing offline work remains readable and preserved. The Node.js offline service is supervised by the normal Python process and stops with it; the existing Windows task still starts the application automatically.
+
+If the Windows task cannot find Node on its PATH, set `DELIVERY_NODE_EXE` to the installed executable or place a trusted Node.js 24 runtime at `data/runtime/node.exe`. This PC has that private runtime copy configured.
 
 For a deliberate standalone installation, run `python scripts/setup-auth.py --username admin` and start `python server.py --local-database`. This uses a separate SQLite database and separate accounts; those changes are not shared. Do not use this option for ordinary operation after cutover.
 
