@@ -31,6 +31,7 @@
         return result;
     }
     async function request(input,options) {
+        if(root.Api?.ready && !String(input).startsWith('/api/auth/'))await root.Api.ready;
         const native=root.document?.documentElement?.dataset.hosting==='netlify';
         if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|maintenance\/)/.test(String(input))) {
             const file=options.body,requestId=root.crypto.randomUUID(),headers=new Headers(options.headers);
@@ -53,8 +54,28 @@
         if(options?.signal)signals.set(response,options.signal);
         return response;
     }
-    root.Api={read,fetch:request};
+    const sectionFor=path=>path==='/' || path==='/index.html'?'delivery_tracker':path.startsWith('/maintenance') || path.startsWith('/trip-print')?'unit_maintenance':path.startsWith('/dispatch')?'dispatch_tasks':path.startsWith('/edit')?'edit_deliveries':path.startsWith('/cloud-settings')?'cloud_settings':path.startsWith('/admin-settings')?'admin_settings':path.startsWith('/delivery')?'delivery_tracker':null;
+    root.Api={read,fetch:request,user:null,sectionFor,can:(section,write=false)=>!root.document?.documentElement?.dataset.auth || Boolean(root.Api.user?.is_admin || root.Api.user?.permissions?.[section]==='edit' || !write && root.Api.user?.permissions?.[section]==='view')};
+    async function initializeAccess(){
+        const data=await read(await fetch('/api/auth/session'));
+        if(!data.authenticated){root.location.replace('/login?next='+encodeURIComponent(root.location.pathname+root.location.search));throw new Error('Please sign in to continue.');}
+        root.Api.user=data;
+        const section=sectionFor(root.location.pathname),detail=root.location.pathname.startsWith('/delivery');
+        if(section && !root.Api.can(section) && !(detail && root.Api.can('edit_deliveries'))){root.location.replace(data.landing_path || '/login');throw new Error('This section is not permitted for your account.');}
+        const nav=root.document.querySelector('.main-nav');
+        if(nav){for(const link of nav.querySelectorAll('a[href]')){const path=new URL(link.href,root.location.origin).pathname,permission=sectionFor(path);if(permission && (!root.Api.can(permission) || permission==='cloud_settings' && root.document.documentElement.dataset.hosting!=='netlify'))link.remove();}if(data.is_admin && !nav.querySelector('[href="/admin-settings"]')){const link=root.document.createElement('a');link.href='/admin-settings';link.className='nav-link';link.textContent='Admin settings';if(section==='admin_settings')link.setAttribute('aria-current','page');const signout=nav.querySelector('button');nav.insertBefore(link,signout || null);}}
+        if(section && !root.Api.can(section,true)){
+            root.document.body.classList.add('view-only');
+            const upload=root.document.querySelector('[aria-labelledby="upload-title"]');if(upload){upload.hidden=true;const overview=upload.parentElement;if(overview?.classList.contains('delivery-overview'))overview.style.gridTemplateColumns='1fr';}
+            const note=root.document.createElement('p');note.className='access-notice';note.textContent='View-only access';(root.document.querySelector('main .hero') || root.document.querySelector('main'))?.append(note);
+            const hideActions=()=>{for(const button of root.document.querySelectorAll('main button,dialog button'))if(/^(?:(?:save|update|add|record|edit|remove|restore|replace|re-upload|undo|reverse|postpone|mark)\b|plan(?: a| van)? trip\b|arrived\?|resolved\?)/i.test(button.textContent.trim()) && !button.hidden){button.hidden=true;button.dataset.accessHidden='true';}for(const form of root.document.querySelectorAll('form'))if(form.querySelector('[data-access-hidden]'))for(const input of form.querySelectorAll('input,select,textarea'))if(!input.disabled)input.disabled=true;};
+            hideActions();new MutationObserver(hideActions).observe(root.document.body,{childList:true,subtree:true});
+        }
+        const hideLinks=()=>{for(const link of root.document.querySelectorAll('main a[href]')){const url=new URL(link.href,root.location.origin),permission=sectionFor(url.pathname);if(url.origin===root.location.origin && permission && !root.Api.can(permission) && !(url.pathname.startsWith('/delivery') && root.Api.can('edit_deliveries')))link.hidden=true;}};hideLinks();new MutationObserver(hideLinks).observe(root.document.body,{childList:true,subtree:true});
+        return data;
+    }
     if(root.document?.documentElement?.dataset.auth==='required'){
+        if(!root.location.pathname.startsWith('/login')){root.Api.ready=initializeAccess();root.Api.ready.catch(()=>{});}
         const nav=root.document.querySelector('.main-nav');if(nav){const button=root.document.createElement('button');button.type='button';button.className='nav-link';button.textContent='Sign out';button.addEventListener('click',async()=>{button.disabled=true;try{await read(await request('/api/auth/logout',{method:'POST'}));root.location.replace('/login');}catch(error){button.disabled=false;button.textContent=error.message;}});nav.append(button);}
     }
     if(typeof module!=='undefined')module.exports=root.Api;

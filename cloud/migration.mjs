@@ -3,8 +3,9 @@ import {gzipSync,gunzipSync} from 'node:zlib';
 import {createRequire} from 'node:module';
 import {collections} from './store.mjs';
 import {requireValue,now,parseJSON,AppError} from './core.mjs';
+import {cleanAccount} from './accounts.mjs';
 const require=createRequire(import.meta.url),yauzl=require('yauzl');
-const business=collections.filter(name=>!['settings','jobs','imports','backups'].includes(name));
+const business=collections.filter(name=>!['settings','jobs','imports','backups','accounts'].includes(name));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function migrationStatus(state){const complete=state.get('settings','legacy-migration');return complete?{state:'complete',completed_at:complete.completed_at,records:complete.records}: {state:'not-imported'};}
 export function backupList(state){return state.rows('backups').filter(row=>row.state==='ready').sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(({id,created_at,records,size})=>({id,created_at,records,size}));}
@@ -21,7 +22,7 @@ async function zipEntries(buffer){
 function validateManifest(manifest){
     requireValue(manifest?.format==='delivery-count-native-v1' && /^[a-f0-9]{64}$/.test(manifest.source_id) && Array.isArray(manifest.files) && Array.isArray(manifest.records),'Invalid Delivery Count export manifest.');
     requireValue(manifest.records.length<=500000 && manifest.files.length<=10000,'This export contains too many records.');const identities=new Set();
-    for(const row of manifest.records){requireValue(business.includes(row.collection) && typeof row.record_id==='string' && row.record_id.length<=200 && row.data && typeof row.data==='object' && !Array.isArray(row.data) && !('content' in row.data),'Invalid export record.');const identity=row.collection+'\0'+row.record_id;requireValue(!identities.has(identity),'Duplicate export record.');identities.add(identity);}
+    for(const row of manifest.records){requireValue((business.includes(row.collection) || row.collection==='accounts') && typeof row.record_id==='string' && row.record_id.length<=200 && row.data && typeof row.data==='object' && !Array.isArray(row.data) && !('content' in row.data),'Invalid export record.');if(row.collection==='accounts'){const account=cleanAccount(row.data,'');requireValue(Number.isSafeInteger(row.data.id) && row.data.id>0 && String(row.data.id)===row.record_id && row.data.username_key===account.username_key && Number.isSafeInteger(row.data.revision) && row.data.revision>=0,'Invalid exported account identity.');requireValue(row.data.algorithm==='pbkdf2-sha256' && row.data.iterations>=100000 && row.data.iterations<=2000000 && /^[A-Za-z0-9_-]{43}$/.test(row.data.password_hash) && /^[A-Za-z0-9_-]{43}$/.test(row.data.salt),'Invalid exported account.');}const identity=row.collection+'\0'+row.record_id;requireValue(!identities.has(identity),'Duplicate export record.');identities.add(identity);}
     for(const file of manifest.files)requireValue(/^[a-f0-9]{64}$/.test(file.digest) && file.key==='files/'+file.digest && Number.isInteger(file.size) && file.size>0 && file.size<=50*1024*1024 && Array.isArray(file.parts) && file.parts.length<=20 && file.parts.every(part=>/^[a-f0-9]{64}$/.test(part.digest) && Number.isInteger(part.size) && part.size>0 && part.size<=3*1024*1024),'Invalid export file metadata.');
 }
 export async function migrationUpload(store,files,buffer){
@@ -44,7 +45,7 @@ export async function migrationUpload(store,files,buffer){
         const session=state.get('imports',sessionId),pending=manifest.files.filter(file=>!session.completed.includes(file.digest)).length;
         if(pending)return {saved:true,complete:false,pending_files:pending,uploaded_files:session.completed.length,total_files:manifest.files.length};
         requireValue(!business.some(name=>state.rows(name).length),'The destination acquired records during import. Existing work has been protected.',409);
-        for(const row of manifest.records)state.set(row.collection,row.record_id,row.data);
+        for(const row of manifest.records){if(row.collection==='accounts'){if(state.rows('accounts').some(account=>account.username_key===row.data.username_key))continue;const id=state.get('accounts',row.record_id)?state.next('accounts'):Number(row.record_id);state.set('accounts',id,{...row.data,id,is_admin:false});}else state.set(row.collection,row.record_id,row.data);}
         const issues=new Set(state.rows('maintenance_issues').map(row=>row.id)),units=new Set(state.rows('maintenance_units').map(row=>row.id)),products=new Set(state.rows('products').map(row=>row.id)),deliveries=new Set(state.rows('deliveries').map(row=>row.id));
         requireValue(state.rows('maintenance_issues').every(row=>units.has(row.unit)) && state.rows('maintenance_attachments').every(row=>issues.has(row.issue)) && state.rows('maintenance_unit_photos').every(row=>units.has(row.unit)) && state.rows('delivery_lines').every(row=>products.has(row.product) && deliveries.has(row.delivery)),'The export contains incomplete linked records. Import was cancelled.');
         const filesByKey=new Set(manifest.files.map(file=>file.key));requireValue([...state.rows('maintenance_attachments'),...state.rows('maintenance_unit_photos')].every(row=>filesByKey.has(row.blob_key)),'An exported attachment or unit image is missing.');

@@ -16,7 +16,13 @@ python scripts/setup-auth.py --username admin
 python server.py
 ```
 
-Open http://localhost:8765 on the host PC. On another device on the same Wi-Fi, open http://HOST-IP:8765 using the host PC's Wi-Fi IPv4 address from `ipconfig`. Keep the host PC and server running. If Windows Firewall prompts, allow Python on the private network. This app has no sign-in. Keep it on a trusted local network.
+Open http://localhost:8765 on the host PC. On another device on the same Wi-Fi, open http://HOST-IP:8765 using the host PC's Wi-Fi IPv4 address from `ipconfig`. Keep the host PC and server running. If Windows Firewall prompts, allow Python on the private network. Sign in with the configured administrator account. Keep it on a trusted local network.
+
+## Team account access
+
+Open **Admin settings** as the administrator to add accounts, set passwords and give each person **No access**, **View only** or **View & edit** for Delivery tracker, Unit maintenance, Dispatch Tasks and Edit deliveries. Cloud settings and Admin settings remain administrator-only. Presets cover Delivery tracker only, Dispatch team and view-only access to all operational sections. You can reset passwords or disable accounts; access changes invalidate existing sessions immediately. Accounts are stored in the database and included in backups. Local and Netlify installations have separate account databases after migration.
+
+On Netlify, staff must also be able to pass the existing private-project login. Adding an application account does not create a Netlify seat or change project visibility.
 
 ## Import format
 

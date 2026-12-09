@@ -5,6 +5,11 @@ import {webFiles as files,pageRoutes} from './web-assets.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const output=join(root,'dist');
+// Keep the private login configuration in the server module graph. This also
+// works when Netlify carries Server through its Functions compatibility layer.
+let loginConfig=null;
+if(!process.env.DELIVERY_LOGIN_CONFIG){try{loginConfig=JSON.parse((await readFile(join(root,'private-config','site-auth.json'),'utf8')).replace(/^\uFEFF/,''));}catch(error){if(error.code!=='ENOENT')throw error;}}
+await writeFile(join(root,'cloud','private-auth-config.mjs'),'// Generated for the private server bundle; never publish as a static asset.\nexport default '+JSON.stringify(loginConfig)+';\n');
 try {
     const stat=await lstat(output);
     if(stat.isSymbolicLink() || await realpath(output)!==output)throw new Error('Refusing to replace a redirected publish directory.');

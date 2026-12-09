@@ -5,6 +5,7 @@ import {Authentication} from './cloud/auth.mjs';
 import {Service} from './cloud/service.mjs';
 import {MemoryStore} from './cloud/store.mjs';
 function configuration(){const salt=randomBytes(32);return {username:'admin',algorithm:'pbkdf2-sha256',iterations:100000,salt:salt.toString('base64url'),password_hash:pbkdf2Sync('test-password',salt,100000,32,'sha256').toString('base64url'),session_secret:randomBytes(32).toString('base64url')};}
+test('hosted secret configuration is loaded before any private-file bootstrap',async()=>{const previous=process.env.DELIVERY_LOGIN_CONFIG,config=configuration();try{process.env.DELIVERY_LOGIN_CONFIG=JSON.stringify(config);const loaded=await new Authentication().configuration();assert.deepEqual(loaded,config);assert.equal(await new Authentication().checkPassword(loaded,'admin','test-password'),true);}finally{if(previous===undefined)delete process.env.DELIVERY_LOGIN_CONFIG;else process.env.DELIVERY_LOGIN_CONFIG=previous;}});
 test('login protects all data, issues private secure sessions, rejects wrong credentials and signs out',async()=>{
     const auth=new Authentication({config:configuration()}),service=new Service({auth,store:new MemoryStore(),files:{}}),context={user:{id:'owner'},ip:'192.0.2.1'};
     const call=(path,body,cookie)=>service.handle(new Request('https://site.example'+path,{...(body!==undefined?{method:'POST',body:JSON.stringify(body)}:{}),headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})}}),context);

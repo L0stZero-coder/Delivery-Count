@@ -177,3 +177,5 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 .main-nav .nav-dispatch { position:relative; }
 .dispatch-count { position:absolute; top:-.5rem; right:-.5rem; display:inline-flex; align-items:center; justify-content:center; min-width:22px; height:22px; padding:0 .35rem; border:2px solid #12313b; border-radius:20px; background:#c64136; color:#fff; font-size:.6875rem; font-weight:750; font-variant-numeric:tabular-nums; line-height:1; }
 .dispatch-count[hidden] { display:none; }
+
+.access-notice { display:inline-flex; border:1px solid #d2dfe7; background:#eaf1f6; color:#3e5c73; border-radius:6px; padding:6px 10px; font-size:12px; font-weight:600; }

@@ -7,6 +7,7 @@ __pycache__/
 /NETLIFY-UPLOAD.zip
 /node_modules/
 /private-config/
+/cloud/private-auth-config.mjs
 /.netlify/
 .env
 .env.*

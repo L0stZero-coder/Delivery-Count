@@ -14,6 +14,8 @@
         if (loading || document.hidden) return;
         loading = true;
         try {
+            await Api.ready;
+            if(!Api.can('dispatch_tasks'))return;
             const response = await Api.fetch('/api/dispatch/summary');
             if (response.ok) update((await Api.read(response)).pending_count);
         } catch { /* Keep the last known count and retry. */ }

@@ -6,13 +6,23 @@ The cloud version runs JavaScript on **Netlify Server**, stores shared records i
 
 Login credentials are stored as a salted PBKDF2 password hash in the ignored **private-config/site-auth.json**, together with a private session-signing key. The configured username is admin; the password is not stored in plaintext. The local server loads this file on startup. The private upload folder includes a copy outside dist, bundled only into Netlify Server. Never commit private-config or publish it as static files.
 
-For a GitHub-only Netlify deployment, set **DELIVERY_LOGIN_CONFIG** to the JSON content of this private file in Netlify's server environment; GitHub does not contain the login secret. For source-folder deployment the included private file is used automatically. To change credentials locally, run `.venv/Scripts/python.exe scripts/setup-auth.py --username admin`, enter the new password when prompted, restart localhost and rebuild the private upload folder. Replacing the credential file expires existing sessions.
+For a GitHub-only Netlify deployment, set **DELIVERY_LOGIN_CONFIG** to the JSON content of this private file, marked secret for the production context with Builds and Functions scopes; GitHub does not contain the login secret. For source-folder deployment the build creates a private backend bootstrap module from the included credential file, so it works with either Netlify Server deployment format. The generated cloud/private-auth-config.mjs is ignored by Git and is never copied into dist. A hosted secret takes precedence and prevents a credential copy being generated into the module. To change credentials locally, run `.venv/Scripts/python.exe scripts/setup-auth.py --username admin`, enter the new password when prompted, restart localhost and rebuild the private upload folder. Replacing the credential file expires existing sessions.
 
 Sessions expire after 12 hours and can be cleared with **Sign out**. HTTPS cookies are Secure and all session cookies are HttpOnly and SameSite=Lax. Login attempts are rate limited. The application login supplements the existing private-project protection; it does not make the Netlify project public.
 
 ## Deploy the source
 
-Use a Netlify project with Netlify Server available and a credit-based plan supporting Netlify Database. Keep the project **private**, or use **Netlify team-login protection**. The API requires authenticated Netlify user context and fails closed if the project is made public. Access is shared by people allowed to view that private project; this application does not add separate staff permission roles.
+Use a Netlify project with Netlify Server available and a credit-based plan supporting Netlify Database. Keep the project **private**, or use **Netlify team-login protection**. The API requires authenticated Netlify user context and fails closed if the project is made public. Staff accounts must also be allowed through this Netlify protection; application accounts do not grant Netlify project access.
+
+## Team accounts and permissions
+
+Sign in as the existing administrator and open **Admin settings** in the navigation. Add accounts, set their passwords and select **No access**, **View only** or **View & edit** independently for Delivery tracker, Unit maintenance, Dispatch Tasks and Edit deliveries. Presets provide Delivery tracker only, Dispatch team (all operational sections) and View all operational sections. Cloud settings and Admin settings are always administrator-only. No example staff accounts are created automatically.
+
+Navigation shows only permitted sections. The backend also checks each request, including attachments, uploads and background jobs. Account changes, password resets and disabling an account immediately invalidate its existing sessions. Disabled accounts retain their settings and can be re-enabled by the administrator. The protected original administrator cannot be replaced by a team account.
+
+Accounts belong to each installation's database and are included in its backups. Existing local accounts are included in a fresh migration export; importing them keeps any account already created on the cloud with the same username. Local and cloud changes after migration are independent.
+
+For staff without Netlify access, the owner can explicitly approve changing project visibility and enabling **DELIVERY_ACCESS_MODE=app-login** in the production Functions environment. This opt-in allows the application login without a separate Netlify login; every data API still requires a valid application session and its section permissions. Without this setting the existing private-project gate remains mandatory. Changing visibility is a separate owner decision, not part of creating an application account.
 
 Build settings are included in netlify.toml:
 
@@ -53,6 +63,6 @@ Snapshots contain records and immutable attachment references. Referenced photos
 
 ## Verify
 
-Run `node --test test_auth.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs` and the existing Python tests. After deployment, sign in and check /api/status reports netlify-native. Verify imports/replacement, CSV downloads, photos/videos, issue updates, Dispatch and trip save/edit/reversal. Check the scheduled backup function exists and run it from the Functions page.
+Run `node --test test_auth.mjs test_permissions.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs` and the existing Python tests. After deployment, sign in and check /api/status reports netlify-native. Verify imports/replacement, CSV downloads, photos/videos, issue updates, Dispatch and trip save/edit/reversal. Check the scheduled backup function exists and run it from the Functions page.
 
 References: [Server and user context](https://docs.netlify.com/build/server/api/), [database provisioning](https://docs.netlify.com/build/data-and-storage/netlify-database/getting-started/), [Blobs](https://docs.netlify.com/build/data-and-storage/netlify-blobs/), [scheduled functions](https://docs.netlify.com/build/functions/scheduled-functions/).

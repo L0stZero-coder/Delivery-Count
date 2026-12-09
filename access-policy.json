@@ -1,0 +1,8 @@
+[
+  {"key":"delivery_tracker","label":"Delivery tracker","path":"/"},
+  {"key":"unit_maintenance","label":"Unit maintenance","path":"/maintenance"},
+  {"key":"dispatch_tasks","label":"Dispatch Tasks","path":"/dispatch"},
+  {"key":"edit_deliveries","label":"Edit deliveries","path":"/edit"},
+  {"key":"cloud_settings","label":"Cloud settings","path":"/cloud-settings","admin_only":true},
+  {"key":"admin_settings","label":"Admin settings","path":"/admin-settings","admin_only":true}
+]

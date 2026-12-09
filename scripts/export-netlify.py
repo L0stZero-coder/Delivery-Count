@@ -12,7 +12,7 @@ TABLES = ['deliveries','products','delivery_lines','delivery_activity','delivery
           'maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments',
           'maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges',
           'maintenance_route_quotes','maintenance_route_trip_versions','maintenance_route_trip_saves',
-          'maintenance_fuel','maintenance_mileage','maintenance_staff','dispatch_contacts','dispatch_tasks']
+          'maintenance_fuel','maintenance_mileage','maintenance_staff','dispatch_contacts','dispatch_tasks','site_accounts']
 
 def export(database, output, include_sqlite=False):
     output.mkdir(parents=True, exist_ok=False)
@@ -30,6 +30,9 @@ def export(database, output, include_sqlite=False):
             for source in snapshot.execute(f'SELECT rowid AS _rowid, * FROM "{table}" ORDER BY rowid'):
                 row = dict(source)
                 rowid = row.pop('_rowid')
+                if table == 'site_accounts':
+                    records.append(dict(collection='accounts',record_id=str(row['id']),data=json.loads(row['payload'])))
+                    continue
                 if table in ('delivery_lines', 'delivery_activity_lines'):
                     row['id'] = rowid
                 if 'content' in row:

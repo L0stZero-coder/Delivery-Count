@@ -26,6 +26,7 @@ import dispatch_tasks
 import deployment
 from request_body import decode_chunked
 from site_auth import SiteAuth
+import account_access
 
 from backup import BACKUPS, start_backup_worker
 from box_counts import count_boxes
@@ -328,7 +329,8 @@ class Handler(BaseHTTPRequestHandler):
                 return False
             public = {'/healthz','/login','/login.html','/login.js','/style.css','/api-client.js',
                       '/api/auth/login','/api/auth/logout','/api/auth/session'}
-            if path not in public and not auth.authorized(self.headers.get('Cookie')):
+            self.app_user=auth.identity(self.headers.get('Cookie'),getattr(self.server,'database',None))
+            if path not in public and not self.app_user:
                 self.close_connection = True
                 if path == '/api' or path.startswith('/api/') or self.command != 'GET':
                     self.json(401, {'error':'Please sign in to continue.','code':'LOGIN_REQUIRED'})
@@ -339,6 +341,21 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header('Content-Length','0')
                     self.end_headers()
                 return False
+            if path not in public and self.app_user:
+                sections=account_access.api_sections(path,self.command) if path.startswith('/api') else account_access.page_sections(path)
+                if sections and not any(account_access.can(self.app_user,section,self.command not in ('GET','HEAD')) for section in sections):
+                    self.close_connection=True
+                    if path.startswith('/api'):self.json(403,{'error':'Your account does not have permission for this action.','code':'ACCESS_DENIED'})
+                    else:
+                        self.send_response(302);self.send_header('Location',account_access.public_user(self.app_user)['landing_path']);self.send_header('Cache-Control','no-store');self.send_header('Content-Length','0');self.end_headers()
+                    return False
+                attachment=re.fullmatch(r'/api/maintenance/attachments/(\d+)',path)
+                if attachment and not account_access.can(self.app_user,'unit_maintenance'):
+                    with sqlite3.connect(self.server.database) as db:
+                        db.row_factory=sqlite3.Row
+                        allowed={row['id'] for row in dispatch_tasks.assigned_issues(db)}
+                        file=db.execute('SELECT issue FROM maintenance_attachments WHERE id=?',(int(attachment[1]),)).fetchone()
+                    if not file or file['issue'] not in allowed:self.close_connection=True;self.json(403,{'error':'You do not have permission to view this attachment.'});return False
         if encoding:
             self.close_connection = True
             if encoding.lower()!='chunked' or self.headers.get('Content-Length') is not None or self.command!='POST':
@@ -373,8 +390,13 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path == '/api/auth/session':
             auth = getattr(self.server,'site_auth',None)
-            valid = bool(auth and auth.authorized(self.headers.get('Cookie')))
-            self.json(200, {'authenticated':valid, **({'username':auth.config['username']} if valid else {})})
+            user=auth.identity(self.headers.get('Cookie'),getattr(self.server,'database',None)) if auth else None
+            self.json(200, {'authenticated':bool(user), **(account_access.public_user(user) if user else {})})
+            return
+        if url.path=='/api/admin/accounts':
+            auth=getattr(self.server,'site_auth',None)
+            if not auth:self.json(503,{'error':'Application login is not configured.'});return
+            self.json(200,{'accounts':[auth.account_summary(row) for row in account_access.rows(self.server.database)],'owner':{'username':auth.config['username'],'is_admin':True},'permission_options':[item for item in account_access.POLICY if not item.get('admin_only')]})
             return
         if url.path=='/healthz':
             self.json(200,{'status':'ok'})
@@ -429,7 +451,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/vendor/leaflet/leaflet.js": ("vendor/leaflet/leaflet.js", "text/javascript"),
                   "/vendor/leaflet/leaflet.css": ("vendor/leaflet/leaflet.css", "text/css"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
-        assets.update({'/login':('login.html','text/html'),'/login.html':('login.html','text/html'),'/login.js':('login.js','text/javascript')})
+        assets.update({'/login':('login.html','text/html'),'/login.html':('login.html','text/html'),'/login.js':('login.js','text/javascript'),'/admin-settings':('admin-settings.html','text/html'),'/admin-settings.html':('admin-settings.html','text/html'),'/admin-settings.js':('admin-settings.js','text/javascript'),'/admin-settings.css':('admin-settings.css','text/css')})
         if url.path in assets:
             filename, mime = assets[url.path]
             content = (ROOT / filename).read_bytes()
@@ -843,6 +865,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
+        account=re.fullmatch(r'/api/admin/accounts(?:/(\d+))?',url.path)
+        if account:
+            try:
+                auth=getattr(self.server,'site_auth',None)
+                if not auth:raise ValueError('Application login is not configured.')
+                length=int(self.headers.get('Content-Length','0'))
+                if not 0<length<=16384 or not self.headers.get('Content-Type','').startswith('application/json'):raise ValueError('Enter valid account details.')
+                values=json.loads(self.rfile.read(length))
+                if not isinstance(values,dict):raise ValueError('Enter valid account details.')
+                self.json(200,{'saved':True,'account':auth.save_account(self.server.database,int(account[1]) if account[1] else None,values)})
+            except account_access.Conflict as error:self.json(409,{'error':str(error)})
+            except (ValueError,UnicodeError) as error:self.json(400,{'error':str(error)})
+            except sqlite3.Error:self.json(503,{'error':'Could not save this account. Try again.'})
+            return
         if url.path in ('/api/auth/login','/api/auth/logout'):
             auth = getattr(self.server,'site_auth',None)
             if not auth:
@@ -868,12 +904,12 @@ class Handler(BaseHTTPRequestHandler):
                     values = json.loads(self.rfile.read(length))
                     if not isinstance(values,dict):
                         raise ValueError()
-                    session, status = auth.login(self.client_address[0], values.get('username'), values.get('password'))
+                    session, status = auth.login(self.client_address[0], values.get('username'), values.get('password'),getattr(self.server,'database',None))
                 except (ValueError,UnicodeError):
                     self.close_connection = True
                     self.json(400,{'error':'Enter your username and password.'})
                     return
-                result = {'authenticated':True,'username':auth.config['username']} if session else {'error':'Too many login attempts. Try again in 15 minutes.' if status==429 else 'Username or password is incorrect.','code':'INVALID_LOGIN'}
+                result = {'authenticated':True,**account_access.public_user(auth.identity(auth.cookie(session),getattr(self.server,'database',None)))} if session else {'error':'Too many login attempts. Try again in 15 minutes.' if status==429 else 'Username or password is incorrect.','code':'INVALID_LOGIN'}
                 cookie = auth.cookie(session) if session else None
             content = json.dumps(result).encode()
             self.send_response(status)
@@ -1075,6 +1111,7 @@ def main():
             CREATE INDEX IF NOT EXISTS delivery_activity_snapshot ON delivery_activity_lines(activity);
         """)
         maintenance.initialize(db)
+        account_access.initialize(db)
         db.commit()  # Finish contact seeding before the delivery migration transaction.
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='items'").fetchone():

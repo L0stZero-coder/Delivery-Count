@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AppError,clone,now} from './core.mjs';
 
-export const collections=['deliveries','products','delivery_lines','delivery_activity','delivery_activity_lines','maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments','maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges','maintenance_route_quotes','maintenance_route_trip_versions','maintenance_route_trip_saves','maintenance_fuel','maintenance_mileage','maintenance_staff','dispatch_contacts','dispatch_tasks','settings','jobs','imports','backups'];
+export const collections=['deliveries','products','delivery_lines','delivery_activity','delivery_activity_lines','maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments','maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges','maintenance_route_quotes','maintenance_route_trip_versions','maintenance_route_trip_saves','maintenance_fuel','maintenance_mileage','maintenance_staff','dispatch_contacts','dispatch_tasks','accounts','settings','jobs','imports','backups'];
 export class Records {
     constructor(rows=[]){this.tables=new Map(collections.map(name=>[name,new Map()]));this.counters=new Map();for(const row of rows)this.table(row.collection).set(String(row.record_id),clone(row.data));}
     table(name){if(!this.tables.has(name))throw Error('Unknown data collection');return this.tables.get(name);}
