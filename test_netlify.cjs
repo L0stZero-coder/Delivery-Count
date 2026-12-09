@@ -18,12 +18,41 @@ test('the client handles HTML, bad JSON, JSON error messages and good API result
 test('the fetch wrapper exposes JSON setup errors and keeps cancellation intact',async()=>{
     const original=global.fetch;
     try {
-        global.fetch=async()=>Response.json({error:'Netlify backend setup is incomplete.'},{status:503});
+        global.fetch=async()=>Response.json({error:'Netlify backend setup is incomplete.'},{status:503,headers:{'Retry-After':'61'}});
         await assert.rejects(client.fetch('/api/history'),/setup is incomplete/);
         global.fetch=async()=>new Response('<!DOCTYPE html>',{headers:{'Content-Type':'text/html'}});
         await assert.rejects(client.fetch('/api/history'),/web page/);
         global.fetch=async()=>{throw new DOMException('Cancelled','AbortError');};
         await assert.rejects(client.fetch('/api/history'),error=>error.name==='AbortError');
+    } finally {global.fetch=original;}
+});
+
+test('safe reads recover from a temporary HTML rate-limit response and ask explicitly for JSON',async()=>{
+    const original=global.fetch;let calls=0;
+    try {
+        global.fetch=async(input,options)=>{calls++;assert.equal(options.headers.get('Accept'),'application/json');assert.equal(options.credentials,'same-origin');return calls===1?new Response('<html>Too many requests</html>',{status:429,headers:{'Content-Type':'text/html','Retry-After':'0'}}):Response.json({trips:[{id:1}]});};
+        assert.deepEqual(await read(await client.fetch('/api/maintenance/routes')),{trips:[{id:1}]});
+        assert.equal(calls,2);assert.equal(client.busy,false);
+    } finally {global.fetch=original;}
+});
+
+test('mutating requests are never replayed when the service is busy',async()=>{
+    const original=global.fetch;let calls=0;
+    try {
+        global.fetch=async()=>{calls++;return new Response('<html>Busy</html>',{status:429,headers:{'Content-Type':'text/html','Retry-After':'0'}});};
+        await assert.rejects(client.fetch('/api/maintenance/routes/save',{method:'POST',body:'{}'}),/service is busy.*HTTP 429/i);
+        assert.equal(calls,1);
+    } finally {global.fetch=original;}
+});
+
+test('repeated rate limits stop after bounded reads and remain cancellable during backoff',async()=>{
+    const original=global.fetch;let calls=0;
+    try {
+        global.fetch=async()=>{calls++;return new Response('Busy',{status:429,headers:{'Retry-After':'0'}});};
+        await assert.rejects(client.fetch('/api/maintenance/routes'),/service is busy.*HTTP 429/i);assert.equal(calls,4);
+        const controller=new AbortController();calls=0;
+        global.fetch=async()=>{calls++;setTimeout(()=>controller.abort(),5);return new Response('Busy',{status:503,headers:{'Retry-After':'0.05'}});};
+        await assert.rejects(client.fetch('/api/maintenance/routes',{signal:controller.signal}),error=>error.name==='AbortError');assert.equal(calls,1);
     } finally {global.fetch=original;}
 });
 test('missing configuration and missing login never forward private API requests',async()=>{

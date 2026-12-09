@@ -38,6 +38,8 @@ Connect this repository and deploy the branch containing the native backend, or 
 
 The native build has no API-to-HTML redirect or static JSON fallback intercepting the server. Missing API routes return JSON. The client handles HTML errors without showing a JSON parser exception. Large files use 3 MB chunks; workbook imports and route calculations run as durable jobs.
 
+The client explicitly requests JSON and retries safe GET requests up to three times for temporary HTTP 429, 502, 503 and 504 responses, including Netlify's HTML error pages. It respects short Retry-After delays and otherwise backs off between attempts. Writes are never automatically replayed. Maintenance and notification polling pause while an application request is pending; saved-trip loading cancels obsolete reads and prevents overlapping refreshes. Persistent failures show the HTTP status and Netlify request reference for diagnosis.
+
 ## Move existing PC records
 
 The GitHub repository contains **no private database, attachments, login secrets or API keys**. Existing records need a one-time migration:

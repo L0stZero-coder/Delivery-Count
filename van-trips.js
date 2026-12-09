@@ -10,6 +10,7 @@ let vanRequest;
 let vanSaveRequest = null;
 let vanSelectedTrip = null;
 let vanHistoryGeneration = 0;
+let vanHistoryRequest = null;
 const tripPointUnits = {start:null,finish:null};
 const tripPointPickers = {};
 let vanRoute = [];
@@ -547,24 +548,29 @@ el('trip-save').addEventListener('click',async () => {
 });
 async function loadVanTrips(preferredId) {
     const generation = ++vanHistoryGeneration;
-    const response = await Api.fetch('/api/maintenance/routes');
-    const result = await Api.read(response);
-    if (!response.ok) throw new Error(result.error || 'Could not load saved trips.');
-    const records = result.trips;
-    if (preferredId && !records.some(trip => trip.id === preferredId)) {
-        const response = await Api.fetch('/api/maintenance/routes/'+preferredId);
+    vanHistoryRequest?.abort();
+    const request = new AbortController();vanHistoryRequest = request;
+    el('trip-refresh').disabled = true;
+    try {
+        const response = await Api.fetch('/api/maintenance/routes',{signal:request.signal});
         const result = await Api.read(response);
-        if (!response.ok) throw new Error(result.error);
-        records.push(result.trip);
-    }
-    if (generation !== vanHistoryGeneration || view !== 'trips' || vanMode !== 'saved') return;
-    vanTrips = records;
-    el('trip-selection-note').textContent = vanTrips.length + (vanTrips.length === 1 ? ' recent journey' : ' recent journeys');
-    const chosen = vanTrips.find(trip => trip.id === preferredId) || vanTrips[0];
-    vanSelectedTrip = chosen?.id ?? null;
-    renderVanTripList();
-    if (chosen) renderVanPlan(chosen.plan,chosen);
-    else tripEmpty('Saved trips and their charges will appear here after you save your first journey.');
+        if (!response.ok) throw new Error(result.error || 'Could not load saved trips.');
+        const records = result.trips;
+        if (preferredId && !records.some(trip => trip.id === preferredId)) {
+            const response = await Api.fetch('/api/maintenance/routes/'+preferredId,{signal:request.signal});
+            const result = await Api.read(response);
+            if (!response.ok) throw new Error(result.error);
+            records.push(result.trip);
+        }
+        if (generation !== vanHistoryGeneration || view !== 'trips' || vanMode !== 'saved') return;
+        vanTrips = records;
+        el('trip-selection-note').textContent = vanTrips.length + (vanTrips.length === 1 ? ' recent journey' : ' recent journeys');
+        const chosen = vanTrips.find(trip => trip.id === preferredId) || vanTrips[0];
+        vanSelectedTrip = chosen?.id ?? null;
+        renderVanTripList();
+        if (chosen) renderVanPlan(chosen.plan,chosen);
+        else tripEmpty('Saved trips and their charges will appear here after you save your first journey.');
+    } finally {if(vanHistoryRequest===request){vanHistoryRequest=null;el('trip-refresh').disabled=false;}}
 }
 function renderVanTripList() {
     const query = el('trip-history-search').value.trim().toLocaleLowerCase();
@@ -608,6 +614,8 @@ function beforeTripViewChange(next) {
         disposeTripMap();
         vanGeneration++;
         vanHistoryGeneration++;
+        vanHistoryRequest?.abort();vanHistoryRequest=null;
+        el('trip-refresh').disabled=false;
         vanRequest?.abort();
         for (const picker of Object.values(tripPointPickers)) picker.close();
     }

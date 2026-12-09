@@ -11,7 +11,7 @@
         }
     };
     const refresh = async () => {
-        if (loading || document.hidden) return;
+        if (loading || document.hidden || Api.busy) return;
         loading = true;
         try {
             await Api.ready;

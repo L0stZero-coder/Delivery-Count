@@ -1982,7 +1982,7 @@ function formInProgress() {
 }
 
 async function refreshMaintenance() {
-    if (document.hidden || refreshing || formInProgress()) return;
+    if (document.hidden || refreshing || Api.busy || formInProgress()) return;
     refreshing = true;
     try {
         await loadUnits(true);

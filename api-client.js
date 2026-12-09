@@ -1,6 +1,7 @@
 /* API failures must never display an HTML page as a JSON parser exception. */
 (function(root) {
     const signals=new WeakMap();
+    let pendingRequests=0,retryNotBefore=0;
     const pause=(ms,signal)=>new Promise((resolve,reject)=>{
         if(signal?.aborted)return reject(new DOMException('Aborted','AbortError'));
         const abort=()=>{clearTimeout(timer);reject(new DOMException('Aborted','AbortError'));};
@@ -10,8 +11,12 @@
     async function read(response) {
         const type=(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
         if(type!=='application/json' && !type.endsWith('+json')) {
-            const detail=response.status===404 ? 'The API route was not found.' : 'The server returned a web page instead of application data.';
-            throw new Error(detail+' Check the Netlify deployment server logs.');
+            const detail=response.status===429 ? 'The service is busy. Please wait a moment and try again.' : [502,503,504].includes(response.status) ? 'The delivery service is temporarily unavailable. Please try again shortly.' : response.status===404 ? 'The API route was not found.' : 'The server returned a web page instead of application data.';
+            let path='';try{path=new URL(response.url).pathname;}catch{ /* Synthetic test responses have no URL. */ }
+            const reference=response.headers.get('x-nf-request-id');
+            const diagnostic={status:response.status,path,contentType:type || 'missing',redirected:response.redirected,requestId:reference || undefined};
+            root.console?.warn('Unexpected delivery API response',diagnostic);
+            throw new Error(detail+' (HTTP '+response.status+(path?' · '+path:'')+').'+(reference?' Reference: '+reference+'.':'')+' Try refreshing the page.');
         }
         let result;
         try { result=await response.json(); }
@@ -31,7 +36,13 @@
         return result;
     }
     async function request(input,options) {
+        pendingRequests++;
+        try{return await performRequest(input,options);}finally{pendingRequests--;}
+    }
+    async function performRequest(input,options) {
         if(root.Api?.ready && !String(input).startsWith('/api/auth/'))await root.Api.ready;
+        const accept=new Headers(options?.headers);if(!accept.has('Accept'))accept.set('Accept','application/json');
+        options={...options,headers:accept,credentials:options?.credentials || 'same-origin'};
         const native=root.document?.documentElement?.dataset.hosting==='netlify';
         if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|maintenance\/)/.test(String(input))) {
             const file=options.body,requestId=root.crypto.randomUUID(),headers=new Headers(options.headers);
@@ -44,7 +55,21 @@
             options={...options,headers};
         }
         let response;
-        try {response=await fetch(input,options);}
+        const method=(options.method || (typeof Request!=='undefined' && input instanceof Request?input.method:'GET')).toUpperCase();
+        try {
+            for(let attempt=0;;attempt++){
+                if(method==='GET' && retryNotBefore>Date.now())await pause(retryNotBefore-Date.now(),options.signal);
+                response=await fetch(input,options);
+                if(method!=='GET' || attempt>=3 || ![429,502,503,504].includes(response.status))break;
+                const header=response.headers.get('Retry-After');
+                const specified=header && (/^\d+(?:\.\d+)?$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now());
+                const delay=Number.isFinite(specified) && specified>=0?specified:1000*2**attempt;
+                // Respect long provider delays without keeping this screen waiting indefinitely.
+                if(delay>30000)break;
+                await response.body?.cancel();
+                retryNotBefore=Math.max(retryNotBefore,Date.now()+delay);
+            }
+        }
         catch(error) {
             if(error.name==='AbortError')throw error;
             throw new Error('Cannot reach the delivery service. Check the connection and backend. If you were saving, check the history before retrying.');
@@ -56,6 +81,7 @@
     }
     const sectionFor=path=>path==='/' || path==='/index.html'?'delivery_tracker':path.startsWith('/maintenance') || path.startsWith('/trip-print')?'unit_maintenance':path.startsWith('/dispatch')?'dispatch_tasks':path.startsWith('/edit')?'edit_deliveries':path.startsWith('/cloud-settings')?'cloud_settings':path.startsWith('/admin-settings')?'admin_settings':path.startsWith('/delivery')?'delivery_tracker':null;
     root.Api={read,fetch:request,user:null,sectionFor,can:(section,write=false)=>!root.document?.documentElement?.dataset.auth || Boolean(root.Api.user?.is_admin || root.Api.user?.permissions?.[section]==='edit' || !write && root.Api.user?.permissions?.[section]==='view')};
+    Object.defineProperty(root.Api,'busy',{get:()=>pendingRequests>0 || retryNotBefore>Date.now()});
     async function initializeAccess(){
         const data=await read(await fetch('/api/auth/session'));
         if(!data.authenticated){root.location.replace('/login?next='+encodeURIComponent(root.location.pathname+root.location.search));throw new Error('Please sign in to continue.');}
