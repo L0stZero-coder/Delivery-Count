@@ -41,6 +41,11 @@
   to = "/cloud-settings.html"
   status = 200
 
+[[redirects]]
+  from = "/login"
+  to = "/login.html"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]

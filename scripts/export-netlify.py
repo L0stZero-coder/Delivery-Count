@@ -14,11 +14,14 @@ TABLES = ['deliveries','products','delivery_lines','delivery_activity','delivery
           'maintenance_route_quotes','maintenance_route_trip_versions','maintenance_route_trip_saves',
           'maintenance_fuel','maintenance_mileage','maintenance_staff','dispatch_contacts','dispatch_tasks']
 
-def export(database, output):
+def export(database, output, include_sqlite=False):
     output.mkdir(parents=True, exist_ok=False)
     records, files, blobs = [], {}, {}
     with sqlite3.connect(database) as original, sqlite3.connect(':memory:') as snapshot:
         original.backup(snapshot)
+        if include_sqlite:
+            with sqlite3.connect(output/'deliveries.sqlite3') as copy:
+                snapshot.backup(copy)
         snapshot.row_factory = sqlite3.Row
         available = {row[0] for row in snapshot.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table in TABLES:
@@ -76,14 +79,17 @@ def export(database, output):
         if path.stat().st_size>4*1024*1024:
             raise ValueError('A migration part exceeds 4 MB; reduce metadata or chunk size.')
     (output/'PRIVATE-README.txt').write_text(
-        'PRIVATE RECORDS AND ATTACHMENTS. Do not put these files on GitHub or inside the website upload folder.\n'
+        'PRIVATE RECORDS AND ATTACHMENTS. Keep these files out of GitHub and the public dist directory.\n'
         'After deploying the native Netlify website, open Cloud settings and select ALL numbered ZIP parts.\n'
-        'Import only into an empty destination. Re-uploading the same parts is safe. The source PC database is unchanged.\n',encoding='utf-8')
+        'Import only into an empty destination. Re-uploading the same parts is safe. The source PC database is unchanged.\n'
+        'If deliveries.sqlite3 is included, it is a complete consistent PC database snapshot, including original binary attachments.\n'
+        'A folder or ZIP containing this directory is private. Publish only dist, never this data directory or its parent as static files.\n',encoding='utf-8')
     print(f'Exported {len(records)} records and {len(files)} files in {len(batches)} private ZIP parts.\n{output}')
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--database',type=Path,default=ROOT/'data/deliveries.sqlite3')
     parser.add_argument('--output',type=Path,default=ROOT/'data/netlify-migration'/datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S'))
+    parser.add_argument('--include-sqlite',action='store_true',help='Include the complete consistent SQLite snapshot alongside migration parts')
     options=parser.parse_args()
-    export(options.database.resolve(),options.output.resolve())
+    export(options.database.resolve(),options.output.resolve(),options.include_sqlite)

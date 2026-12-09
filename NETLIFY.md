@@ -1,6 +1,14 @@
 # Run the complete application on Netlify
 
-The cloud version runs JavaScript on **Netlify Server**, stores shared records in **Netlify Database (Postgres)** and saves photos, videos, invoices and backups in **Netlify Blobs**. It does not need a running PC, a Python host, DELIVERY_API_URL, DELIVERY_API_TOKEN or the old gateway login variables. The original Python/SQLite application remains available locally.
+The cloud version runs JavaScript on **Netlify Server**, stores shared records in **Netlify Database (Postgres)** and saves photos, videos, invoices and backups in **Netlify Blobs**. It does not need a running PC, a Python host, DELIVERY_API_URL, DELIVERY_API_TOKEN or the old gateway login variables. The original Python/SQLite application remains available locally. Both versions have an application sign-in page.
+
+## Application login
+
+Login credentials are stored as a salted PBKDF2 password hash in the ignored **private-config/site-auth.json**, together with a private session-signing key. The configured username is admin; the password is not stored in plaintext. The local server loads this file on startup. The private upload folder includes a copy outside dist, bundled only into Netlify Server. Never commit private-config or publish it as static files.
+
+For a GitHub-only Netlify deployment, set **DELIVERY_LOGIN_CONFIG** to the JSON content of this private file in Netlify's server environment; GitHub does not contain the login secret. For source-folder deployment the included private file is used automatically. To change credentials locally, run `.venv/Scripts/python.exe scripts/setup-auth.py --username admin`, enter the new password when prompted, restart localhost and rebuild the private upload folder. Replacing the credential file expires existing sessions.
+
+Sessions expire after 12 hours and can be cleared with **Sign out**. HTTPS cookies are Secure and all session cookies are HttpOnly and SameSite=Lax. Login attempts are rate limited. The application login supplements the existing private-project protection; it does not make the Netlify project public.
 
 ## Deploy the source
 
@@ -22,14 +30,16 @@ The native build has no API-to-HTML redirect or static JSON fallback interceptin
 
 ## Move existing PC records
 
-The public code package contains **no private database, attachments or API keys**. Existing records need a separate one-time migration:
+The GitHub repository contains **no private database, attachments, login secrets or API keys**. Existing records need a one-time migration:
 
 1. On the source PC, run `.venv/Scripts/python.exe scripts/export-netlify.py`. It takes a consistent snapshot without changing the original. Private ZIP parts are saved under data/netlify-migration/<timestamp>.
 2. Sign in to the cloud website, open **Cloud settings**, and select **all** numbered ZIP parts. Keep the page open. If interrupted, select the same parts again; checksums make retries safe.
 3. Import is allowed only into an empty business database. Records become available in one transaction after all files have been verified. Existing cloud work cannot be overwritten.
 4. Check delivery totals, units, contacts, issues, attachments and trip charges before switching staff. Avoid concurrent PC/cloud edits during the switch; these become separate databases after migration.
 
-Never put migration ZIP files in GitHub, dist or NETLIFY-UPLOAD. Migration retains IDs, revisions, assignments, Dispatch mappings, delivery activity, saved trips, allocations and trip versions. Expired route quotes can be recalculated.
+Never put migration ZIP files in GitHub or dist. Migration retains IDs, revisions, assignments, Dispatch mappings, delivery activity, saved trips, allocations and trip versions. Expired route quotes can be recalculated.
+
+To keep the data and code together in a private local upload bundle, run `node scripts/package-netlify.mjs --include-data`. This explicitly adds a fresh, consistent complete SQLite snapshot and all migration ZIP parts under **NETLIFY-UPLOAD/PRIVATE-DATA**. Keep that folder and its ZIP private. The publish directory remains **dist** and the build never copies PRIVATE-DATA into it. After deployment, select all numbered ZIP parts from PRIVATE-DATA in **Cloud settings**; including them in the source folder does not import them automatically. Running the packaging command without --include-data creates a code-only bundle.
 
 ## Routing key
 
@@ -43,6 +53,6 @@ Snapshots contain records and immutable attachment references. Referenced photos
 
 ## Verify
 
-Run `node --test test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs` and the existing Python tests. After deployment, sign in and check /api/status reports netlify-native. Verify imports/replacement, CSV downloads, photos/videos, issue updates, Dispatch and trip save/edit/reversal. Check the scheduled backup function exists and run it from the Functions page.
+Run `node --test test_auth.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs` and the existing Python tests. After deployment, sign in and check /api/status reports netlify-native. Verify imports/replacement, CSV downloads, photos/videos, issue updates, Dispatch and trip save/edit/reversal. Check the scheduled backup function exists and run it from the Functions page.
 
 References: [Server and user context](https://docs.netlify.com/build/server/api/), [database provisioning](https://docs.netlify.com/build/data-and-storage/netlify-database/getting-started/), [Blobs](https://docs.netlify.com/build/data-and-storage/netlify-blobs/), [scheduled functions](https://docs.netlify.com/build/functions/scheduled-functions/).

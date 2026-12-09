@@ -17,7 +17,7 @@
         try { result=await response.json(); }
         catch { throw new Error('The delivery service returned an invalid response. Try again, or check the backend connection.'); }
         if(!result || typeof result!=='object')throw new Error('The delivery service returned an incomplete response. Try again.');
-        if(!response.ok)throw new Error(result.error || 'The delivery service could not complete this request (HTTP '+response.status+').');
+        if(!response.ok){if(response.status===401 && result.code==='LOGIN_REQUIRED' && root.location && !root.location.pathname.startsWith('/login'))root.location.assign('/login?next='+encodeURIComponent(root.location.pathname+root.location.search+root.location.hash));throw new Error(result.error || 'The delivery service could not complete this request (HTTP '+response.status+').');}
         if(result.auto_wait && result.poll_url && /^\/api\/jobs\/[a-f0-9-]{36}$/.test(result.poll_url)) {
             const signal=signals.get(response),deadline=Date.now()+15*60*1000;
             while(Date.now()<deadline){
@@ -54,5 +54,8 @@
         return response;
     }
     root.Api={read,fetch:request};
+    if(root.document?.documentElement?.dataset.auth==='required'){
+        const nav=root.document.querySelector('.main-nav');if(nav){const button=root.document.createElement('button');button.type='button';button.className='nav-link';button.textContent='Sign out';button.addEventListener('click',async()=>{button.disabled=true;try{await read(await request('/api/auth/logout',{method:'POST'}));root.location.replace('/login');}catch(error){button.disabled=false;button.textContent=error.message;}});nav.append(button);}
+    }
     if(typeof module!=='undefined')module.exports=root.Api;
 })(typeof window!=='undefined'?window:globalThis);

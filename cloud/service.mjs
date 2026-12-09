@@ -47,6 +47,7 @@ export class Service {
         if(!this.options.local && !context.user)return json(401,{error:'Sign in to this private Netlify project to access its records.'});
         if(method!=='GET' && (request.headers.get('Sec-Fetch-Site')==='cross-site' || request.headers.get('Origin') && request.headers.get('Origin')!==url.origin))return json(403,{error:'Open this form on the application website before saving.'});
         try{
+            if(this.options.auth){const response=await this.options.auth.intercept(request,context,this.store);if(response)return response;}
             let result,match;
             if(method==='GET'){
                 if(path==='/api/status')result=await this.store.read(['settings'],()=>({status:'ok',mode:'netlify-native'}));

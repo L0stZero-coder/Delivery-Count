@@ -11,6 +11,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler, Request
 from urllib.error import HTTPError
+from site_auth import SiteAuth
+from test_auth import configuration
 
 
 class DeliveryStatusTests(unittest.TestCase):
@@ -28,10 +30,13 @@ class DeliveryStatusTests(unittest.TestCase):
                 sock.bind(('127.0.0.1', 0))
                 port = sock.getsockname()[1]
             opener = build_opener(ProxyHandler({}))
+            login_config = configuration()
+            auth = SiteAuth(login_config)
+            cookie = auth.cookie(auth.create_session())
             def request(path, data=None):
                 req = Request(f'http://127.0.0.1:{port}' + path,
                               data=json.dumps(data).encode() if data is not None else None,
-                              headers={'Content-Type': 'application/json'})
+                              headers={'Content-Type': 'application/json','Cookie':cookie})
                 try:
                     with opener.open(req, timeout=2) as response:
                         return response.status, json.load(response)
@@ -40,7 +45,7 @@ class DeliveryStatusTests(unittest.TestCase):
                         return error.code, json.load(error)
             def start():
                 # Launch Python directly so Windows termination also closes SQLite handles.
-                env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+                env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path), DELIVERY_LOGIN_CONFIG=json.dumps(login_config))
                 process = subprocess.Popen([sys._base_executable, 'server.py', '--host', '127.0.0.1', '--port', str(port), '--database', str(database)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
                 for _ in range(40):
                     try:

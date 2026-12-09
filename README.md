@@ -12,6 +12,7 @@ Requires Python 3.10 or newer. From the repository folder in PowerShell:
 
 ```powershell
 python -m pip install -r requirements.txt
+python scripts/setup-auth.py --username admin
 python server.py
 ```
 

@@ -6,6 +6,7 @@ __pycache__/
 /NETLIFY-UPLOAD/
 /NETLIFY-UPLOAD.zip
 /node_modules/
+/private-config/
 /.netlify/
 .env
 .env.*

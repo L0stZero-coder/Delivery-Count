@@ -14,7 +14,7 @@ await mkdir(output,{recursive:true});
 for(const file of files)await copyFile(join(root,file),join(output,file));
 await cp(join(root,'vendor','leaflet'),join(output,'vendor','leaflet'),{recursive:true});
 for(const file of files.filter(file=>file.endsWith('.html'))) {
-    const html=(await readFile(join(output,file),'utf8')).replace('<html ','<html data-hosting="netlify" ').replace('</nav>','<a class="nav-link" href="/cloud-settings">Cloud settings</a></nav>');
+    const html=(await readFile(join(output,file),'utf8')).replace('<html ','<html data-hosting="netlify" data-auth="required" ').replace('</nav>','<a class="nav-link" href="/cloud-settings">Cloud settings</a></nav>');
     await writeFile(join(output,file),html);
     for(const [,asset] of html.matchAll(/(?:src|href)="(\/[^"?#]+\.(?:js|css))"/g))await lstat(join(output,asset.slice(1)));
 }

@@ -12,6 +12,8 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 import maintenance
+from site_auth import SiteAuth
+from test_auth import configuration
 
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMwrZj4HwAEYgI+EemlsAAAAABJRU5ErkJggg==')
 
@@ -73,6 +75,10 @@ class ContactTests(unittest.TestCase):
                 probe.bind(('127.0.0.1',0))
                 port=probe.getsockname()[1]
             env=os.environ.copy()
+            login_config=configuration()
+            auth=SiteAuth(login_config)
+            cookie=auth.cookie(auth.create_session())
+            env['DELIVERY_LOGIN_CONFIG']=json.dumps(login_config)
             env['PYTHONPATH']=os.pathsep.join(sys.path)
             process=subprocess.Popen([sys._base_executable,str(Path(__file__).with_name('server.py')),'--host','127.0.0.1','--port',str(port),'--database',str(database)],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             opener=build_opener(ProxyHandler({}))
@@ -83,7 +89,7 @@ class ContactTests(unittest.TestCase):
                     if process.poll() is not None:
                         self.fail(process.stderr.read().decode())
                     try:
-                        with opener.open(f'http://127.0.0.1:{port}/api/maintenance',timeout=.3) as response:
+                        with opener.open(Request(f'http://127.0.0.1:{port}/api/maintenance',headers={'Cookie':cookie}),timeout=.3) as response:
                             result=json.load(response)
                         break
                     except OSError:

@@ -25,6 +25,7 @@ import route_planner
 import dispatch_tasks
 import deployment
 from request_body import decode_chunked
+from site_auth import SiteAuth
 
 from backup import BACKUPS, start_backup_worker
 from box_counts import count_boxes
@@ -317,6 +318,27 @@ class Handler(BaseHTTPRequestHandler):
             self.json(401,{'error':'Backend access denied. Check the server-side DELIVERY_API_TOKEN configuration.'})
             return False
         encoding = self.headers.get('Transfer-Encoding')
+        auth = getattr(self.server, 'site_auth', None)
+        if auth:
+            origin = self.headers.get('Origin')
+            if self.command not in ('GET','HEAD') and (self.headers.get('Sec-Fetch-Site') == 'cross-site'
+                    or origin and urlsplit(origin).netloc != self.headers.get('Host')):
+                self.close_connection = True
+                self.json(403, {'error':'Open this form on the application website before saving.'})
+                return False
+            public = {'/healthz','/login','/login.html','/login.js','/style.css','/api-client.js',
+                      '/api/auth/login','/api/auth/logout','/api/auth/session'}
+            if path not in public and not auth.authorized(self.headers.get('Cookie')):
+                self.close_connection = True
+                if path == '/api' or path.startswith('/api/') or self.command != 'GET':
+                    self.json(401, {'error':'Please sign in to continue.','code':'LOGIN_REQUIRED'})
+                else:
+                    self.send_response(302)
+                    self.send_header('Location', '/login?next='+quote(self.path, safe=''))
+                    self.send_header('Cache-Control','no-store')
+                    self.send_header('Content-Length','0')
+                    self.end_headers()
+                return False
         if encoding:
             self.close_connection = True
             if encoding.lower()!='chunked' or self.headers.get('Content-Length') is not None or self.command!='POST':
@@ -349,6 +371,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path == '/api/auth/session':
+            auth = getattr(self.server,'site_auth',None)
+            valid = bool(auth and auth.authorized(self.headers.get('Cookie')))
+            self.json(200, {'authenticated':valid, **({'username':auth.config['username']} if valid else {})})
+            return
         if url.path=='/healthz':
             self.json(200,{'status':'ok'})
             return
@@ -402,9 +429,13 @@ class Handler(BaseHTTPRequestHandler):
                   "/vendor/leaflet/leaflet.js": ("vendor/leaflet/leaflet.js", "text/javascript"),
                   "/vendor/leaflet/leaflet.css": ("vendor/leaflet/leaflet.css", "text/css"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
+        assets.update({'/login':('login.html','text/html'),'/login.html':('login.html','text/html'),'/login.js':('login.js','text/javascript')})
         if url.path in assets:
             filename, mime = assets[url.path]
-            self.reply(200, (ROOT / filename).read_bytes(), mime + "; charset=utf-8")
+            content = (ROOT / filename).read_bytes()
+            if mime == 'text/html' and getattr(self.server,'site_auth',None):
+                content = content.replace(b'<html ', b'<html data-auth="required" ', 1)
+            self.reply(200, content, mime + "; charset=utf-8")
         elif re.fullmatch(r"/api/maintenance/attachments/\d+", url.path):
             attachment = maintenance.read_attachment(self.server.database, int(url.path.rsplit("/", 1)[1]))
             if attachment is None:
@@ -812,6 +843,49 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
+        if url.path in ('/api/auth/login','/api/auth/logout'):
+            auth = getattr(self.server,'site_auth',None)
+            if not auth:
+                self.json(503,{'error':'Application login is not configured.'})
+                return
+            if url.path.endswith('/logout'):
+                try:
+                    length = int(self.headers.get('Content-Length','0'))
+                    if not 0 <= length <= 4096:
+                        raise ValueError()
+                    if length:
+                        self.rfile.read(length)
+                except ValueError:
+                    self.close_connection = True
+                    self.json(400,{'error':'Invalid sign-out request.'})
+                    return
+                status, result, cookie = 200, {'saved':True}, auth.cookie()
+            else:
+                try:
+                    length = int(self.headers.get('Content-Length','0'))
+                    if not 0 < length <= 4096 or not self.headers.get('Content-Type','').startswith('application/json'):
+                        raise ValueError()
+                    values = json.loads(self.rfile.read(length))
+                    if not isinstance(values,dict):
+                        raise ValueError()
+                    session, status = auth.login(self.client_address[0], values.get('username'), values.get('password'))
+                except (ValueError,UnicodeError):
+                    self.close_connection = True
+                    self.json(400,{'error':'Enter your username and password.'})
+                    return
+                result = {'authenticated':True,'username':auth.config['username']} if session else {'error':'Too many login attempts. Try again in 15 minutes.' if status==429 else 'Username or password is incorrect.','code':'INVALID_LOGIN'}
+                cookie = auth.cookie(session) if session else None
+            content = json.dumps(result).encode()
+            self.send_response(status)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(content)))
+            self.send_header('Cache-Control','no-store')
+            self.send_header('X-Content-Type-Options','nosniff')
+            if cookie:
+                self.send_header('Set-Cookie',cookie)
+            self.end_headers()
+            self.wfile.write(content)
+            return
         dispatch = re.fullmatch(r'/api/dispatch/tasks(?:/(\d+))?',url.path)
         dispatch_issue = re.fullmatch(r'/api/dispatch/issues/(\d+)/status',url.path)
         if dispatch or dispatch_issue:
@@ -963,6 +1037,7 @@ def main():
     parser.add_argument("--database", type=Path, default=deployment.DATA / "deliveries.sqlite3")
     args = parser.parse_args()
     token = deployment.api_token()
+    auth = SiteAuth(json.loads(os.environ['DELIVERY_LOGIN_CONFIG'])) if os.environ.get('DELIVERY_LOGIN_CONFIG') else SiteAuth.load(ROOT/'private-config/site-auth.json')
     backup_days = int(os.environ.get('DELIVERY_BACKUP_INTERVAL_DAYS','0'))
     if backup_days<0:
         raise ValueError('DELIVERY_BACKUP_INTERVAL_DAYS must be zero or greater.')
@@ -1018,6 +1093,7 @@ def main():
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.database = args.database
         server.api_token = token
+        server.site_auth = auth
         if backup_days:
             start_backup_worker(args.database,backup_days)
         print(f"Delivery Count is listening on {args.host}:{args.port}", flush=True)
