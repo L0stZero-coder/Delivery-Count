@@ -1,10 +1,10 @@
 # Run the complete application on Netlify
 
-The cloud version runs JavaScript on **Netlify Server**, stores shared records in **Netlify Database (Postgres)** and saves photos, videos, invoices and backups in **Netlify Blobs**. It does not need a running PC, a Python host, DELIVERY_API_URL, DELIVERY_API_TOKEN or the old gateway login variables. The original Python/SQLite application remains available locally. Both versions have an application sign-in page.
+The cloud version runs JavaScript on **Netlify Server**, stores shared records in **Netlify Database (Postgres)** and saves photos, videos, invoices and backups in **Netlify Blobs**. It does not need a running PC, a Python host, DELIVERY_API_URL, DELIVERY_API_TOKEN or the old gateway login variables. Localhost can use the same cloud records and application accounts through the local shared-cloud interface. The original standalone Python/SQLite mode remains available explicitly for recovery.
 
 ## Application login
 
-Login credentials are stored as a salted PBKDF2 password hash in the ignored **private-config/site-auth.json**, together with a private session-signing key. The configured username is admin; the password is not stored in plaintext. The local server loads this file on startup. The private upload folder includes a copy outside dist, bundled only into Netlify Server. Never commit private-config or publish it as static files.
+Login credentials are stored as a salted PBKDF2 password hash in the ignored **private-config/site-auth.json**, together with a private session-signing key. The configured username is admin; the password is not stored in plaintext. The standalone SQLite server loads this file on startup. Shared-cloud localhost delegates sign-in to Netlify and does not load a separate login configuration. The private upload folder includes a copy outside dist, bundled only into Netlify Server. Never commit private-config or publish it as static files.
 
 For a GitHub-only Netlify deployment, set **DELIVERY_LOGIN_CONFIG** to the JSON content of this private file, marked secret for the production context with Builds and Functions scopes; GitHub does not contain the login secret. For source-folder deployment the build creates a private backend bootstrap module from the included credential file, so it works with either Netlify Server deployment format. The generated cloud/private-auth-config.mjs is ignored by Git and is never copied into dist. A hosted secret takes precedence and prevents a credential copy being generated into the module. To change credentials locally, run `.venv/Scripts/python.exe scripts/setup-auth.py --username admin`, enter the new password when prompted, restart localhost and rebuild the private upload folder. Replacing the credential file expires existing sessions.
 
@@ -20,7 +20,7 @@ Sign in as the existing administrator and open **Admin settings** in the navigat
 
 Navigation shows only permitted sections. The backend also checks each request, including attachments, uploads and background jobs. Account changes, password resets and disabling an account immediately invalidate its existing sessions. Disabled accounts retain their settings and can be re-enabled by the administrator. The protected original administrator cannot be replaced by a team account.
 
-Accounts belong to each installation's database and are included in its backups. Existing local accounts are included in a fresh migration export; importing them keeps any account already created on the cloud with the same username. Local and cloud changes after migration are independent.
+Accounts belong to each installation's database and are included in its backups. Existing local accounts are included in a fresh migration export; importing them keeps any account already created on the cloud with the same username. Without shared-cloud mode, local and cloud changes after migration are independent. With `private-config/shared-database.json` configured, localhost sends all API requests to the cloud, so records, accounts and credentials are shared automatically.
 
 For staff without Netlify access, the owner can explicitly approve changing project visibility and enabling **DELIVERY_ACCESS_MODE=app-login** in the production Functions environment. This opt-in allows the application login without a separate Netlify login; every data API still requires a valid application session and its section permissions. Without this setting the existing private-project gate remains mandatory. Changing visibility is a separate owner decision, not part of creating an application account.
 
@@ -47,7 +47,7 @@ The GitHub repository contains **no private database, attachments, login secrets
 1. On the source PC, run `.venv/Scripts/python.exe scripts/export-netlify.py`. It takes a consistent snapshot without changing the original. Private ZIP parts are saved under data/netlify-migration/<timestamp>.
 2. Sign in to the cloud website, open **Cloud settings**, and select **all** numbered ZIP parts. Keep the page open. If interrupted, select the same parts again; checksums make retries safe.
 3. Import is allowed only into an empty business database. Records become available in one transaction after all files have been verified. Existing cloud work cannot be overwritten.
-4. Check delivery totals, units, contacts, issues, attachments and trip charges before switching staff. Avoid concurrent PC/cloud edits during the switch; these become separate databases after migration.
+4. Check delivery totals, units, contacts, issues, attachments and trip charges before switching staff. Use shared-cloud mode on the PC after cutover to keep both websites on the Netlify database. Standalone SQLite mode remains a separate database.
 
 Never put migration ZIP files in GitHub or dist. Migration retains IDs, revisions, assignments, Dispatch mappings, delivery activity, saved trips, allocations and trip versions. Expired route quotes can be recalculated.
 

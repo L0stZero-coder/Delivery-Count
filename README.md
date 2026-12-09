@@ -12,17 +12,30 @@ Requires Python 3.10 or newer. From the repository folder in PowerShell:
 
 ```powershell
 python -m pip install -r requirements.txt
-python scripts/setup-auth.py --username admin
 python server.py
 ```
 
-Open http://localhost:8765 on the host PC. On another device on the same Wi-Fi, open http://HOST-IP:8765 using the host PC's Wi-Fi IPv4 address from `ipconfig`. Keep the host PC and server running. If Windows Firewall prompts, allow Python on the private network. Sign in with the configured administrator account. Keep it on a trusted local network.
+Open http://localhost:8765 on the host PC. On another device on the same Wi-Fi, open http://HOST-IP:8765 using the host PC's Wi-Fi IPv4 address from `ipconfig`. Keep the host PC and server running. If Windows Firewall prompts, allow Python on the private network. In shared mode, sign in with your Netlify application account. Keep the PC on a trusted local network.
+
+## One database for localhost and Netlify
+
+The host PC is configured to use **Netlify as the authoritative database**. `private-config/shared-database.json` contains the application origin:
+
+```json
+{"api_origin":"https://unitlink-operations.netlify.app"}
+```
+
+`python server.py` detects this file and forwards every API request to that application. Localhost serves the interface locally; deliveries, maintenance, issues, attachments, trips, routing settings, backups, accounts and permissions come from Netlify. Changes through either website use the same records. No cloud database connection string, service account or saved administrator password is required on the PC. Each person signs in with their own cloud account. An internet connection is required; an outage stops cloud operations and never falls back to writing a separate local copy.
+
+The existing **Delivery Count** Windows scheduled task still starts this service when the PC is on. The original SQLite file is retained for recovery, with a consistent snapshot under `data/shared-cloud-cutover/`. The one-time transfer utility `scripts/move-local-planned-issues.py` copies missing pending issues through the normal application APIs, using request IDs to avoid duplicates and retaining existing cloud records.
+
+For a deliberate standalone installation, run `python scripts/setup-auth.py --username admin` and start `python server.py --local-database`. This uses a separate SQLite database and separate accounts; those changes are not shared. Do not use this option for ordinary operation after cutover.
 
 ## Team account access
 
-Open **Admin settings** as the administrator to add accounts, set passwords and give each person **No access**, **View only** or **View & edit** for Delivery tracker, Unit maintenance, Dispatch Tasks and Edit deliveries. Cloud settings and Admin settings remain administrator-only. Presets cover Delivery tracker only, Dispatch team and view-only access to all operational sections. You can reset passwords or disable accounts; access changes invalidate existing sessions immediately. Accounts are stored in the database and included in backups. Local and Netlify installations have separate account databases after migration.
+Open **Admin settings** as the administrator to add accounts, set passwords and give each person **No access**, **View only** or **View & edit** for Delivery tracker, Unit maintenance, Dispatch Tasks and Edit deliveries. Cloud settings and Admin settings remain administrator-only. Presets cover Delivery tracker only, Dispatch team and view-only access to all operational sections. You can reset passwords or disable accounts; access changes invalidate existing sessions immediately. Accounts are stored in the database and included in backups. When shared-cloud mode is enabled, localhost and Netlify use the same account database, including passwords, permissions and disabled status.
 
-On Netlify, staff must also be able to pass the existing private-project login. Adding an application account does not create a Netlify seat or change project visibility.
+The public Netlify installation uses application-login access. A private Netlify project would additionally require its separate Netlify gate to be satisfied; adding an application account does not create a Netlify seat.
 
 ## Import format
 
@@ -32,13 +45,13 @@ A .xl file must contain an Excel workbook in either .xlsx or .xls format.
 
 Matching product name, model and colour combinations are grouped across capitalisation and spacing variants. Barcode and Box Number are stored with each delivery line. Vertically merged box numbers apply to every row in the merge. Product images and price columns are excluded. History shows the quantity next to each box number. Repeated lines are added together when their product, box number, barcode and other imported fields match. Each saved upload records a separate delivery, including when two deliveries share an arrival date. The box count belongs to the delivery as a whole.
 
-Data is shared across devices and stored in the host's ignored `data` directory. To back it up, stop the server and copy that directory.
+In shared mode, current data and attachments are held in Netlify Database and Blobs. Manage cloud backups through Cloud settings from either website. The host's ignored `data` directory retains the earlier SQLite database and recovery snapshots; it is not the live shared database.
 
 ## Maintenance travel charges
 
 In Record issue or Update issue, open **Contractor, cost and invoice** and enable **Include van travel charges**. Enter the driver, travel date, initial postcode, destination stops and final postcode. The first destination defaults to the unit's postcode, and the start and final postcode default to the Heston base. Add or remove stops as needed (up to 18 destination stops). The route follows the order entered; set the final postcode to the initial postcode for a return journey.
 
-After every complete route edit, the app automatically calculates driving miles through openrouteservice, using the saved van height and loaded weight. Postcodes.io supplies postcode coordinates. An internet connection and the locally saved routing key are required. These are postcode-based driving estimates rather than exact address-to-address mileage.
+After every complete route edit, the app automatically calculates driving miles through openrouteservice, using the saved van height and loaded weight. Postcodes.io supplies postcode coordinates. An internet connection and the saved routing key are required. In shared mode the cloud routing key is used automatically. These are postcode-based driving estimates rather than exact address-to-address mileage.
 
 The initial rate is **£0.50 per mile**. Edit **Charge per mile (GBP)** for the current trip, or use **Save rate as default** for future trips. Changing the rate updates each leg immediately without another routing request. Each leg's mileage is recorded to three decimal places and its charge rounded to the nearest penny; the travel total is the sum of the leg charges. Repair costs, parts and travel are included in the final issue total. Saved trips retain their route, driver, date and rate. Older diesel-based records retain their saved costs until explicitly recalculated. Route breakdowns are available in issue details, CSV exports and printed histories.
 

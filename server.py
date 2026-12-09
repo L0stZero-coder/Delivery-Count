@@ -1070,8 +1070,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=int(os.environ.get('PORT','8765')))
-    parser.add_argument("--database", type=Path, default=deployment.DATA / "deliveries.sqlite3")
+    parser.add_argument("--database", type=Path, help='Explicit standalone SQLite database (also used by isolated tests).')
+    parser.add_argument('--local-database', action='store_true', help='Explicitly use the separate SQLite database instead of the configured shared cloud.')
     args = parser.parse_args()
+    from cloud_gateway import CloudGateway, configured_origin, handler_for
+    shared = None if args.local_database or args.database is not None else configured_origin(ROOT)
+    if shared:
+        with ThreadingHTTPServer((args.host, args.port), handler_for(Handler, ROOT)) as server:
+            server.cloud_gateway = CloudGateway(shared)
+            print(f'Delivery Count is listening on {args.host}:{args.port}; shared Netlify database: {shared}', flush=True)
+            server.serve_forever()
+        return
+    args.database = args.database or deployment.DATA / 'deliveries.sqlite3'
     token = deployment.api_token()
     auth = SiteAuth(json.loads(os.environ['DELIVERY_LOGIN_CONFIG'])) if os.environ.get('DELIVERY_LOGIN_CONFIG') else SiteAuth.load(ROOT/'private-config/site-auth.json')
     backup_days = int(os.environ.get('DELIVERY_BACKUP_INTERVAL_DAYS','0'))
