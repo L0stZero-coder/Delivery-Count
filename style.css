@@ -179,3 +179,6 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 .dispatch-count[hidden] { display:none; }
 
 .access-notice { display:inline-flex; border:1px solid #d2dfe7; background:#eaf1f6; color:#3e5c73; border-radius:6px; padding:6px 10px; font-size:12px; font-weight:600; }
+
+/* Keep the hosting badge clear of the application's fixed action buttons. */
+#nl-badge-frame { display:none !important; visibility:hidden !important; pointer-events:none !important; }
