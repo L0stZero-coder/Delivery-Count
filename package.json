@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node scripts/build-netlify.mjs",
     "package:netlify": "node scripts/package-netlify.mjs",
-    "test:native": "node --test test_auth.mjs test_permissions.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs"
+    "test:native": "node --test test_auth.mjs test_permissions.mjs test_routing_settings.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs"
   },
   "dependencies": {
     "@netlify/database": "2.0.4",

@@ -55,6 +55,10 @@ To keep the data and code together in a private local upload bundle, run `node s
 
 Use **Cloud settings > Van routing** to store the existing Openrouteservice key privately, or set OPENROUTESERVICE_API_KEY in the server environment. The settings API never returns the key. Routing retains the 3.25 m height / 4,700 kg loaded weight restrictions. Rates remain editable. Other features work without a routing key.
 
+Save the key once. A green saved status confirms it is configured; the replacement field stays closed until needed. The database value survives page reloads, server restarts and redeploys and takes precedence over an environment fallback. The password input is cleared after saving to avoid displaying the secret; this does not remove the stored key. Imported records and saved journeys do not require re-entering it.
+
+Journey-map backgrounds use OpenStreetMap separately from the routing service. Map images explicitly send only the website origin as their referrer, satisfying the tile provider's identification requirement while keeping private trip paths out of the header. Browser tile caching and visible map attribution remain enabled.
+
 ## Backups
 
 An hourly scheduled function checks whether 96 hours have passed since the latest completed backup. A database lock prevents duplicate overlapping backups. Production deploys run the schedule; previews do not. **Cloud settings** lists the storage path, recent backups, a manual backup button and downloads.
@@ -63,6 +67,6 @@ Snapshots contain records and immutable attachment references. Referenced photos
 
 ## Verify
 
-Run `node --test test_auth.mjs test_permissions.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs` and the existing Python tests. After deployment, sign in and check /api/status reports netlify-native. Verify imports/replacement, CSV downloads, photos/videos, issue updates, Dispatch and trip save/edit/reversal. Check the scheduled backup function exists and run it from the Functions page.
+Run `node --test test_auth.mjs test_permissions.mjs test_routing_settings.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs` and the existing Python tests. After deployment, sign in and check /api/status reports netlify-native. Verify imports/replacement, CSV downloads, photos/videos, issue updates, Dispatch and trip save/edit/reversal. Check the scheduled backup function exists and run it from the Functions page.
 
 References: [Server and user context](https://docs.netlify.com/build/server/api/), [database provisioning](https://docs.netlify.com/build/data-and-storage/netlify-database/getting-started/), [Blobs](https://docs.netlify.com/build/data-and-storage/netlify-blobs/), [scheduled functions](https://docs.netlify.com/build/functions/scheduled-functions/).

@@ -5,7 +5,7 @@ import * as deliveries from './deliveries.mjs';
 import * as maintenance from './maintenance.mjs';
 import * as dispatch from './dispatch.mjs';
 import * as routes from './routes.mjs';
-import {Routing,settings,fuelSettings,saveTravelSettings} from './travel.mjs';
+import {Routing,settings,fuelSettings,saveTravelSettings,routingConfiguration,routingStatus} from './travel.mjs';
 import {readWorkbook} from './spreadsheets.mjs';
 import {inspectFile,saveAttachment,savePhoto,fileResponse} from './files.mjs';
 import {Jobs} from './jobs.mjs';
@@ -20,7 +20,7 @@ export class Service {
     constructor(options={}){this.options=options;this.files=options.files || new Files();this.inflight=new Set();}
     get store(){return this.database ||= this.options.store || new PostgresStore();}
     get jobs(){return this.jobRunner ||= new Jobs(this.store,(job,progress)=>this.execute(job,progress));}
-    async routing(){if(this.options.routing)return this.options.routing;const config=await this.store.read(['settings'],state=>state.get('settings','routing') || {});if(process.env.OPENROUTESERVICE_API_KEY)config.openrouteservice_api_key=process.env.OPENROUTESERVICE_API_KEY;const identity=createHash('sha256').update(JSON.stringify(config)).digest('hex');if(this.routingIdentity!==identity){this.routingIdentity=identity;this.routingClient=new Routing(config);}return this.routingClient;}
+    async routing(){if(this.options.routing)return this.options.routing;const config=await this.store.read(['settings'],routingConfiguration);const identity=createHash('sha256').update(JSON.stringify(config)).digest('hex');if(this.routingIdentity!==identity){this.routingIdentity=identity;this.routingClient=new Routing(config);}return this.routingClient;}
     async body(request,limit=100000){requireValue((request.headers.get('content-type') || '').split(';')[0]==='application/json','Expected JSON.',415);const bytes=await this.bytes(request,limit);let value;try{value=JSON.parse(bytes.toString());}catch{throw new AppError('Invalid JSON request.');}requireValue(value && typeof value==='object' && !Array.isArray(value),'Invalid request details.');return value;}
     async bytes(request,limit=50*1024*1024){const reader=request.body?.getReader();requireValue(reader,'Upload a non-empty file.');const chunks=[];let length=0;for(;;){const {value,done}=await reader.read();if(done)break;length+=value.length;if(length>limit){await reader.cancel();throw new AppError('The upload is too large.',413);}chunks.push(Buffer.from(value));}requireValue(length,'Upload a non-empty file.');return Buffer.concat(chunks,length);}
     async execute(job,progress){
@@ -63,7 +63,7 @@ export class Service {
                 else if((match=/^\/api\/maintenance\/routes\/(\d+)$/.exec(path)))result=await this.store.read(['maintenance_route_trips'],state=>{const trip=routes.trip(state,Number(match[1]));requireValue(trip,'Trip not found.',404);return {trip};});
                 else if((match=/^\/api\/(?:maintenance\/routes\/jobs|jobs)\/([a-f0-9-]{36})$/.exec(path)))result=await this.jobs.read(match[1],context);
                 else if((match=/^\/api\/maintenance\/(attachments\/(\d+)|units\/(\d+)\/photo)$/.exec(path))){const photo=Boolean(match[3]),file=await this.store.read([photo?'maintenance_unit_photos':'maintenance_attachments'],state=>state.get(photo?'maintenance_unit_photos':'maintenance_attachments',Number(match[3] || match[2])));requireValue(file,'File not found.',404);if(this.options.auth && !can(context.appUser,'unit_maintenance')){requireValue(!photo && can(context.appUser,'dispatch_tasks') && await this.store.read(['maintenance_issues','maintenance_contacts','dispatch_contacts'],state=>{const issue=state.get('maintenance_issues',file.issue);return issue && maintenance.assignedToDispatch(state,issue);}),'You do not have permission to view this attachment.',403);}return fileResponse(file,await this.files.get(file.blob_key),request,photo || query.get('preview')==='1');}
-                else if(path==='/api/cloud/settings')result=await this.store.read(['settings','backups','imports'],state=>({mode:'netlify-native',routing_configured:Boolean(process.env.OPENROUTESERVICE_API_KEY || state.get('settings','routing')?.openrouteservice_api_key),backups:backupList(state),migration:migrationStatus(state)}));
+                else if(path==='/api/cloud/settings')result=await this.store.read(['settings','backups','imports'],state=>({mode:'netlify-native',...routingStatus(state),backups:backupList(state),migration:migrationStatus(state)}));
                 else if((match=/^\/api\/cloud\/backups\/([a-f0-9-]+)$/.exec(path))){const backup=await this.store.read(['backups'],state=>state.get('backups',match[1]));requireValue(backup,'Backup not found.',404);return new Response(await this.files.get(backup.blob_key),{headers:{'Content-Type':'application/gzip','Content-Disposition':'attachment; filename="delivery-backup-'+backup.id+'.json.gz"','Cache-Control':'no-store'}});}
                 else throw new AppError('API endpoint not found.',404);
             }else if(method==='POST'){
@@ -98,7 +98,7 @@ export class Service {
                         if((match=/^\/api\/maintenance\/routes\/(\d+)\/(edit|reverse)$/.exec(path)))return match[2]==='edit'?{plan:routes.editQuote(state,Number(match[1]),values.revision)}:{saved:routes.reverseTrip(state,Number(match[1]),values)};
                         if((match=/^\/api\/dispatch\/tasks(?:\/(\d+))?$/.exec(path)))return dispatch.saveTask(state,match[1]?Number(match[1]):null,values);
                         if((match=/^\/api\/dispatch\/issues\/(\d+)\/status$/.exec(path)))return dispatch.updateDispatchIssue(state,Number(match[1]),values);
-                        if(path==='/api/cloud/settings/routing'){const apiKey=text(values.api_key);requireValue(apiKey && apiKey.length<=500,'Enter the routing API key.');state.set('settings','routing',{openrouteservice_api_key:apiKey,base_postcode:'TW5 9PR',vehicle:{height_m:3.25,loaded_weight_kg:4700}});return {saved:true};}
+                        if(path==='/api/cloud/settings/routing'){const apiKey=text(values.api_key);requireValue(apiKey && apiKey.length<=500,'Enter the routing API key.');state.set('settings','routing',{...(state.get('settings','routing') || {}),openrouteservice_api_key:apiKey,base_postcode:'TW5 9PR',vehicle:{height_m:3.25,loaded_weight_kg:4700},saved_at:now()});return {saved:true};}
                         throw new AppError('API endpoint not found.',404);
                     });
                 }

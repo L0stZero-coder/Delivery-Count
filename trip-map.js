@@ -190,6 +190,10 @@ function tripMapPanel(plan,{printMode = false,onReady = null,shareVersion = ''} 
             activeTripMap = map;
             const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
                 maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+                // OSM requires a real site Referer. Send only the origin, never
+                // private trip URLs, even when the page uses same-origin policy.
+                referrerPolicy:'strict-origin-when-cross-origin',
+                updateWhenIdle:true,updateWhenZooming:false,
             }).addTo(map);
             tiles.once('load',() => onReady?.(true));
             tiles.on('tileerror',() => { status.textContent = 'Background map tiles could not load. The route and stop markers remain available; check the internet connection.'; });

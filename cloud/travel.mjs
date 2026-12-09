@@ -23,6 +23,14 @@ export function saveTravelSettings(state,operation,values){
     return operation==='fuel'?{fuel_settings:fuelSettings(state)}:{travel_settings:settings(state)};
 }
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export function routingConfiguration(state,environmentKey=process.env.OPENROUTESERVICE_API_KEY){
+    const saved=state.get('settings','routing') || {};
+    return {...saved,openrouteservice_api_key:saved.openrouteservice_api_key || environmentKey || ''};
+}
+export function routingStatus(state){
+    const saved=state.get('settings','routing') || {},config=routingConfiguration(state);
+    return {routing_configured:Boolean(config.openrouteservice_api_key),routing_source:saved.openrouteservice_api_key?'saved':config.openrouteservice_api_key?'environment':'none',routing_saved_at:saved.saved_at || null};
+}
 export class Routing {
     constructor(config={},fetcher=fetch){this.config={base_postcode:'TW5 9PR',vehicle:{height_m:3.25,loaded_weight_kg:4700},...config};this.fetcher=fetcher;this.coordinatesCache=new Map();this.cache=new Map();this.queue=Promise.resolve();this.lastRequest=0;}
     vehicle(){const {vehicle}=this.config;requireValue(this.config.openrouteservice_api_key && Number(vehicle?.height_m)>0 && Number(vehicle?.height_m)<10 && Number(vehicle?.loaded_weight_kg)>0 && Number(vehicle?.loaded_weight_kg)<100000,'Add the routing API key in Netlify to calculate van routes.');return {height_m:Number(vehicle.height_m),loaded_weight_kg:Number(vehicle.loaded_weight_kg)};}
