@@ -433,6 +433,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         assets = {"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
+                  "/stock-template.js": ("stock-template.js", "text/javascript"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
                   "/van-trips.js": ("van-trips.js", "text/javascript"),

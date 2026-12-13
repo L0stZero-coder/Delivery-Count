@@ -5,6 +5,11 @@ let currentSearch;
 let searchTimer;
 
 const selected = new Set();
+let historyView = location.hash === '#stock-template' ? 'stock' : 'records';
+let historyRows = [];
+let stockRows = [];
+let shownRows = 0;
+let shownStockRows = 0;
 const reportColumns = [
     'Select', 'Arrival Date', 'Delivery Boxes', 'Product Model', 'Product Name', 'Colour',
     'Total QTY', 'Barcode', 'Box Number + Qty in that Box', 'Boxes Containing Product',
@@ -37,11 +42,14 @@ function updateSelection() {
         ? number.format(selected.size) + ' selected · CSV includes selected rows'
         : 'No selection · CSV includes all deliveries';
     byId('clear-selection').hidden = selected.size === 0;
+    for (const checkbox of byId('rows').querySelectorAll('input[data-history-key]')) checkbox.checked = selected.has(checkbox.dataset.historyKey);
+    for (const checkbox of byId('stock-template-rows').querySelectorAll('input[data-stock-index]')) {
+        Object.assign(checkbox, StockTemplate.selection(stockRows[Number(checkbox.dataset.stockIndex)], selected));
+    }
 }
 
 byId('clear-selection').addEventListener('click', () => {
     selected.clear();
-    byId('rows').querySelectorAll('input[type="checkbox"]').forEach((box) => { box.checked = false; });
     updateSelection();
 });
 
@@ -49,6 +57,7 @@ byId('export').addEventListener('click', async () => {
     const button = byId('export');
     const status = byId('report-status');
     const selection = new Set(selected);
+    const view = historyView;
     button.disabled = true;
     status.textContent = '';
     try {
@@ -56,14 +65,19 @@ byId('export').addEventListener('click', async () => {
         if (!response.ok) throw new Error();
         const { rows } = await Api.read(response);
         const report = selection.size ? rows.filter((row) => selection.has(rowKey(row))) : rows;
-        const url = URL.createObjectURL(new Blob(['\uFEFF', makeCsv(report, selection)], { type: 'text/csv;charset=utf-8' }));
+        const csv = view === 'stock'
+            ? [['Product Name','Product Model','Colour','QTY','Boxes Containing Product'], ...StockTemplate.group(report).map(row => [row.name,row.model,row.colour,row.qty,productBoxText(row.product_box_count)])]
+                .map(fields => fields.map(csvCell).join(',')).join('\r\n') + '\r\n'
+            : makeCsv(report, selection);
+        const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
         const link = document.createElement('a');
         link.href = url;
-        link.download = selection.size ? 'selected-delivery-products.csv' : 'delivery-history.csv';
+        link.download = view === 'stock' ? (selection.size ? 'selected-stock-template.csv' : 'stock-template.csv')
+            : selection.size ? 'selected-delivery-products.csv' : 'delivery-history.csv';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         status.className = 'success';
-        status.textContent = number.format(report.length) + ' rows exported.';
+        status.textContent = number.format(view === 'stock' ? StockTemplate.group(report).length : report.length) + ' rows exported.';
     } catch {
         status.className = 'error';
         status.textContent = 'Could not download the report. Try again.';
@@ -72,9 +86,98 @@ byId('export').addEventListener('click', async () => {
     }
 });
 
-let historyRows = [];
-let shownRows = 0;
+function historyCount() {
+    const stock = historyView === 'stock';
+    const count = stock ? stockRows.length : historyRows.length;
+    byId('load-more').hidden = (stock ? shownStockRows : shownRows) >= count;
+    byId('history-status').textContent = count
+        ? 'Showing ' + number.format(stock ? shownStockRows : shownRows) + ' of ' + number.format(count)
+            + (stock ? ' product variants · ' + number.format(historyRows.length) + ' delivery records' : ' matching rows')
+        : 'No deliveries match this search.';
+}
+
+function showStockRows() {
+    const visible = stockRows.slice(0, shownStockRows);
+    const spans = StockTemplate.spans(visible);
+    const fragment = document.createDocumentFragment();
+    visible.forEach((row, index) => {
+        const tr = document.createElement('tr');
+        if (spans[index].name) tr.className = 'stock-product-start';
+        else if (spans[index].model) tr.className = 'stock-model-start';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.dataset.stockIndex = index;
+        checkbox.setAttribute('aria-label', 'Select stock ' + [row.name,row.model,row.colour].join(', '));
+        checkbox.title = 'Includes ' + row.sources.length + ' matching delivery records';
+        Object.assign(checkbox, StockTemplate.selection(row, selected));
+        checkbox.addEventListener('change', () => {
+            for (const source of row.sources) {
+                if (checkbox.checked) selected.add(source);
+                else selected.delete(source);
+            }
+            updateSelection();
+        });
+        tr.insertCell().append(checkbox);
+        for (const [field, className] of [['name','stock-product-name'],['model','stock-product-model']]) {
+            if (!spans[index][field]) continue;
+            const cell = tr.insertCell();
+            cell.rowSpan = spans[index][field];
+            cell.className = className;
+            cell.textContent = row[field] || '—';
+        }
+        tr.insertCell().textContent = row.colour || '—';
+        const quantity = tr.insertCell();
+        quantity.className = 'num';
+        quantity.textContent = number.format(row.qty);
+        const boxes = tr.insertCell();
+        boxes.className = 'num';
+        boxes.textContent = productBoxText(row.product_box_count);
+        boxes.title = row.product_box_count.issues.join('; ');
+        fragment.append(tr);
+    });
+    byId('stock-template-rows').replaceChildren(fragment);
+    byId('stock-template-total').textContent = number.format(stockRows.reduce((sum,row) => sum + row.qty, 0));
+    byId('stock-template-summary').textContent = number.format(stockRows.length) + ' variants · '
+        + number.format(stockRows.reduce((sum,row) => sum + row.qty, 0)) + ' units';
+}
+
+function setHistoryView(view) {
+    historyView = view;
+    for (const item of ['records','stock']) {
+        const active = item === view;
+        const tab = byId('history-' + item + '-tab');
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        byId('history-' + item + '-panel').hidden = !active;
+    }
+    if (view === 'stock') {
+        shownStockRows = Math.min(Math.max(100,shownStockRows),stockRows.length);
+        showStockRows();
+    }
+    historyCount();
+}
+for (const view of ['records','stock']) {
+    const tab = byId('history-' + view + '-tab');
+    tab.addEventListener('click', () => {
+        setHistoryView(view);
+        history.replaceState(null, '', location.pathname + location.search + (view === 'stock' ? '#stock-template' : '#delivery-history'));
+    });
+    tab.addEventListener('keydown', event => {
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 'records' : event.key === 'End' ? 'stock' : view === 'records' ? 'stock' : 'records';
+        byId('history-' + next + '-tab').click();
+        byId('history-' + next + '-tab').focus();
+    });
+}
+
 function showMoreRows() {
+        if (historyView === 'stock') {
+            shownStockRows = Math.min(shownStockRows + 100, stockRows.length);
+            showStockRows();
+            historyCount();
+            return;
+        }
         const fragment = document.createDocumentFragment();
         for (const row of historyRows.slice(shownRows, shownRows + 100)) {
             const tr = document.createElement('tr');
@@ -82,6 +185,7 @@ function showMoreRows() {
             const checkbox = document.createElement('input');
             const identity = rowKey(row);
             checkbox.type = 'checkbox';
+            checkbox.dataset.historyKey = identity;
             checkbox.checked = selected.has(identity);
             checkbox.setAttribute('aria-label', 'Select ' + [row.name, row.model, row.colour, row.arrival, 'delivery ' + row.id].join(', '));
             checkbox.addEventListener('change', () => {
@@ -112,10 +216,7 @@ function showMoreRows() {
         }
         byId('rows').append(fragment);
     shownRows = Math.min(shownRows + 100, historyRows.length);
-    byId('load-more').hidden = shownRows >= historyRows.length;
-    byId('history-status').textContent = historyRows.length
-        ? 'Showing ' + number.format(shownRows) + ' of ' + number.format(historyRows.length) + ' matching rows'
-        : 'No deliveries match this search.';
+    historyCount();
 }
 
 byId('load-more').addEventListener('click', showMoreRows);
@@ -149,14 +250,28 @@ async function showHistory() {
         }
         if (search.signal.aborted) return;
         historyRows = rows;
+        stockRows = StockTemplate.group(rows);
         shownRows = 0;
+        shownStockRows = Math.min(100,stockRows.length);
         byId('rows').replaceChildren();
+        // Prepare the original view even when the template is the active tab.
+        const view = historyView;
+        historyView = 'records';
         showMoreRows();
+        historyView = view;
+        if (historyView === 'stock') showStockRows();
+        historyCount();
         byId('total').textContent = number.format(total);
         status.className = '';
     } catch (error) {
         if (search.signal.aborted) return;
         byId('rows').replaceChildren();
+        historyRows = [];
+        stockRows = [];
+        shownRows = shownStockRows = 0;
+        byId('stock-template-rows').replaceChildren();
+        byId('stock-template-summary').textContent = '';
+        byId('stock-template-total').textContent = '—';
         byId('total').textContent = '—';
         status.textContent = error.message || 'Could not load delivery history. Refresh to try again.';
         status.className = 'error';
@@ -381,6 +496,7 @@ byId('upload').addEventListener('submit', async (event) => {
     }
 });
 
+setHistoryView(historyView);
 showHistory();
 showDeliverySchedule();
 setInterval(() => {

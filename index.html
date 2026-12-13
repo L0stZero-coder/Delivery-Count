@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/date-range.js" defer></script>
 <script src="/report.js" defer></script>
+<script src="/stock-template.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/dispatch-badge.js" defer></script></head>
 <body>
@@ -50,6 +51,10 @@
 <section class="card" aria-labelledby="history-title">
 <h2 id="history-title">Delivery history</h2>
 <p>Search by barcode or any combination of product name, model and colour.</p>
+<div class="history-tabs" role="tablist" aria-label="Delivery history views">
+<button id="history-records-tab" type="button" role="tab" aria-selected="true" aria-controls="history-records-panel">Delivery records</button>
+<button id="history-stock-tab" type="button" role="tab" aria-selected="false" aria-controls="history-stock-panel" tabindex="-1">Stock template</button>
+</div>
 <div class="filters">
 <label>Search products<input id="name-filter" type="search" placeholder="Product name, model, colour or barcode"></label>
 <label>Colour<select data-multi-filter id="colour-filter"><option value="">All colours</option></select></label>
@@ -80,6 +85,7 @@
 </div>
 <p id="report-status" role="status"></p>
 <p id="history-status" role="status">Loading delivery history…</p>
+<div id="history-records-panel" role="tabpanel" aria-labelledby="history-records-tab">
 <div class="table-scroll" tabindex="0" aria-label="Delivery history table">
 <table>
 <thead><tr><th scope="col">Select</th><th scope="col">Arrival Date</th><th scope="col" class="num">Delivery Boxes</th><th scope="col">Product Model</th><th scope="col">Product Name</th><th scope="col">Colour</th><th scope="col" class="num">Total QTY</th><th scope="col">Barcode</th><th scope="col">Box Number + Qty in that Box</th><th class="num">Boxes Containing Product</th></tr></thead>
@@ -87,8 +93,20 @@
 <tfoot><tr><th colspan="6" scope="row">Total quantity</th><td id="total" class="num">—</td><td colspan="3"></td></tr></tfoot>
 </table>
 </div>
-<button id="load-more" type="button" class="secondary" hidden>Show next 100 rows</button>
 <p class="note">Delivery Boxes is the declared total for the shipment. Boxes Containing Product counts distinct recorded cartons, including shared cartons. Quantities beside ranges are totals for the range. Scroll the table sideways to see more columns on a narrow screen.</p>
+</div>
+<div id="history-stock-panel" role="tabpanel" aria-labelledby="history-stock-tab" hidden>
+<div class="stock-template-heading"><div><h3>Stock overview</h3><p>Product names and models are grouped, with a quantity for each colour.</p></div><span id="stock-template-summary"></span></div>
+<div class="table-scroll stock-template-scroll" tabindex="0" aria-label="Stock template table">
+<table class="stock-template-table">
+<thead><tr><th scope="col">Select</th><th scope="col">Product Name</th><th scope="col">Product Model</th><th scope="col">Colour</th><th scope="col" class="num">QTY</th><th scope="col" class="num">Boxes Containing Product</th></tr></thead>
+<tbody id="stock-template-rows"></tbody>
+<tfoot><tr><th colspan="4" scope="row">Total quantity</th><td id="stock-template-total" class="num">—</td><td></td></tr></tfoot>
+</table>
+</div>
+<p class="note">Quantities and product box counts combine the deliveries matching your filters. A carton shared by different products can appear in each product's count. The CSV uses the selected view. With no selection, it includes all deliveries.</p>
+</div>
+<button id="load-more" type="button" class="secondary" hidden>Show next 100 rows</button>
 </section>
 </main>
 <dialog id="delivery-status-dialog" aria-labelledby="delivery-status-title">

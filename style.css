@@ -29,6 +29,23 @@ button.secondary:hover { background: #d3e8e3; }
 #upload-status { margin: .8rem 0 0; }
 #upload-status:empty { margin: 0; }
 #history-status { margin: .9rem 0 .6rem; font-size: .88rem; }
+.history-tabs { display:inline-flex; gap:4px; padding:4px; margin:0 0 1.2rem; border:1px solid #d6e4e4; border-radius:10px; background:#eff5f4; }
+.history-tabs [role="tab"] { min-height:38px; background:transparent; color:#47616b; border-radius:7px; font-size:.875rem; }
+.history-tabs [aria-selected="true"] { background:#fff; color:#115e50; box-shadow:0 1px 4px #12313b1f; border-color:#d3e2df; }
+.history-tabs [role="tab"]:hover { background:#e0efea; }
+.stock-template-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; margin-bottom:.85rem; }
+.stock-template-heading h3 { margin:0; font-size:1.05rem; }
+.stock-template-heading p { margin:.3rem 0 0; font-size:.85rem; }
+#stock-template-summary { font-size:.82rem; font-weight:650; color:#42635b; }
+.stock-template-table thead { background:#174f46; color:#fff; }
+.stock-template-table td { border-right:1px solid #e2ebec; }
+.stock-template-table td[rowspan] { vertical-align:top; padding-top:.85rem; background:#fff; }
+.stock-template-table .stock-product-name { min-width:230px; font-weight:700; color:#214b44; }
+.stock-template-table .stock-product-model { min-width:180px; font-weight:600; }
+.stock-template-table .stock-product-start { border-top:2px solid #b9d1ca; }
+.stock-template-table .stock-model-start { border-top:1px solid #c7d9d4; }
+.stock-template-table td.num { min-width:110px; font-weight:700; }
+#load-more { margin-top:.8rem; }
 .error { color: #a62927; }
 .success { color: #116758; }
 .table-scroll { overflow-x: auto; border: 1px solid #d8e4e6; border-radius: 8px; }
