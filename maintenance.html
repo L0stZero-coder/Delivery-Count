@@ -98,37 +98,43 @@
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
 <form id="issue-form" class="issue-form">
-<div class="unit-picker">
+<div class="issue-information-layout">
+<div class="issue-information-grid" aria-label="Issue and unit information">
+<div class="unit-picker issue-field issue-unit-field">
 <label for="issue-unit-search">Unit</label>
 <input id="issue-unit-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="unit-options" autocomplete="off" placeholder="Search unit name or number" required>
 <div id="unit-options" role="listbox" aria-label="Matching units" hidden></div>
+<p id="issue-unit-location" class="issue-meta">Search and select the unit for this issue.</p>
 </div>
-<label>Issue<textarea id="issue-description" rows="4" maxlength="5000" required></textarea></label>
-<label>Instructions<textarea id="issue-instructions" rows="3" maxlength="5000" placeholder="Instructions for completing the repair"></textarea></label>
-<label>Raised issue date<input id="issue-raised" type="date" required></label>
-<label>Priority<select id="issue-priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-<div class="assignee-picker">
+<label class="issue-field issue-description-field">Issue<textarea id="issue-description" rows="3" maxlength="5000" required></textarea></label>
+<label class="issue-field issue-priority-field">Priority<select id="issue-priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+<label class="issue-field issue-status-field">Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Resolved</option></select></label>
+<label class="issue-field issue-instructions-field">Instructions<textarea id="issue-instructions" rows="3" maxlength="5000" placeholder="Instructions for completing the repair"></textarea></label>
+<label class="issue-field issue-raised-field">Raised issue date<input id="issue-raised" type="date" required></label>
+<div class="issue-field issue-travel-field"><span>Travel charges</span><button id="issue-travel-shortcut" type="button" class="issue-charge-button" aria-label="View travel charges in Contractor, cost and invoice"><strong id="issue-travel-summary">£0.00</strong><span>View / edit travel <span aria-hidden="true">↗</span></span></button></div>
+<div class="issue-field issue-parts-field"><span>Parts charge</span><button id="issue-parts-shortcut" type="button" class="issue-charge-button" aria-label="Edit parts charge in Contractor, cost and invoice"><strong id="issue-parts-summary">£0.00</strong><span>View / edit parts <span aria-hidden="true">↗</span></span></button></div>
+<label class="issue-field issue-planned-field">Planned resolution date<input id="issue-planned" type="date"></label>
+<div class="assignee-picker issue-field issue-assignee-field">
 <label for="issue-assignee">Who can do it</label>
 <div id="issue-assignee-tags" class="assignee-tags" aria-label="Assigned contacts"></div>
 <div class="assignee-entry"><input id="issue-assignee" maxlength="200" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="assignee-options" aria-describedby="assignee-picker-help" placeholder="Search M/GM by name or phone" autocomplete="off"><button id="add-assignee" type="button" class="secondary">Add</button></div>
 <div id="assignee-options" role="listbox" aria-label="Matching M/GM contacts" hidden></div>
 <p id="assignee-picker-help" class="issue-meta">Choose a Manager, General Manager or Maintenance contact, then press Enter to add a tag. Manage contacts in M/GM.</p>
 <p id="assignee-picker-message" class="issue-meta" role="status"></p></div>
-<div class="issue-dates">
-<label>Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Resolved</option></select></label>
-<label>Planned resolution date<input id="issue-planned" type="date"></label>
-<label id="solved-label" hidden>Resolved date<input id="issue-solved" type="date"></label>
 </div>
+<button id="issue-add-unit" type="button" class="secondary issue-add-unit">Add Unit</button>
+</div>
+<label id="solved-label" class="issue-resolved-field" hidden>Resolved date<input id="issue-solved" type="date"></label>
 <details class="issue-costs"><summary>Contractor, cost and invoice</summary><div class="issue-dates">
 <label>Contractor<input id="issue-contractor" maxlength="500"></label><label>Contractor contact<input id="issue-contact" maxlength="500"></label>
 <label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label>
 </div>
-<section class="parts-section" aria-label="Parts used">
+<section id="issue-parts-section" class="parts-section" aria-label="Parts used">
 <div class="parts-heading"><h3>Parts used</h3><button id="add-part" class="secondary" type="button">Add part</button></div>
 <div id="issue-parts-list"></div>
 <div class="parts-total"><span>Parts total (GBP)</span><output id="issue-parts-total">£0.00</output></div>
 </section>
-<section class="travel-section" aria-label="Travel charges">
+<section id="issue-travel-section" class="travel-section" aria-label="Travel charges">
 <h3>Travel</h3>
 <p id="issue-route-charge-note" class="trip-charge-note" hidden></p>
 <label class="travel-toggle"><input id="include-travel" type="checkbox">Include van travel charges</label>

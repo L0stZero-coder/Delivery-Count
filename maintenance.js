@@ -17,6 +17,7 @@ let contactStatusTarget = null;
 let savingContactStatus = false;
 let photoUploads = 0;
 let editing;
+let addingUnitFromIssue = false;
 let saving = false;
 let travelSettings = {};
 let travelQuote = null;
@@ -75,6 +76,9 @@ function openIssue(unit = null, issue = null) {
     el('issue-unit-search').value = unit ? unitLabel(unit) : '';
     el('issue-unit-search').readOnly = Boolean(issue);
     el('issue-unit-search').setCustomValidity('');
+    updateIssueUnitLocation(unit);
+    el('issue-add-unit').disabled = Boolean(issue);
+    el('issue-add-unit').title = issue ? 'The unit for an existing issue cannot be changed.' : 'Add a unit without losing this issue draft';
     closeUnitPicker();
     el('issue-priority').value = issue?.priority || 'medium';
     el('issue-contractor').value = issue?.contractor || '';
@@ -1036,7 +1040,14 @@ function openUnit(unit = null) {
     el('unit-dialog').showModal();
 }
 
-el('add-unit').addEventListener('click', () => openUnit());
+el('add-unit').addEventListener('click', () => { addingUnitFromIssue = false; openUnit(); });
+el('issue-add-unit').addEventListener('click', () => {
+    if (saving || savingUnit || editing?.issue) return;
+    addingUnitFromIssue = true;
+    closeUnitPicker();
+    openUnit();
+});
+el('unit-dialog').addEventListener('close', () => { addingUnitFromIssue = false; });
 el('unit-cancel').addEventListener('click', () => el('unit-dialog').close());
 let savingUnit = false;
 el('unit-dialog').addEventListener('cancel', (event) => { if (savingUnit) event.preventDefault(); });
@@ -1044,6 +1055,7 @@ el('unit-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (savingUnit) return;
     savingUnit = true;
+    const returnToIssue = addingUnitFromIssue && !editingUnit;
     const controls = [...el('unit-form').elements];
     controls.forEach((control) => { control.disabled = true; });
     const details = editingUnit ? {...editingUnit.details} : Object.fromEntries(unitFields.map((name) => [name, '']));
@@ -1058,7 +1070,13 @@ el('unit-form').addEventListener('submit', async (event) => {
         const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
         el('unit-dialog').close();
-        try { await loadUnits(); } catch { el('page-message').textContent = 'Unit saved. Refresh to load updated information.'; }
+        try {
+            await loadUnits();
+            if (returnToIssue && el('issue-dialog').open && !editing?.issue) {
+                const unit = units.find(unit => unit.id === result.unit_id);
+                if (unit) chooseUnit(unit);
+            }
+        } catch { el('page-message').textContent = 'Unit saved. Refresh to load updated information.'; }
     } catch (error) {
         el('unit-message').textContent = error.message || 'Could not save unit.';
     } finally {
@@ -1175,6 +1193,12 @@ function unitLabel(unit) {
     return unit.details['Units number'] + ' · ' + (unit.details['Unit name'] || 'Unnamed unit');
 }
 
+function updateIssueUnitLocation(unit) {
+    el('issue-unit-location').textContent = unit
+        ? ['Address line 1','Town / City','Post code'].map(field => unit.details[field]).filter(Boolean).join(', ') || 'Address not added'
+        : 'Search and select the unit for this issue.';
+}
+
 function closeUnitPicker() {
     el('unit-options').hidden = true;
     el('issue-unit-search').setAttribute('aria-expanded', 'false');
@@ -1194,6 +1218,7 @@ function chooseUnit(unit) {
     el('issue-unit-search').value = unitLabel(unit);
     el('issue-unit-search').setCustomValidity('');
     el('issue-unit').textContent = unitLabel(unit);
+    updateIssueUnitLocation(unit);
     closeUnitPicker();
     el('issue-unit-search').focus();
 }
@@ -1230,6 +1255,7 @@ el('issue-unit-search').addEventListener('input', () => {
     editing.unit = null;
     el('issue-unit-search').setCustomValidity('');
     el('issue-unit').textContent = 'Choose a unit to record an issue.';
+    updateIssueUnitLocation(null);
     showUnitOptions();
 });
 el('issue-unit-search').addEventListener('blur', closeUnitPicker);
@@ -1344,12 +1370,23 @@ function updateFinalCost() {
         total += subtotal;
     }
     el('issue-parts-total').textContent = incomplete ? 'Not set' : money.format(total / 100);
+    el('issue-parts-summary').textContent = el('issue-parts-total').textContent;
     const travelPence = travelCost();
     const travelIncomplete = el('include-travel').checked && travelPence == null;
     el('issue-final-cost').textContent = incomplete || travelIncomplete ? 'Not set' : money.format((repair + total + (travelPence || 0) + (editing?.issue?.route_cost_pence || 0)) / 100);
     el('travel-miles').textContent = travelQuote ? tripMiles(travelQuote).toLocaleString('en-GB', {maximumFractionDigits:3}) + ' miles' : 'Not calculated';
     el('travel-charge').textContent = travelPence == null ? 'Not calculated' : money.format(travelPence / 100);
+    el('issue-travel-summary').textContent = travelPence == null ? 'Not calculated'
+        : money.format((travelPence + (editing?.issue?.route_cost_pence || 0)) / 100);
 }
+for (const [button,section,focus] of [
+    ['issue-parts-shortcut','issue-parts-section','.part-name'],
+    ['issue-travel-shortcut','issue-travel-section','#include-travel'],
+]) el(button).addEventListener('click', () => {
+    el('issue-form').querySelector('.issue-costs').open = true;
+    el(section).scrollIntoView({block:'nearest'});
+    el(section).querySelector(focus)?.focus({preventScroll:true});
+});
 el('issue-cost').addEventListener('input', updateFinalCost);
 el('add-part').addEventListener('click', () => { addPartRow(); updateFinalCost(); });
 
