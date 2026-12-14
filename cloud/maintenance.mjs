@@ -82,6 +82,7 @@ export function saveIssue(state,unitId,id,values){
     if(values.parts!==undefined){parts=parseParts(values.parts);partsUsed=parts.map(part=>part.name).join(', ');partsCost=!parts.length || parts.some(part=>part.unit_cost_pence==null)?null:safeTotal(...parts.map(part=>part.quantity*part.unit_cost_pence));}
     else requireValue(partsUsed.length<=2000,'Parts description is too long.');
     const travel=normalizeTravel(values.travel),names=values.assignees ?? (text(values.assigned_to)?[text(values.assigned_to)]:[]),assignments=resolveAssignees(state,names,values.assignee_contact_ids,previous || {});
+    requireValue(travel?.billing_method!=='mileage' || travel.legs.every(leg=>leg.charge_unit_id==null || leg.charge_unit_id===unitId),'Charge standalone travel to this issue’s unit.');
     const extra=Object.fromEntries(['contractor','contractor_contact','invoice_reference'].map(field=>[field,text(values[field])]));requireValue(Object.values(extra).every(value=>value.length<=500),'Contractor and invoice details must be under 500 characters.');
     const charges=id!=null?routeCharges(state,id):[];
     safeTotal(cost,partsCost,travel?.billing_method==='saved_route' && !travel.enabled?0:charges.length?charges.reduce((sum,row)=>sum+row.cost_pence,0):tripCost(travel));

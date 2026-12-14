@@ -401,6 +401,7 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 .travel-leg-table-scroll input[type="checkbox"] { width:16px; height:16px; accent-color:#176c56; cursor:pointer; }
 .trip-leg-charge { display:flex; align-items:center; gap:.4rem; font-size:.75rem; white-space:nowrap; color:#31544e; }
 .trip-leg-charge input[type="checkbox"] { width:16px; height:16px; margin:0; accent-color:#176c56; }
+.journey-charge-unit { width:auto; min-width:150px; max-width:270px; padding:.4rem .6rem; font-size:.75rem; }
 @media(max-width:650px) { .travel-stop-row { flex-wrap:wrap; } .travel-stop-row label { flex-basis:100%; } }
 .travel-stop-row button { flex-shrink:0; min-height:40px; padding:.4rem .65rem; font-size:.8125rem; }
 .travel-postcode { text-transform:uppercase; font-variant-numeric:tabular-nums; }

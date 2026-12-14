@@ -272,6 +272,10 @@ def normalize_trip(value):
         if not isinstance(legs,list) or any(not isinstance(leg,dict) for leg in legs):
             raise ValueError("Calculate all route legs before saving.")
         route = mileage_route(codes,[leg.get("distance_metres") for leg in legs],value.get("rate_per_mile"),[leg.get('charged',True) for leg in legs])
+        for index,leg in enumerate(legs):
+            if leg.get('charge_unit_id') is not None:
+                if type(leg['charge_unit_id']) is not int:raise ValueError('Choose a valid charge unit.')
+                route['legs'][index]['charge_unit_id']=leg['charge_unit_id']
         route.update(driver=driver,trip_date=trip_date,estimated_on=valid_route_date(value.get("estimated_on")))
         return route
     try:

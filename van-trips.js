@@ -16,7 +16,7 @@ const tripPointPickers = {};
 let vanRoute = [];
 let vanManualOrder = false;
 let vanEditingTrip = null;
-const vanLegCharges = new Map();
+const vanLegCharges = new Map(), vanLegUnits = new Map();
 const legChargeKey=(points,index)=>points[index].point_id+'>'+points[index+1].point_id;
 
 function tripSelectedIssues() {
@@ -67,7 +67,7 @@ async function editSavedVanTrip(saved) {
         vanRoute = [result.plan.start,...result.plan.stops].map(point => ({point_id:point.point_id || makeRequestId(),unit_id:point.unit_id ?? null,
             name:point.name,postcode:point.postcode,work_stop:result.plan.groups.some(group => group.unit_id === point.unit_id)}));
         vanManualOrder = true;
-        result.plan.stops.forEach((stop,index)=>vanLegCharges.set(legChargeKey(vanRoute,index),stop.charged!==false));
+        result.plan.stops.forEach((stop,index)=>{vanLegCharges.set(legChargeKey(vanRoute,index),stop.charged!==false);vanLegUnits.set(legChargeKey(vanRoute,index),result.plan.charge_units?.[index] ?? null);});
         syncTripEndpointFields();
         el('trip-driver').value = result.plan.driver;
         el('trip-date').value = result.plan.trip_date;
@@ -215,7 +215,7 @@ function removeTripWork(issueId) {
     else tripMessage('Work removed. Complete the journey setup, then calculate the updated route.');
 }
 function initialiseTripForm() {
-    vanLegCharges.clear();
+    vanLegCharges.clear();vanLegUnits.clear();
     const base = travelSettings.base_postcode || 'TW5 9PR';
     vanRoute = [];
     vanManualOrder = false;
@@ -398,7 +398,7 @@ function renderVanPlan(plan,saved = null) {
         metrics.append(cell);
     }
     const shareVersion = saved ? 'trip-'+saved.id+'-revision-'+(saved.revision || 0) : plan.quote_id ? 'preview-'+plan.quote_id : '';
-    fragment.append(metrics,tripMapPanel(plan,{shareVersion}),textElement('p','Mileage at ' + formatMileageRate(plan.rate_per_mile) + '/mile' + (plan.rate_per_hour != null ? ' + journey time at ' + money.format(Number(plan.rate_per_hour)) + '/hour' : ' · mileage-only saved version') + (plan.charging_method==='incoming_shared_finish' ? '. Each stop pays its incoming leg plus an equal share of the final leg.' : '. This saved version uses the previous outward-and-return charging rule.'),'trip-field-help'));
+    fragment.append(metrics,tripMapPanel(plan,{shareVersion}),textElement('p','Mileage at ' + formatMileageRate(plan.rate_per_mile) + '/mile' + (plan.rate_per_hour != null ? ' + journey time at ' + money.format(Number(plan.rate_per_hour)) + '/hour' : ' · mileage-only saved version') + (plan.has_custom_charge_units ? '. Charges follow the Charge on Unit assignments.' : plan.charging_method==='incoming_shared_finish' ? '. Each stop pays its incoming leg plus an equal share of the final leg.' : '. This saved version uses the previous outward-and-return charging rule.'),'trip-field-help'));
     if (saved) {
         fragment.append(textElement('p','Unit contacts and issue status use current records. Journey costs are from this saved trip version.','saved-stop-note'));
         fragment.append(TripStopDetails.render(TripStopDetails.models(plan,units,contacts)));
@@ -418,12 +418,13 @@ function renderVanPlan(plan,saved = null) {
             const name = textElement('div');
             name.append(textElement('strong',stop.name),textElement('small',(stop.final ? 'FINISH · ' : 'STOP · ') + stop.postcode));
             const chargeLabel=textElement('label','','trip-leg-charge'),check=document.createElement('input');check.type='checkbox';check.checked=stop.charged!==false;check.setAttribute('aria-label','Charge leg '+(index+1)+' to '+stop.name);check.onchange=()=>{vanLegCharges.set(legChargeKey(vanRoute,index),check.checked);vanManualOrder=true;calculateVanTrip();};chargeLabel.append(check,textElement('span','Charge this leg'));
-            header.append(name,chargeLabel,textElement('strong',money.format((stop.total_cost_pence ?? stop.billing.total_cost_pence)/100)));
+            const payer=document.createElement('select');payer.className='journey-charge-unit';payer.setAttribute('aria-label','Charge leg '+(index+1)+' on unit');payer.append(new Option(stop.final?'Share across units':'Automatic allocation',''));for(const unit of [...new Map(tripSelectedIssues().map(({unit})=>[unit.id,unit])).values()])payer.append(new Option(unitLabel(unit),String(unit.id)));payer.value=String(plan.charge_units?.[index] ?? '');payer.disabled=stop.charged===false;payer.onchange=()=>{vanLegUnits.set(legChargeKey(vanRoute,index),payer.value===''?null:Number(payer.value));vanManualOrder=true;calculateVanTrip();};
+            header.append(name,chargeLabel,payer,textElement('strong',money.format((stop.total_cost_pence ?? stop.billing.total_cost_pence)/100)));
             row.append(textElement('span',String(index+1),'trip-stop-index'),header,
                 textElement('p',(stop.final ? 'Final leg from ' : plan.charging_method==='incoming_shared_finish' ? 'Incoming leg from ' : 'Return trip from ') + stop.from_name + ' · ' + stop.billing.total_miles.toLocaleString('en-GB',{maximumFractionDigits:3}) + (stop.charged===false?' miles (not charged)':' chargeable miles'),'trip-stop-rule'),
                 textElement('p','Road leg: ' + plan.actual.legs[index].miles.toLocaleString('en-GB',{maximumFractionDigits:1}) + ' miles · ' + tripDuration(plan.actual_legs[index].duration),'trip-field-help'),
                 textElement('p','Mileage ' + money.format(stop.billing.total_cost_pence/100) + ' · Time ' + money.format((stop.time_cost_pence || 0)/100) + ' (' + TripStopDetails.duration(stop.billing_duration_seconds ?? null) + ')','trip-field-help'));
-            if(plan.charging_method==='incoming_shared_finish')row.append(textElement('p',stop.final && stop.finish_shared_between
+            if(plan.charging_method==='incoming_shared_finish')row.append(textElement('p',plan.charge_units?.[index]!=null ? 'This leg is charged to '+(plan.groups.find(group=>group.unit_id===plan.charge_units[index])?.name || 'the selected unit')+'.' : stop.final && stop.finish_shared_between
                 ? money.format(stop.incoming_cost_pence/100)+' final leg shared equally across '+stop.finish_shared_between+' visited stops; included above.'
                 : !stop.final ? 'Plus final-leg share '+money.format((stop.finish_share_cost_pence || 0)/100)+' · divided equally by stop.' : 'No middle stops: final leg charged to this destination.','trip-field-help'));
             const allocations = textElement('div','','trip-allocations');
@@ -501,7 +502,7 @@ async function calculateVanTrip() {
             start_unit_id:tripPointUnits.start?.id ?? null,
             finish_name:el('trip-finish-name').value,finish_postcode:el('trip-finish-postcode').value,finish_unit_id:tripPointUnits.finish?.id ?? null,
             route_points:vanRoute.map(({point_id,unit_id,name,postcode}) => ({point_id,unit_id,name,postcode})),optimise_order:!vanManualOrder,
-            ...(vanManualOrder?{charged_legs:vanRoute.slice(1).map((point,index)=>vanLegCharges.get(legChargeKey(vanRoute,index))!==false)}:{}),
+            ...(vanManualOrder?{charged_legs:vanRoute.slice(1).map((point,index)=>vanLegCharges.get(legChargeKey(vanRoute,index))!==false),charge_units:vanRoute.slice(1).map((point,index)=>vanLegUnits.get(legChargeKey(vanRoute,index)) ?? null)}:{}),
             ...(vanEditingTrip ? {edit_trip_id:vanEditingTrip.id,edit_revision:vanEditingTrip.revision} : {}),
         },vanRequest.signal);
         while (generation === vanGeneration && view === 'trips' && vanMode === 'plan') {
@@ -666,11 +667,12 @@ el('trip-export').addEventListener('click',() => {
     const plan = vanPreview;
     const rows = [plan.start,...plan.stops].flatMap((stop,index) => ((stop.allocations || []).length ? stop.allocations : [{issue_id:index === 0 ? 'Starting point' : 'Route stop',cost_pence:stop.total_cost_pence ?? stop.billing?.total_cost_pence ?? 0}]).map(allocation => [
         index,stop.name,stop.postcode,stop.from_name || stop.name,stop.from_postcode || stop.postcode,index === 0 ? 'Starting point — no incoming charge' : plan.charging_method==='incoming_shared_finish' ? stop.final && stop.finish_shared_between ? 'Final leg shared across visited stops' : stop.final ? 'Final leg' : 'Incoming leg plus equal final-leg share' : stop.final ? 'Final leg' : 'Return to previous stop',
-        stop.billing?.total_miles || 0,plan.rate_per_mile,((stop.total_cost_pence ?? stop.billing?.total_cost_pence ?? 0)/100).toFixed(2),allocation.issue_id,(allocation.cost_pence/100).toFixed(2),
+        stop.charge_components?stop.charge_components.reduce((sum,part)=>sum+part.miles,0):stop.billing?.total_miles || 0,plan.rate_per_mile,((stop.total_cost_pence ?? stop.billing?.total_cost_pence ?? 0)/100).toFixed(2),allocation.issue_id,(allocation.cost_pence/100).toFixed(2),
         vanMode === 'plan' ? el('trip-driver').value : plan.driver,vanMode === 'plan' ? el('trip-date').value : plan.trip_date,
-        (stop.billing?.total_cost_pence || 0)/100,stop.billing_duration_seconds == null ? '' : stop.billing_duration_seconds/3600,plan.rate_per_hour || '0',(stop.time_cost_pence || 0)/100,
+        (stop.assigned_mileage_cost_pence ?? stop.billing?.total_cost_pence ?? 0)/100,(stop.assigned_duration_seconds ?? stop.billing_duration_seconds) == null ? '' : (stop.assigned_duration_seconds ?? stop.billing_duration_seconds)/3600,plan.rate_per_hour || '0',(stop.assigned_time_cost_pence ?? stop.time_cost_pence ?? 0)/100,
         (stop.finish_share_cost_pence || 0)/100,(stop.finish_share_mileage_cost_pence || 0)/100,(stop.finish_share_time_cost_pence || 0)/100,
+        (stop.charge_components || []).map(part=>'Leg '+(part.leg_index+1)+': '+part.from_postcode+' to '+part.to_postcode+(part.shared?' (shared)':'')).join('; '),
     ]));
-    downloadCsv('van-trip.csv',['Stop','Destination','Postcode','From','From postcode','Charge basis','Billable miles','GBP per mile','Unit charge GBP','Issue','Issue share GBP','Driver','Travel date','Mileage charge GBP','Billable journey hours','GBP per hour','Journey time charge GBP','Final leg share GBP','Final leg mileage share GBP','Final leg time share GBP'],rows);
+    downloadCsv('van-trip.csv',['Stop','Destination','Postcode','From','From postcode','Charge basis','Billable miles','GBP per mile','Unit charge GBP','Issue','Issue share GBP','Driver','Travel date','Mileage charge GBP','Billable journey hours','GBP per hour','Journey time charge GBP','Final leg share GBP','Final leg mileage share GBP','Final leg time share GBP','Assigned legs'],rows);
 });
 updateTripSelection();

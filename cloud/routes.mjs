@@ -42,7 +42,34 @@ export function prepareRoute(state,values){
     if(values.route_points!==undefined){nodes=selectedRoute(state,values.route_points,groups);optimise=values.optimise_order ?? false;requireValue(typeof optimise==='boolean','Choose a valid route order.');}
     else{const start=endpoint(state,values,'start'),finish=endpoint(state,values,'finish'),heldFinish=groups.find(group=>group.unit_id===finish.unit_id),heldStart=groups.find(group=>group.unit_id===start.unit_id && group!==heldFinish);start.issues=heldStart?.issues || [];finish.issues=heldFinish?.issues || [];nodes=[start,...groups.filter(group=>group!==heldFinish && group!==heldStart),finish];optimise=true;}
     requireValue(values.charged_legs===undefined || Array.isArray(values.charged_legs) && values.charged_legs.length===nodes.length-1 && values.charged_legs.every(value=>typeof value==='boolean'),'Choose valid route-leg charges.');
-    return {groups,rate,hourly,preference,nodes,optimise,draft,chargedLegs:values.charged_legs ?? null,...(edited?{edit_trip_id:edited.id,edit_revision:edited.revision}:{})};
+    requireValue(values.charge_units===undefined || Array.isArray(values.charge_units) && values.charge_units.length===nodes.length-1 && values.charge_units.every(id=>id===null || Number.isInteger(id) && groups.some(group=>group.unit_id===id)),'Charge each leg to a selected unit or use automatic allocation.');
+    return {groups,rate,hourly,preference,nodes,optimise,draft,chargedLegs:values.charged_legs ?? null,chargeUnits:values.charge_units ?? null,...(edited?{edit_trip_id:edited.id,edit_revision:edited.revision}:{})};
+}
+export function assignChargeUnits(plan,chargeUnits){
+    plan.charge_units=chargeUnits || plan.stops.map(()=>null);
+    if(!plan.charge_units.some(id=>id!==null))return plan;
+    plan.has_custom_charge_units=true;
+    const recipients=[plan.start,...plan.stops],visited=plan.stops.slice(0,-1),issueIds=new Map(recipients.map(stop=>[stop,(stop.allocations || []).map(part=>part.issue_id)]));
+    for(const stop of recipients)Object.assign(stop,{charge_components:[],assigned_mileage_cost_pence:0,assigned_time_cost_pence:0,assigned_duration_seconds:0,total_cost_pence:0,finish_share_cost_pence:0,finish_share_mileage_cost_pence:0,finish_share_time_cost_pence:0});
+    const add=(recipient,index,mileage,time,seconds,miles,shared)=>{
+        const leg=plan.stops[index],cost=safeTotal(mileage,time);
+        recipient.charge_components.push({leg_index:index,from_name:leg.from_name,to_name:leg.name,from_postcode:leg.from_postcode,to_postcode:leg.postcode,shared,final:leg.final,mileage_cost_pence:mileage,time_cost_pence:time,duration_seconds:seconds,miles,total_cost_pence:cost});
+        recipient.assigned_mileage_cost_pence=safeTotal(recipient.assigned_mileage_cost_pence,mileage);recipient.assigned_time_cost_pence=safeTotal(recipient.assigned_time_cost_pence,time);recipient.assigned_duration_seconds+=seconds;recipient.total_cost_pence=safeTotal(recipient.total_cost_pence,cost);
+        if(shared){recipient.finish_share_cost_pence=cost;recipient.finish_share_mileage_cost_pence=mileage;recipient.finish_share_time_cost_pence=time;}
+    };
+    plan.stops.forEach((leg,index)=>{
+        const target=plan.charge_units[index];
+        if(target!==null){const recipient=recipients.filter(stop=>stop.unit_id===target).at(-1);requireValue(recipient,'The charge unit is no longer in this journey.');add(recipient,index,leg.billing.total_cost_pence,leg.time_cost_pence,leg.billing_duration_seconds,leg.charged?leg.billing.total_miles:0,false);}
+        else if(leg.final && visited.length){const indices=visited.map((_,i)=>i),totals=splitPence(leg.incoming_cost_pence,indices),mileage=splitPence(leg.billing.total_cost_pence,indices);visited.forEach((stop,i)=>add(stop,index,mileage[i].cost_pence,totals[i].cost_pence-mileage[i].cost_pence,leg.billing_duration_seconds/visited.length,leg.charged?leg.billing.total_miles/visited.length:0,true));}
+        else add(leg,index,leg.billing.total_cost_pence,leg.time_cost_pence,leg.billing_duration_seconds,leg.charged?leg.billing.total_miles:0,false);
+        leg.charge_unit_id=target;
+    });
+    for(const stop of recipients){stop.allocations=splitPence(stop.total_cost_pence,issueIds.get(stop));stop.unallocated_pence=stop.allocations.length?0:stop.total_cost_pence;}
+    plan.finish_shared_between=plan.charge_units.at(-1)===null?visited.length:0;
+    for(const stop of recipients)stop.finish_shared_between=plan.finish_shared_between;
+    plan.unit_charges=plan.groups.map(group=>recipients.filter(stop=>stop.unit_id===group.unit_id).at(-1)).map(stop=>({unit_id:stop.unit_id,name:stop.name,total_cost_pence:stop.total_cost_pence,mileage_cost_pence:stop.assigned_mileage_cost_pence,time_cost_pence:stop.assigned_time_cost_pence,duration_seconds:stop.assigned_duration_seconds,components:stop.charge_components}));
+    requireValue(safeTotal(...recipients.map(stop=>stop.total_cost_pence))===plan.total_cost_pence,'Journey charge allocations do not balance.');
+    return plan;
 }
 export async function calculateRoute(prepared,routing,progress=()=>{}){
     const {groups,rate,hourly,preference,nodes,optimise,chargedLegs}=clone(prepared),codes=[...new Set(nodes.map(node=>node.postcode))],{matrix,vehicle}=await routing.matrix(codes,preference,progress);
@@ -75,6 +102,7 @@ export async function calculateRoute(prepared,routing,progress=()=>{}){
     if(visited.length){finalStop.total_cost_pence=0;finalStop.unallocated_pence=0;finalStop.allocations=splitPence(0,finalStop.allocations.map(part=>part.issue_id));}
     const actual=mileageRoute([start.postcode,...stops.map(stop=>stop.postcode)],actual_legs.map(leg=>leg.distance),rate,actual_legs.map(leg=>leg.charged));
     const plan={charged_legs:actual_legs.map(leg=>leg.charged),charging_method:'incoming_shared_finish',finish_shared_between:visited.length,draft:Boolean(prepared.draft),start,finish,stops,groups,actual,actual_legs,route_points:[start,...ordered],order_mode:optimise?'optimised':'manual',duration_seconds:actual_legs.reduce((sum,leg)=>sum+leg.duration,0),exact_order:exact,preference,rate_per_mile:rate,rate_per_hour:hourly,vehicle,mileage_cost_pence:safeTotal(...stops.map(stop=>stop.billing.total_cost_pence)),time_cost_pence:safeTotal(...stops.map(stop=>stop.time_cost_pence)),billable_duration_seconds:stops.reduce((sum,stop)=>sum+stop.billing_duration_seconds,0),total_cost_pence:safeTotal(...stops.map(stop=>stop.total_cost_pence)),billable_miles:Math.round(stops.reduce((sum,stop)=>sum+(stop.charged?stop.billing.total_miles:0),0)*1000)/1000,finishing_stop_cost_pence:finalStop.incoming_cost_pence,...(prepared.edit_trip_id!=null?{edit_trip_id:prepared.edit_trip_id,edit_revision:prepared.edit_revision}:{})};
+    assignChargeUnits(plan,prepared.chargeUnits);
     try{plan.map=await routing.map([start,...stops],preference);}catch{plan.map={unavailable:true};}return plan;
 }
 export function storeQuote(state,plan){const id=crypto.randomUUID();state.set('maintenance_route_quotes',id,{id,payload:plan,expires:new Date(Date.now()+4*3600000).toISOString()});return {quote_id:id,...plan};}

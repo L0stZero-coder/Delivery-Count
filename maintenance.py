@@ -380,6 +380,8 @@ def save_issue(database, unit_id, issue_id, values):
     if not re.sub(r"(?m)^\s*\d+\.\s*", "", description).strip():
         raise ValueError("Describe at least one issue.")
     trip = travel.normalize_trip(values.get("travel"))
+    if trip and trip.get('billing_method')=='mileage' and any(leg.get('charge_unit_id') not in (None,unit_id) for leg in trip['legs']):
+        raise ValueError('Charge standalone travel to this issue’s unit.')
     if not issue_id and (parts_cost or 0) + (cost_pence or 0) + travel.trip_cost(trip) > 9007199254740991:
         raise ValueError("The final cost is too large.")
     trip_json = json.dumps(trip) if trip else None

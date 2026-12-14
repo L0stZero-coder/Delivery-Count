@@ -36,7 +36,7 @@
                 miles:stop.billing?.total_miles || 0,mileage:stop.billing?.total_cost_pence || 0,rate:plan.rate_per_mile,
                 seconds,outboundSeconds:index ? plan.actual_legs?.[index-1]?.duration ?? null : 0,returnSeconds:stop.return_duration_seconds ?? null,
                 hourly:plan.rate_per_hour ?? '0',timeCost:stop.time_cost_pence || 0,
-                chargingMethod:plan.charging_method,finishSharedBetween:stop.finish_shared_between || 0,finishShare:stop.finish_share_cost_pence || 0,
+                chargeComponents:stop.charge_components,chargingMethod:plan.charging_method,finishSharedBetween:stop.finish_shared_between || 0,finishShare:stop.finish_share_cost_pence || 0,
                 finishShareMileage:stop.finish_share_mileage_cost_pence || 0,finishShareTime:stop.finish_share_time_cost_pence || 0,
                 total:stop.total_cost_pence ?? stop.billing?.total_cost_pence ?? 0,legacy:plan.rate_per_hour==null,issues};
         });
@@ -79,6 +79,12 @@
                 row.append(metric,unit,total);return row;
             }
             const shared=record.chargingMethod==='incoming_shared_finish',distributed=shared && record.final && record.finishSharedBetween>0;
+            if(record.chargeComponents){for(const part of record.chargeComponents){
+                const help=part.from_postcode+' → '+part.to_postcode+(part.shared?' · Shared leg':'');
+                band.append(costRow('Leg '+(part.leg_index+1)+' mileage',part.miles.toLocaleString('en-GB',{maximumFractionDigits:3})+' miles','Charge per mile',currency.format(Number(record.rate)),part.mileage_cost_pence,help));
+                band.append(costRow('Leg '+(part.leg_index+1)+' driving time',duration(part.duration_seconds),'Charge per hour',currency.format(Number(record.hourly)),part.time_cost_pence,help));
+            }if(!record.chargeComponents.length)band.append(node('p','No journey legs are charged to this unit.','stop-leg-times'));}
+            else {
             const scope=record.initial?'No incoming leg':record.final?'Final leg · one way':shared?'Incoming leg · one way':'Outward + return';
             band.append(costRow('Total distance',record.miles.toLocaleString('en-GB',{maximumFractionDigits:3})+' miles','Charge per mile',currency.format(Number(record.rate)),record.mileage,scope));
             band.append(costRow('Journey time',duration(record.seconds),'Charge per hour',currency.format(Number(record.hourly)),record.timeCost,
@@ -87,7 +93,8 @@
             if(distributed)band.append(node('p',amount(record.mileage+record.timeCost)+' final-leg charge shared equally across '+record.finishSharedBetween+' visited stops. Included in their subtotals.','stop-leg-times'));
             if(!record.initial)band.append(node('p',(shared?'Incoming: ':'Outward: ')+duration(record.outboundSeconds)+(record.final?' · Final leg':shared?'':' · Return: '+duration(record.returnSeconds)),'stop-leg-times'));
             if(record.seconds==null)band.append(node('p','Return-leg time was not stored for this older trip. Edit and recalculate to include hourly charges.','stop-legacy-note'));
-            const subtotal=node('div','','stop-subtotal');subtotal.append(node('div',distributed ? 'Final leg allocated to visited stops' : record.issues.length ? record.issues.length+' selected '+(record.issues.length===1?'issue':'issues')+' · '+(record.issues.length>1?'shared equally':'allocated below') : record.initial?'Starting point · no incoming charge':'Charge retained against this destination'),node('span','STOP SUBTOTAL'),node('strong',amount(record.total)));
+            }
+            const subtotal=node('div','','stop-subtotal');subtotal.append(node('div',record.chargeComponents ? 'Charges assigned from selected journey legs' : distributed ? 'Final leg allocated to visited stops' : record.issues.length ? record.issues.length+' selected '+(record.issues.length===1?'issue':'issues')+' · '+(record.issues.length>1?'shared equally':'allocated below') : record.initial?'Starting point · no incoming charge':'Charge retained against this destination'),node('span','STOP SUBTOTAL'),node('strong',amount(record.total)));
             band.append(subtotal);work.append(band);
             const issues=node('section','','stop-work-orders');issues.append(node('h5','SELECTED WORK'+(record.issues.length?' · '+record.issues.length:'')));
             for(const issue of record.issues) {

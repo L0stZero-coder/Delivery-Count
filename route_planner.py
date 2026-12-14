@@ -384,6 +384,44 @@ def draft_selection(database, values):
     return [endpoint(database,{'point_unit_id':value},'point') | {'issues':[]} for value in dict.fromkeys(ids)]
 
 
+def assign_charge_units(plan, charge_units):
+    plan['charge_units'] = charge_units if charge_units is not None else [None]*len(plan['stops'])
+    if not any(value is not None for value in plan['charge_units']):return plan
+    plan['has_custom_charge_units'] = True
+    recipients, visited = [plan['start'],*plan['stops']], plan['stops'][:-1]
+    issue_ids = [[part['issue_id'] for part in stop.get('allocations',[])] for stop in recipients]
+    for stop in recipients:
+        stop.update(charge_components=[],assigned_mileage_cost_pence=0,assigned_time_cost_pence=0,assigned_duration_seconds=0,total_cost_pence=0,finish_share_cost_pence=0,finish_share_mileage_cost_pence=0,finish_share_time_cost_pence=0)
+    def add(recipient,index,mileage,time_cost,seconds,miles,shared):
+        leg=plan['stops'][index];cost=mileage+time_cost
+        recipient['charge_components'].append(dict(leg_index=index,from_name=leg['from_name'],to_name=leg['name'],from_postcode=leg['from_postcode'],to_postcode=leg['postcode'],shared=shared,final=leg['final'],mileage_cost_pence=mileage,time_cost_pence=time_cost,duration_seconds=seconds,miles=miles,total_cost_pence=cost))
+        recipient['assigned_mileage_cost_pence']+=mileage
+        recipient['assigned_time_cost_pence']+=time_cost
+        recipient['assigned_duration_seconds']+=seconds
+        recipient['total_cost_pence']+=cost
+        if shared:recipient.update(finish_share_cost_pence=cost,finish_share_mileage_cost_pence=mileage,finish_share_time_cost_pence=time_cost)
+    for index,leg in enumerate(plan['stops']):
+        target=plan['charge_units'][index]
+        if target is not None:
+            recipient=next((stop for stop in reversed(recipients) if stop.get('unit_id')==target),None)
+            if recipient is None:raise ValueError('The charge unit is no longer in this journey.')
+            add(recipient,index,leg['billing']['total_cost_pence'],leg['time_cost_pence'],leg['billing_duration_seconds'],leg['billing']['total_miles'] if leg['charged'] else 0,False)
+        elif leg['final'] and visited:
+            totals=split_pence(leg['incoming_cost_pence'],range(len(visited)));mileage=split_pence(leg['billing']['total_cost_pence'],range(len(visited)))
+            for i,stop in enumerate(visited):add(stop,index,mileage[i]['cost_pence'],totals[i]['cost_pence']-mileage[i]['cost_pence'],leg['billing_duration_seconds']/len(visited),leg['billing']['total_miles']/len(visited) if leg['charged'] else 0,True)
+        else:add(leg,index,leg['billing']['total_cost_pence'],leg['time_cost_pence'],leg['billing_duration_seconds'],leg['billing']['total_miles'] if leg['charged'] else 0,False)
+        leg['charge_unit_id']=target
+    for index,stop in enumerate(recipients):
+        stop['allocations']=split_pence(stop['total_cost_pence'],issue_ids[index])
+        stop['unallocated_pence']=0 if stop['allocations'] else stop['total_cost_pence']
+    plan['finish_shared_between']=len(visited) if plan['charge_units'][-1] is None else 0
+    for stop in recipients:stop['finish_shared_between']=plan['finish_shared_between']
+    selected=[next(stop for stop in reversed(recipients) if stop.get('unit_id')==group['unit_id']) for group in plan['groups']]
+    plan['unit_charges']=[dict(unit_id=stop['unit_id'],name=stop['name'],total_cost_pence=stop['total_cost_pence'],mileage_cost_pence=stop['assigned_mileage_cost_pence'],time_cost_pence=stop['assigned_time_cost_pence'],duration_seconds=stop['assigned_duration_seconds'],components=stop['charge_components']) for stop in selected]
+    if sum(stop['total_cost_pence'] for stop in recipients)!=plan['total_cost_pence']:raise ValueError('Journey charge allocations do not balance.')
+    return plan
+
+
 def quote(database, values, progress=lambda message: None):
     editing = editing_trip(database,values)
     groups = draft_selection(database,values) if 'draft_unit_ids' in values else selection(database,values.get('issue_ids'),original_issue_ids(editing))
@@ -412,6 +450,9 @@ def quote(database, values, progress=lambda message: None):
     charged_legs=values.get('charged_legs')
     if charged_legs is not None and (not isinstance(charged_legs,list) or len(charged_legs)!=len(intermediate)+1 or any(type(value) is not bool for value in charged_legs)):
         raise ValueError('Choose valid route-leg charges.')
+    charge_units=values.get('charge_units')
+    if charge_units is not None and (not isinstance(charge_units,list) or len(charge_units)!=len(intermediate)+1 or any(value is not None and (type(value) is not int or not any(group['unit_id']==value for group in groups)) for value in charge_units)):
+        raise ValueError('Charge each leg to a selected unit or use automatic allocation.')
     codes = list(dict.fromkeys([start['postcode'],*[group['postcode'] for group in intermediate],finish['postcode']]))
     matrix, vehicle = road_matrix(codes,preference,progress)
     # Different units can share a postcode; give each stop its own optimisation node.
@@ -474,6 +515,7 @@ def quote(database, values, progress=lambda message: None):
                'total_cost_pence':sum(stop['total_cost_pence'] for stop in stops),
                'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops if stop['charged'])),
                'finishing_stop_cost_pence':final_stop['incoming_cost_pence']}
+    assign_charge_units(payload,charge_units)
     if editing:
         payload.update(edit_trip_id=editing['id'],edit_revision=editing['revision'])
     try:

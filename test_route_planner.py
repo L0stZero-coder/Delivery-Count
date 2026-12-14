@@ -192,6 +192,23 @@ class RoutePlannerTests(unittest.TestCase):
             if invalid is None:continue
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):self.quote(charged_legs=invalid)
 
+    def test_explicit_leg_charge_units_reallocate_mileage_and_time_and_persist_in_trip_edits(self):
+        plan=self.quote(rate_per_hour='10',charge_units=[173,None,None])
+        self.assertEqual(plan['total_cost_pence'],4000)
+        self.assertEqual([unit['total_cost_pence'] for unit in plan['unit_charges']],[1000,3000])
+        self.assertEqual([part['cost_pence'] for part in plan['stops'][0]['allocations']],[500,500])
+        trip=self.save(plan)
+        self.assertEqual(planner.edit_quote(self.database,trip,0)['charge_units'],[173,None,None])
+        revised=self.quote(rate_per_hour='10',edit_trip_id=trip,edit_revision=0,charge_units=[172,172,172])
+        self.assertEqual([unit['total_cost_pence'] for unit in revised['unit_charges']],[4000,0])
+        self.assertEqual(revised['finish_shared_between'],0)
+        self.save(revised)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],2000)
+        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],0)
+        self.assertEqual(sum(issue['route_cost_pence'] for issue in self.records().values()),4000)
+        for invalid in ([999,None,None],[True,None,None],[172]):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):self.quote(charge_units=invalid)
+
     def test_existing_van_trip_is_not_added_to_standalone_travel_and_toggle_is_persistent(self):
         route=planner.travel.mileage_route([BASE,A,BASE],[1609.344,1609.344],'.50')
         route.update(driver='Alex',trip_date=date.today().isoformat())

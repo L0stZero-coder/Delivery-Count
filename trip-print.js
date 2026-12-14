@@ -33,7 +33,8 @@ try {
         metrics.append(item);
     }
     sheet.append(metrics);
-    if(plan.charging_method==='incoming_shared_finish')sheet.append(textElement('p','Each visited stop pays for its incoming leg. The final leg to the finishing point is split equally across visited stops, then each stop’s total is shared between its selected issues.','print-note'));
+    if(plan.has_custom_charge_units)sheet.append(textElement('p','Journey charges follow the saved Charge on Unit assignments. Each unit’s assigned total is shared between its selected issues.','print-note'));
+    else if(plan.charging_method==='incoming_shared_finish')sheet.append(textElement('p','Each visited stop pays for its incoming leg. The final leg to the finishing point is split equally across visited stops, then each stop’s total is shared between its selected issues.','print-note'));
     let ready = false;
     const timeout = setTimeout(() => {
         if (ready) return;

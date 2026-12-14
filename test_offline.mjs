@@ -11,7 +11,7 @@ import {Service} from './cloud/service.mjs';
 import {changes,snapshot,applyChanges,version} from './cloud/offline-sync.mjs';
 import {OfflineStore,startOffline} from './cloud/offline-local.mjs';
 import * as routes from './cloud/routes.mjs';
-import {today} from './cloud/core.mjs';
+import {today,mileageRoute} from './cloud/core.mjs';
 
 const actor={username:'admin',section:'unit_maintenance'};
 const row=(collection,id,data)=>({collection,record_id:String(id),data:{...data,id}});
@@ -29,6 +29,17 @@ test('new offline IDs cannot collide with simultaneous cloud records, including 
     const trip=state.rows('maintenance_route_trips')[0];assert.equal(trip.payload.rate_per_hour,'10');assert.equal(trip.payload.groups[0].issues[0].id,2);assert.equal(trip.payload.stops[0].allocations[0].issue_id,2);
     assert.equal(state.rows('maintenance_route_charges')[0].issue,2);assert.equal(state.rows('maintenance_issues').length,2);
     assert.deepEqual(await applyChanges(cloud,fileStub,input,'admin'),result);assert.equal((await cloud.read(['maintenance_route_charges'],s=>s.rows('maintenance_route_charges'))).length,1);
+});
+test('offline unit charge assignments are remapped together with their selected units and issue travel',async()=>{
+    const freshUnit=row('maintenance_units',2,{unit_key:'offline-new',details:{'Units number':'B','Unit name':'Offline unit','Post code':'UB2 4BD'},revision:0}),freshIssue=issue(2);freshIssue.data.unit=2;freshIssue.data.travel={...mileageRoute(['TW5 9PR','UB2 4BD','TW5 9PR'],[1609.344,1609.344],'0.50'),driver:'Alex',trip_date:today()};for(const leg of freshIssue.data.travel.legs)leg.charge_unit_id=2;
+    const offline=new MemoryStore([unit,freshUnit,freshIssue]);
+    const routing={async matrix(codes){return {matrix:codes.map((a,i)=>codes.map((b,j)=>({distance:i===j?0:1609.344,duration:i===j?0:3600}))),vehicle:{}};},async map(){return {unavailable:true};}};
+    await offline.write('trip',async state=>{const plan=routes.storeQuote(state,await routes.calculateRoute(routes.prepareRoute(state,{issue_ids:[2],charge_units:[2,2],start_name:'Depot',start_postcode:'TW5 9PR',finish_name:'Depot',finish_postcode:'TW5 9PR'}),routing));routes.saveTrip(state,{quote_id:plan.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()});});
+    const cloudUnit=row('maintenance_units',2,{unit_key:'cloud-existing',details:{},revision:0}),cloud=new MemoryStore([unit,cloudUnit,issue(2)]);
+    const result=await applyChanges(cloud,fileStub,bundle([unit],offline.rows),'admin');assert.equal(result.saved,true);
+    const mappedUnit=result.mapping['maintenance_units:2'],mappedIssue=result.mapping['maintenance_issues:2'];assert.notEqual(mappedUnit,2);
+    const state=await cloud.read(['maintenance_issues','maintenance_route_trips'],state=>state),plan=state.rows('maintenance_route_trips')[0].payload;
+    assert.deepEqual(plan.charge_units,[mappedUnit,mappedUnit]);assert.equal(plan.stops[0].charge_unit_id,mappedUnit);assert.equal(plan.unit_charges[0].unit_id,mappedUnit);assert.equal(state.get('maintenance_issues',mappedIssue).travel.legs[0].charge_unit_id,mappedUnit);
 });
 test('conflicting edits are preserved until an administrator explicitly chooses a version',async()=>{
     const original=issue(1),local=structuredClone(original),remote=structuredClone(original);local.data.description='Offline repair';local.data.revision++;remote.data.description='Cloud repair';remote.data.revision++;

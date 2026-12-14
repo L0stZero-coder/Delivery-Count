@@ -30,7 +30,7 @@ let snapshotDay;
 let refreshing = false;
 let view = 'repairs';
 let repairFocus = new Set();
-let repairOrder = 'attention';
+let repairOrder = 'priority';
 let resolvedOrder = 'recent';
 let unitFocus = new Set();
 let unitOrder = 'number';
@@ -585,6 +585,7 @@ for (const button of document.querySelectorAll('[data-unit-focus]')) {
 el('unit-directory-sort').addEventListener('change', () => { unitOrder = el('unit-directory-sort').value; renderUnits(); });
 el('resolved-sort').addEventListener('change', () => { resolvedOrder = el('resolved-sort').value; renderUnits(); });
 
+function repairPriority(issue) { return ({urgent:0,high:1,medium:2,low:3})[issue.priority] ?? 2; }
 function repairAttention(issue) {
     if (isOverdue(issue)) return 0;
     if (issue.planned_date === todayIso()) return 1;
@@ -649,6 +650,7 @@ function renderRepairs(resolved) {
     const sorted = [...groups.values()].sort((a,b) => {
         if (resolved) return (resolvedOrder === 'recent' ? latestResolution(b).localeCompare(latestResolution(a)) : 0) || nameOrder(a,b);
         if (repairOrder === 'unit') return nameOrder(a,b);
+        if (repairOrder === 'priority') {const rank=Math.min(...a.issues.map(repairPriority))-Math.min(...b.issues.map(repairPriority));if(rank)return rank;}
         if (repairOrder === 'attention') {
             const attention = Math.min(...a.issues.map(repairAttention)) - Math.min(...b.issues.map(repairAttention));
             if (attention) return attention;
@@ -709,7 +711,7 @@ function renderRepairs(resolved) {
         const list = textElement('div', '', 'repair-issues');
         if (!resolved) list.append(plannedUnitInformation(unit));
         issues.sort((a,b) => resolved ? b.solved_date.localeCompare(a.solved_date) || b.id-a.id
-            : (repairOrder === 'attention' ? repairAttention(a)-repairAttention(b) : 0)
+            : (repairOrder === 'priority' ? repairPriority(a)-repairPriority(b) : repairOrder === 'attention' ? repairAttention(a)-repairAttention(b) : 0)
                 || (a.planned_date || '9999').localeCompare(b.planned_date || '9999') || b.id-a.id);
         for (const issue of issues) {
             const row = textElement('article', '', 'repair-issue');
@@ -1501,14 +1503,23 @@ function formatDrivingTime(seconds) {
     const minutes = Math.round(seconds / 60);
     return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2,'0') + 'm (' + (seconds / 3600).toFixed(3) + ' h)';
 }
+function journeyPostcodeLabel(value,unitId) {
+    const key = code => String(code || '').replace(/\s+/g,'').toUpperCase();
+    const matches = unitId != null ? units.filter(unit => unit.id === unitId)
+        : units.filter(unit => key(unit.details['Post code']) === key(value));
+    const numbers = [...new Set(matches.map(unit => String(unit.details['Units number'] || '').trim()).filter(Boolean))];
+    return numbers.length ? value + ' · ' + (numbers.length === 1 ? 'Unit ' : 'Units ') + numbers.join(', ') : value;
+}
 function routeTable(trip,editable=false) {
     const scroll = textElement('div','','travel-leg-table-scroll');
     const table = document.createElement('table');
+    const chargeUnits=editable ? [...new Map((window.MultiIssue?.hasMultiple()?window.MultiIssue.drafts().map(draft=>draft.editing.unit):[editing?.unit]).filter(Boolean).map(unit=>[unit.id,unit])).values()] : [];
+    const showUnits=editable || trip.legs.some(leg=>leg.charge_unit_id!=null);
     const timed = trip.legs.length > 0 && trip.legs.every(leg => Number.isFinite(leg.duration) && leg.duration >= 0);
     table.append(textElement('caption','Route charges · ' + formatMileageRate(trip.rate_per_mile) + '/mile'));
     const head = document.createElement('thead');
     const headers = document.createElement('tr');
-    for (const title of [...(editable?['Charge']:[]),'From','To','Miles',...(timed ? ['Driving time'] : []),'Mileage charge']) {
+    for (const title of [...(editable?['Charge']:[]),'From','To','Miles',...(showUnits?['Charge on Unit']:[]),...(timed ? ['Driving time'] : []),'Mileage charge']) {
         const th = textElement('th',title);
         th.scope = 'col';
         headers.append(th);
@@ -1518,15 +1529,28 @@ function routeTable(trip,editable=false) {
     const body = document.createElement('tbody');
     trip.legs.forEach((leg,index) => {
         const row = document.createElement('tr');
+        const from = journeyPostcodeLabel(leg.from_postcode,leg.from_unit_id), to = journeyPostcodeLabel(leg.to_postcode,leg.to_unit_id);
         if(leg.charged===false)row.classList.add('travel-leg-excluded');
-        if(editable){const cell=document.createElement('td'),check=document.createElement('input');check.type='checkbox';check.checked=leg.charged!==false;check.setAttribute('aria-label','Charge leg '+(index+1)+': '+leg.from_postcode+' to '+leg.to_postcode);check.onchange=()=>{if(window.MultiIssue?.hasMultiple()){window.BatchJourney.setLegCharged(index,check.checked);return;}leg.charged=check.checked;leg.full_cost_pence ??= leg.cost_pence;leg.cost_pence=check.checked?leg.full_cost_pence:0;trip.total_cost_pence=trip.legs.reduce((sum,item)=>sum+item.cost_pence,0);renderTravelBreakdown();updateFinalCost();window.MultiIssue?.stash();};cell.append(check);row.append(cell);}
-        for (const value of [leg.from_postcode,leg.to_postcode,leg.miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}),...(timed ? [formatDrivingTime(leg.duration)] : []),money.format(leg.cost_pence/100)]) row.append(textElement('td',value));
+        if(editable){const cell=document.createElement('td'),check=document.createElement('input');check.type='checkbox';check.checked=leg.charged!==false;check.setAttribute('aria-label','Charge leg '+(index+1)+': '+from+' to '+to);check.onchange=()=>{if(window.MultiIssue?.hasMultiple()){window.BatchJourney.setLegCharged(index,check.checked);return;}leg.charged=check.checked;leg.full_cost_pence ??= leg.cost_pence;leg.cost_pence=check.checked?leg.full_cost_pence:0;trip.total_cost_pence=trip.legs.reduce((sum,item)=>sum+item.cost_pence,0);renderTravelBreakdown();updateFinalCost();window.MultiIssue?.stash();};cell.append(check);row.append(cell);}
+        for(const value of [from,to,leg.miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3})])row.append(textElement('td',value));
+        if(showUnits){const cell=document.createElement('td');
+            if(editable){const select=document.createElement('select'),shared=window.MultiIssue?.hasMultiple() && index===trip.legs.length-1;
+                select.className='journey-charge-unit';select.setAttribute('aria-label','Charge leg '+(index+1)+' on unit');select.append(new Option(shared?'Share across units':'Automatic allocation',''));
+                for(const unit of chargeUnits)select.append(new Option(unitLabel(unit),String(unit.id)));
+                const destination=chargeUnits.find(unit=>unit.id===leg.to_unit_id);
+                select.value=String(leg.charge_unit_id ?? (shared?'':destination?.id ?? (chargeUnits.length===1?chargeUnits[0].id:'')));
+                select.disabled=leg.charged===false;
+                select.onchange=()=>{const id=select.value===''?null:Number(select.value);if(window.MultiIssue?.hasMultiple()){window.BatchJourney.setLegUnit(index,id);return;}leg.charge_unit_id=id;window.MultiIssue?.stash();};cell.append(select);
+            }else cell.textContent=units.find(unit=>unit.id===leg.charge_unit_id)?unitLabel(units.find(unit=>unit.id===leg.charge_unit_id)):'Automatic allocation';
+            row.append(cell);
+        }
+        for(const value of [...(timed?[formatDrivingTime(leg.duration)]:[]),money.format(leg.cost_pence/100)])row.append(textElement('td',value));
         body.append(row);
     });
     table.append(body);
     if (timed) {
         const foot = document.createElement('tfoot'), row = document.createElement('tr');
-        for (const value of [...(editable?['']:[]),'Total','',trip.total_miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}),formatDrivingTime(trip.legs.reduce((sum,leg) => sum + leg.duration,0)),money.format(trip.total_cost_pence/100)]) row.append(textElement('td',value));
+        for (const value of [...(editable?['']:[]),'Total','',trip.total_miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}),...(showUnits?['']:[]),formatDrivingTime(trip.legs.reduce((sum,leg) => sum + leg.duration,0)),money.format(trip.total_cost_pence/100)]) row.append(textElement('td',value));
         foot.append(row);table.append(foot);
     }
     scroll.append(table);
@@ -1544,7 +1568,7 @@ function routeChargeDetails(charge,included=true) {
     details.append(textElement('summary','Van trip #' + charge.trip + ' · ' + money.format(charge.cost_pence/100)+(included?'':' · Excluded')));
     if(!included)details.append(textElement('p','This recorded charge is excluded from the issue’s current total.'));
     details.append(textElement('p',showDate(charge.trip_date) + ' · Driver ' + charge.driver));
-    details.append(textElement('p',charge.stop.initial ? 'Work at the starting point: '+charge.stop.name+'. No incoming travel charge.' : (charge.stop.final ? 'Final leg from ' : charge.stop.charge_basis==='incoming_shared_finish' ? 'Incoming leg from ' : 'Return trip from ') + charge.stop.from_name + ' to ' + charge.stop.name + '. Unit charge ' + money.format((charge.stop.total_cost_pence ?? charge.stop.billing.total_cost_pence)/100) + ' at ' + formatMileageRate(charge.rate_per_mile) + '/mile' + (charge.rate_per_hour ? ' + ' + money.format(Number(charge.rate_per_hour)) + '/hour' : '') + '. This issue’s share: ' + money.format(charge.cost_pence/100) + '.'));
+    details.append(textElement('p',charge.stop.charge_components ? 'Assigned journey legs: '+charge.stop.charge_components.map(part=>'Leg '+(part.leg_index+1)+' '+part.from_postcode+' to '+part.to_postcode+(part.shared?' (shared)':'')).join('; ')+'. This issue’s share: '+money.format(charge.cost_pence/100)+'.' : charge.stop.initial ? 'Work at the starting point: '+charge.stop.name+'. No incoming travel charge.' : (charge.stop.final ? 'Final leg from ' : charge.stop.charge_basis==='incoming_shared_finish' ? 'Incoming leg from ' : 'Return trip from ') + charge.stop.from_name + ' to ' + charge.stop.name + '. Unit charge ' + money.format((charge.stop.total_cost_pence ?? charge.stop.billing.total_cost_pence)/100) + ' at ' + formatMileageRate(charge.rate_per_mile) + '/mile' + (charge.rate_per_hour ? ' + ' + money.format(Number(charge.rate_per_hour)) + '/hour' : '') + '. This issue’s share: ' + money.format(charge.cost_pence/100) + '.'));
     if(charge.stop.charge_basis==='incoming_shared_finish' && !charge.stop.initial)details.append(textElement('p',charge.stop.final && charge.stop.finish_shared_between
         ? 'The final-leg charge is shared across '+charge.stop.finish_shared_between+' visited stops.'
         : charge.stop.final ? 'This journey has no middle stops; its single leg is charged to the finishing destination.'

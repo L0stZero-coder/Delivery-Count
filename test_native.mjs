@@ -66,6 +66,20 @@ test('saved trips apply charges once, edits replace charges, stale edits roll ba
     quote=await store.write('edit',s=>routes.editQuote(s,id,0));const edit={quote_id:quote.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()};assert.equal(await store.write('save-edit',s=>routes.saveTrip(s,edit)),id);await assert.rejects(store.write('stale',s=>routes.editQuote(s,id,0)),/changed/);assert.equal(await store.read(collections,s=>s.rows('maintenance_route_charges').length),3);await store.write('reverse',s=>routes.reverseTrip(s,id,{revision:1}));assert.equal(await store.read(collections,s=>maintenance.readUnits(s).find(u=>u.id===172).issues[0].route_cost_pence),0);
 });
 test('money rounding and split charges conserve pennies',()=>{assert.equal(hourlyCharge(3,'6'),1);assert.deepEqual(splitPence(100,[8,6,7]),[{issue_id:6,cost_pence:34},{issue_id:7,cost_pence:33},{issue_id:8,cost_pence:33}]);assert.equal(mileageRoute(['TW5 9PR','UB2 4BD'],[1609.344],'0.5').total_cost_pence,50);});
+test('selected charge units move mileage and time between units, persist across edits and keep the total balanced',async()=>{
+    const {s,ids,values,routing}=routeFixture();
+    let plan=routes.storeQuote(s,await routes.calculateRoute(routes.prepareRoute(s,{...values,charge_units:[173,null,null]}),routing));
+    assert.equal(plan.total_cost_pence,4000);assert.deepEqual(plan.unit_charges.map(unit=>unit.total_cost_pence),[1000,3000]);
+    assert.deepEqual(plan.stops[0].allocations.map(part=>part.cost_pence),[500,500]);assert.equal(plan.stops[1].allocations[0].cost_pence,3000);
+    const request={quote_id:plan.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()},id=routes.saveTrip(s,request);
+    assert.equal(routes.saveTrip(s,request),id);assert.deepEqual(routes.editQuote(s,id,0).charge_units,[173,null,null]);
+    plan=routes.storeQuote(s,await routes.calculateRoute(routes.prepareRoute(s,{...values,edit_trip_id:id,edit_revision:0,charge_units:[172,172,172]}),routing));
+    assert.deepEqual(plan.unit_charges.map(unit=>unit.total_cost_pence),[4000,0]);assert.equal(plan.finish_shared_between,0);
+    routes.saveTrip(s,{quote_id:plan.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()});
+    const issues=maintenance.readUnits(s).flatMap(unit=>unit.issues);assert.equal(issues.find(issue=>issue.id===ids[2]).route_cost_pence,0);assert.equal(issues.find(issue=>issue.id===ids[0]).route_cost_pence,2000);
+    assert.equal(s.rows('maintenance_route_charges').reduce((sum,charge)=>sum+charge.cost_pence,0),4000);
+    for(const charge_units of [[999,null,null],[true,null,null],[172]])assert.throws(()=>routes.prepareRoute(s,{...values,charge_units}),/selected unit/);
+});
 test('issue travel charges only checked legs and the server recalculates selected totals',()=>{
     const {s,ids}=routeFixture(),trip={...mileageRoute(['TW5 9PR','UB2 4BD','TW5 9PR'],[1609.344,1609.344],'0.50'),driver:'Alex',trip_date:today()};
     trip.legs[1].charged=false;trip.total_cost_pence=99999;
