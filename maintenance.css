@@ -395,6 +395,8 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 .batch-journey-summary th { color:#355b52; font-size:.75rem; }
 .batch-journey-summary td:last-child { font-weight:700; color:#17624c; }
 .batch-journey-total { margin:.85rem 0 0; font-size:.8125rem; line-height:1.6; color:#284f46; }
+.journey-time-detail { display:block; margin-top:.3rem; color:#526c66; font-size:.75rem; font-weight:400; line-height:1.5; }
+.travel-leg-table-scroll tfoot td { font-weight:700; background:#edf5f3; }
 @media(max-width:650px) { .travel-stop-row { flex-wrap:wrap; } .travel-stop-row label { flex-basis:100%; } }
 .travel-stop-row button { flex-shrink:0; min-height:40px; padding:.4rem .65rem; font-size:.8125rem; }
 .travel-postcode { text-transform:uppercase; font-variant-numeric:tabular-nums; }

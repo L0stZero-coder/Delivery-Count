@@ -1488,13 +1488,19 @@ function travelDescription(trip) {
 function travelLegDescription(trip) {
     return trip.legs?.map(leg => leg.from_postcode + ' to ' + leg.to_postcode + ': ' + leg.miles + ' miles, ' + money.format(leg.cost_pence/100)).join('; ') || '';
 }
+function formatDrivingTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return 'Not recorded';
+    const minutes = Math.round(seconds / 60);
+    return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2,'0') + 'm (' + (seconds / 3600).toFixed(3) + ' h)';
+}
 function routeTable(trip) {
     const scroll = textElement('div','','travel-leg-table-scroll');
     const table = document.createElement('table');
+    const timed = trip.legs.length > 0 && trip.legs.every(leg => Number.isFinite(leg.duration) && leg.duration >= 0);
     table.append(textElement('caption','Route charges · ' + formatMileageRate(trip.rate_per_mile) + '/mile'));
     const head = document.createElement('thead');
     const headers = document.createElement('tr');
-    for (const title of ['From','To','Miles','Charge']) {
+    for (const title of ['From','To','Miles',...(timed ? ['Driving time'] : []),'Mileage charge']) {
         const th = textElement('th',title);
         th.scope = 'col';
         headers.append(th);
@@ -1504,10 +1510,15 @@ function routeTable(trip) {
     const body = document.createElement('tbody');
     for (const leg of trip.legs) {
         const row = document.createElement('tr');
-        for (const value of [leg.from_postcode,leg.to_postcode,leg.miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}),money.format(leg.cost_pence/100)]) row.append(textElement('td',value));
+        for (const value of [leg.from_postcode,leg.to_postcode,leg.miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}),...(timed ? [formatDrivingTime(leg.duration)] : []),money.format(leg.cost_pence/100)]) row.append(textElement('td',value));
         body.append(row);
     }
     table.append(body);
+    if (timed) {
+        const foot = document.createElement('tfoot'), row = document.createElement('tr');
+        for (const value of ['Total','',trip.total_miles.toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}),formatDrivingTime(trip.legs.reduce((sum,leg) => sum + leg.duration,0)),money.format(trip.total_cost_pence/100)]) row.append(textElement('td',value));
+        foot.append(row);table.append(foot);
+    }
     scroll.append(table);
     return scroll;
 }

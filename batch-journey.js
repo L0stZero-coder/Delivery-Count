@@ -49,14 +49,21 @@
         if(!enabled()){overview.append(textElement('p','Travel charges are switched off for this journey.'));return;}
         if(!journey.plan){overview.append(textElement('p','Choose each unit and complete the route to preview its charges.'));return;}
         const table=document.createElement('table'),head=document.createElement('thead'),headers=document.createElement('tr');
-        for(const label of ['Stop','Incoming mileage','Incoming time','Final leg share','Total charge']){const th=textElement('th',label);th.scope='col';headers.append(th);}head.append(headers);table.append(head);
+        for(const label of ['Stop','Incoming mileage','Incoming time','Final leg share','Allocated driving time','Total charge']){const th=textElement('th',label);th.scope='col';headers.append(th);}head.append(headers);table.append(head);
         const body=document.createElement('tbody');
+        const final=journey.plan.stops.at(-1),stopCount=journey.plan.stops.length-1;
+        const finalSeconds=final.billing_duration_seconds;
+        const sharedSeconds=Number.isFinite(finalSeconds) && stopCount>0 ? finalSeconds/stopCount : null;
         journey.plan.stops.filter(stop=>!stop.final).forEach((stop,index)=>{
             const row=document.createElement('tr');
-            for(const value of [(stop.final?'Finish':String(index+1))+ ' · '+stop.name,money.format(stop.billing.total_cost_pence/100),money.format(stop.time_cost_pence/100),money.format((stop.finish_share_cost_pence || 0)/100),money.format(stop.total_cost_pence/100)])row.append(textElement('td',value));
+            row.append(textElement('td',String(index+1)+' · '+stop.name),textElement('td',money.format(stop.billing.total_cost_pence/100)));
+            const incoming=textElement('td');incoming.append(textElement('strong',formatDrivingTime(stop.billing_duration_seconds)),textElement('small',money.format(stop.time_cost_pence/100)+' time charge','journey-time-detail'));
+            const finish=textElement('td');finish.append(textElement('strong',money.format((stop.finish_share_cost_pence || 0)/100)),textElement('small',formatDrivingTime(sharedSeconds)+' · '+money.format((stop.finish_share_time_cost_pence || 0)/100)+' time charge','journey-time-detail'));
+            const allocated=Number.isFinite(stop.billing_duration_seconds) && Number.isFinite(sharedSeconds) ? stop.billing_duration_seconds+sharedSeconds : null;
+            row.append(incoming,finish,textElement('td',formatDrivingTime(allocated)),textElement('td',money.format(stop.total_cost_pence/100)));
             body.append(row);
         });table.append(body);const scroll=textElement('div','','travel-leg-table-scroll');scroll.append(table);overview.append(scroll);
-        overview.append(textElement('p','Total allocated journey: '+money.format(journey.plan.total_cost_pence/100)+' · Mileage '+formatMileageRate(journey.plan.rate_per_mile)+'/mile + £10/hour. The final leg ('+money.format(journey.plan.finishing_stop_cost_pence/100)+') is already included in the equal shares above.','batch-journey-total'));
+        overview.append(textElement('p','Total driving time: '+formatDrivingTime(journey.plan.duration_seconds)+' · Total allocated journey: '+money.format(journey.plan.total_cost_pence/100)+' · Mileage '+formatMileageRate(journey.plan.rate_per_mile)+'/mile + £10/hour. The final leg ('+formatDrivingTime(finalSeconds)+' · '+money.format(journey.plan.finishing_stop_cost_pence/100)+') is already included in the equal shares above.','batch-journey-total'));
     }
     function apply(){
         if(!multiple() || !journey){overview.hidden=true;if(singleRecalculate){singleRecalculate=false;scheduleTravelCalculation();}return;}
@@ -64,7 +71,8 @@
         el('travel-stops').replaceChildren();
         for(const stop of journey.stops){const input=addTravelStop(stop.postcode);if(!input)continue;const row=input.closest('.travel-stop-row');row.dataset.pointId=stop.id;
             if(stop.unitId){row.dataset.unitId=stop.unitId;row.dataset.unitName=stop.name;input.readOnly=true;input.title='Postcode from the selected unit. Change this in Units if required.';}}
-        renumberTravelStops();travelQuote=enabled()?journey.plan?.actual || null:null;
+        renumberTravelStops();
+        travelQuote=enabled() && journey.plan ? {...journey.plan.actual,legs:journey.plan.actual.legs.map((leg,index)=>({...leg,duration:journey.plan.actual_legs?.[index]?.duration ?? null}))}:null;
         updateTravelState();renderTravelBreakdown();updateFinalCost();summary();
         el('travel-charge').parentElement.firstChild.textContent='This issue’s travel charge ';
         const caption=el('travel-breakdown').querySelector('caption');if(caption)caption.textContent='Actual driving journey · '+formatMileageRate(journey.plan.rate_per_mile)+'/mile';
