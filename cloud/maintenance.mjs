@@ -65,7 +65,7 @@ export function readUnits(state){
     for(const original of state.rows('maintenance_issues').sort((a,b)=>b.id-a.id)){
         const row=clone(original),travel=parseJSON(row.travel),parts=parseJSON(row.parts,null) ?? (!row.parts_used && row.parts_cost_pence==null?[]:[{name:row.parts_used || 'Previously recorded parts',quantity:1,unit_cost_pence:row.parts_cost_pence}]);
         Object.assign(row,{assignees:issueNames(row),assignee_contact_ids:issueIds(row),raised_date:row.raised_date || row.created_at?.slice(0,10),travel,parts,parts_incomplete:parts.some(part=>part.unit_cost_pence==null),route_charges:routeCharges(state,row.id)});
-        row.assigned_to=row.assignees.join('; ');row.route_cost_pence=row.route_charges.reduce((sum,charge)=>sum+charge.cost_pence,0);row.travel_cost_pence=tripCost(travel)+row.route_cost_pence;
+        row.assigned_to=row.assignees.join('; ');row.recorded_route_cost_pence=row.route_charges.reduce((sum,charge)=>sum+charge.cost_pence,0);row.route_cost_pence=travel?.billing_method==='saved_route' && !travel.enabled?0:row.recorded_route_cost_pence;row.travel_cost_pence=row.route_charges.length?row.route_cost_pence:tripCost(travel);row.travel_source=row.route_charges.length?'saved_route':travel?'issue':'none';
         row.final_cost_pence=row.parts_incomplete || (row.cost_pence==null && row.parts_cost_pence==null && !travel && !row.route_charges.length)?null:safeTotal(row.cost_pence,row.parts_cost_pence,row.travel_cost_pence);
         row.attachments=state.rows('maintenance_attachments').filter(file=>file.issue===row.id).map(({blob_key,digest,...file})=>file);
         if(!issues.has(row.unit))issues.set(row.unit,[]);issues.get(row.unit).push(row);
@@ -83,7 +83,8 @@ export function saveIssue(state,unitId,id,values){
     else requireValue(partsUsed.length<=2000,'Parts description is too long.');
     const travel=normalizeTravel(values.travel),names=values.assignees ?? (text(values.assigned_to)?[text(values.assigned_to)]:[]),assignments=resolveAssignees(state,names,values.assignee_contact_ids,previous || {});
     const extra=Object.fromEntries(['contractor','contractor_contact','invoice_reference'].map(field=>[field,text(values[field])]));requireValue(Object.values(extra).every(value=>value.length<=500),'Contractor and invoice details must be under 500 characters.');
-    safeTotal(cost,partsCost,tripCost(travel),id!=null?routeCharges(state,id).reduce((sum,row)=>sum+row.cost_pence,0):0);
+    const charges=id!=null?routeCharges(state,id):[];
+    safeTotal(cost,partsCost,travel?.billing_method==='saved_route' && !travel.enabled?0:charges.length?charges.reduce((sum,row)=>sum+row.cost_pence,0):tripCost(travel));
     const fields={description,instructions,status,priority,planned_date:planned,solved_date:solved,raised_date:raised,cost_pence:cost,parts,parts_used:partsUsed,parts_cost_pence:partsCost,travel,...assignments,...extra};
     if(previous){Object.assign(previous,fields,{revision:previous.revision+1});return id;}
     const request=uuid(values.request_id),duplicate=state.rows('maintenance_issues').find(issue=>issue.request_id===request);if(duplicate)return duplicate.id;

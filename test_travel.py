@@ -13,6 +13,16 @@ import travel
 
 
 class TravelTests(unittest.TestCase):
+    def test_only_selected_legs_are_charged_and_selection_survives_normalisation(self):
+        route=travel.mileage_route(['TW5 9PR','UB2 4BD','TW5 9PR'],[1609.344,1609.344],'.50',[True,False])
+        route.update(driver='Alex',trip_date='2026-12-14',total_cost_pence=99999)
+        result=travel.normalize_trip(route)
+        self.assertEqual(result['total_cost_pence'],50)
+        self.assertEqual([leg['charged'] for leg in result['legs']],[True,False])
+        self.assertEqual(result['legs'][1]['full_cost_pence'],50)
+        for invalid in ([True],[True,'false']):
+            with self.assertRaises(ValueError):travel.mileage_route(route['postcodes'],[1,2],'.50',invalid)
+
     def test_geojson_requests_advertise_the_matching_response_format(self):
         for suffix,expected in (('/geojson','application/geo+json'),('','application/json')):
             with self.subTest(suffix=suffix),patch.object(travel,'urlopen',return_value=io.BytesIO(b'{"ok":true}')) as request:

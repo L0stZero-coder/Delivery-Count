@@ -287,8 +287,11 @@ def read_units(database):
             record["raised_date"] = record["raised_date"] or record["created_at"][:10]
             record["travel"] = json.loads(record["travel"]) if record["travel"] else None
             record["route_charges"] = charges.get(record['id'],[])
-            record["route_cost_pence"] = sum(charge['cost_pence'] for charge in record['route_charges'])
-            record["travel_cost_pence"] = travel.trip_cost(record["travel"]) + record['route_cost_pence']
+            record['recorded_route_cost_pence'] = sum(charge['cost_pence'] for charge in record['route_charges'])
+            disabled=record['travel'] and record['travel'].get('billing_method')=='saved_route' and not record['travel'].get('enabled')
+            record['route_cost_pence'] = 0 if disabled else record['recorded_route_cost_pence']
+            record['travel_cost_pence'] = record['route_cost_pence'] if record['route_charges'] else travel.trip_cost(record['travel'])
+            record['travel_source'] = 'saved_route' if record['route_charges'] else 'issue' if record['travel'] else 'none'
             record["parts"] = json.loads(record["parts"]) if record["parts"] is not None else legacy_parts(record)
             record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
             record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"] and not record['route_charges']) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"]
@@ -377,7 +380,7 @@ def save_issue(database, unit_id, issue_id, values):
     if not re.sub(r"(?m)^\s*\d+\.\s*", "", description).strip():
         raise ValueError("Describe at least one issue.")
     trip = travel.normalize_trip(values.get("travel"))
-    if (parts_cost or 0) + (cost_pence or 0) + travel.trip_cost(trip) > 9007199254740991:
+    if not issue_id and (parts_cost or 0) + (cost_pence or 0) + travel.trip_cost(trip) > 9007199254740991:
         raise ValueError("The final cost is too large.")
     trip_json = json.dumps(trip) if trip else None
     extra = tuple(str(values.get(field, "")).strip() for field in ("contractor", "contractor_contact", "invoice_reference"))
@@ -393,9 +396,10 @@ def save_issue(database, unit_id, issue_id, values):
             if not old or old[0]!=values.get("revision"):
                 return False
             previous={"assigned_to":old[1],"assignees":old[2],"assignee_contact_ids":old[3]}
-            route_cost = db.execute('''SELECT COALESCE(SUM(c.cost_pence),0) FROM maintenance_route_charges c
-                JOIN maintenance_route_trips t ON t.id=c.trip WHERE c.issue=? AND t.active=1''',(issue_id,)).fetchone()[0]
-            if (parts_cost or 0)+(cost_pence or 0)+travel.trip_cost(trip)+route_cost > 9007199254740991:
+            route_cost = db.execute('''SELECT COALESCE(SUM(c.cost_pence),0),COUNT(*) FROM maintenance_route_charges c
+                JOIN maintenance_route_trips t ON t.id=c.trip WHERE c.issue=? AND t.active=1''',(issue_id,)).fetchone()
+            effective_travel=0 if trip and trip.get('billing_method')=='saved_route' and not trip['enabled'] else route_cost[0] if route_cost[1] else travel.trip_cost(trip)
+            if (parts_cost or 0)+(cost_pence or 0)+effective_travel > 9007199254740991:
                 raise ValueError('The final cost is too large.')
         names,contact_ids=assignees.resolve(db,names,values.get("assignee_contact_ids"),previous)
         assigned="; ".join(names)

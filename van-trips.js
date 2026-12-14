@@ -16,6 +16,8 @@ const tripPointPickers = {};
 let vanRoute = [];
 let vanManualOrder = false;
 let vanEditingTrip = null;
+const vanLegCharges = new Map();
+const legChargeKey=(points,index)=>points[index].point_id+'>'+points[index+1].point_id;
 
 function tripSelectedIssues() {
     return units.flatMap(unit => unit.issues.filter(issue => selectedIssues.has(issue.id) && (issue.status !== 'solved' || vanEditingTrip?.originalIssueIds.has(issue.id))).map(issue => ({unit,issue})));
@@ -65,6 +67,7 @@ async function editSavedVanTrip(saved) {
         vanRoute = [result.plan.start,...result.plan.stops].map(point => ({point_id:point.point_id || makeRequestId(),unit_id:point.unit_id ?? null,
             name:point.name,postcode:point.postcode,work_stop:result.plan.groups.some(group => group.unit_id === point.unit_id)}));
         vanManualOrder = true;
+        result.plan.stops.forEach((stop,index)=>vanLegCharges.set(legChargeKey(vanRoute,index),stop.charged!==false));
         syncTripEndpointFields();
         el('trip-driver').value = result.plan.driver;
         el('trip-date').value = result.plan.trip_date;
@@ -212,6 +215,7 @@ function removeTripWork(issueId) {
     else tripMessage('Work removed. Complete the journey setup, then calculate the updated route.');
 }
 function initialiseTripForm() {
+    vanLegCharges.clear();
     const base = travelSettings.base_postcode || 'TW5 9PR';
     vanRoute = [];
     vanManualOrder = false;
@@ -413,9 +417,10 @@ function renderVanPlan(plan,saved = null) {
             const header = textElement('div','','trip-stop-header');
             const name = textElement('div');
             name.append(textElement('strong',stop.name),textElement('small',(stop.final ? 'FINISH · ' : 'STOP · ') + stop.postcode));
-            header.append(name,textElement('strong',money.format((stop.total_cost_pence ?? stop.billing.total_cost_pence)/100)));
+            const chargeLabel=textElement('label','','trip-leg-charge'),check=document.createElement('input');check.type='checkbox';check.checked=stop.charged!==false;check.setAttribute('aria-label','Charge leg '+(index+1)+' to '+stop.name);check.onchange=()=>{vanLegCharges.set(legChargeKey(vanRoute,index),check.checked);vanManualOrder=true;calculateVanTrip();};chargeLabel.append(check,textElement('span','Charge this leg'));
+            header.append(name,chargeLabel,textElement('strong',money.format((stop.total_cost_pence ?? stop.billing.total_cost_pence)/100)));
             row.append(textElement('span',String(index+1),'trip-stop-index'),header,
-                textElement('p',(stop.final ? 'Final leg from ' : plan.charging_method==='incoming_shared_finish' ? 'Incoming leg from ' : 'Return trip from ') + stop.from_name + ' · ' + stop.billing.total_miles.toLocaleString('en-GB',{maximumFractionDigits:3}) + ' chargeable miles','trip-stop-rule'),
+                textElement('p',(stop.final ? 'Final leg from ' : plan.charging_method==='incoming_shared_finish' ? 'Incoming leg from ' : 'Return trip from ') + stop.from_name + ' · ' + stop.billing.total_miles.toLocaleString('en-GB',{maximumFractionDigits:3}) + (stop.charged===false?' miles (not charged)':' chargeable miles'),'trip-stop-rule'),
                 textElement('p','Road leg: ' + plan.actual.legs[index].miles.toLocaleString('en-GB',{maximumFractionDigits:1}) + ' miles · ' + tripDuration(plan.actual_legs[index].duration),'trip-field-help'),
                 textElement('p','Mileage ' + money.format(stop.billing.total_cost_pence/100) + ' · Time ' + money.format((stop.time_cost_pence || 0)/100) + ' (' + TripStopDetails.duration(stop.billing_duration_seconds ?? null) + ')','trip-field-help'));
             if(plan.charging_method==='incoming_shared_finish')row.append(textElement('p',stop.final && stop.finish_shared_between
@@ -496,6 +501,7 @@ async function calculateVanTrip() {
             start_unit_id:tripPointUnits.start?.id ?? null,
             finish_name:el('trip-finish-name').value,finish_postcode:el('trip-finish-postcode').value,finish_unit_id:tripPointUnits.finish?.id ?? null,
             route_points:vanRoute.map(({point_id,unit_id,name,postcode}) => ({point_id,unit_id,name,postcode})),optimise_order:!vanManualOrder,
+            ...(vanManualOrder?{charged_legs:vanRoute.slice(1).map((point,index)=>vanLegCharges.get(legChargeKey(vanRoute,index))!==false)}:{}),
             ...(vanEditingTrip ? {edit_trip_id:vanEditingTrip.id,edit_revision:vanEditingTrip.revision} : {}),
         },vanRequest.signal);
         while (generation === vanGeneration && view === 'trips' && vanMode === 'plan') {

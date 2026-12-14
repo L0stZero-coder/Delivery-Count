@@ -37,15 +37,16 @@ export const ascending=(a,b)=>String(a ?? '').localeCompare(String(b ?? ''),'en-
 export const clone=value=>structuredClone(value);
 export function checkRevision(record,revision){requireValue(record && Number.isInteger(revision) && revision===record.revision,'This record has changed. Refresh it before saving.',409);}
 
-export function mileageRoute(postcodes,distances,rate='0.50'){
+export function mileageRoute(postcodes,distances,rate='0.50',chargedLegs=null){
     requireValue(Array.isArray(distances) && distances.length===postcodes.length-1,'Calculate all route legs before saving.');
+    requireValue(chargedLegs==null || Array.isArray(chargedLegs) && chargedLegs.length===distances.length && chargedLegs.every(value=>typeof value==='boolean'),'Choose valid route-leg charges.');
     rate=rateValue(rate);const price=decimalFraction(rate),legs=[];
     for(let index=0;index<distances.length;index++){
         const metres=decimalFraction(distances[index]);requireValue(metres.numerator>=0n && Number(distances[index])<=80467200,'Invalid road distance.');
         const milli=roundDivide(metres.numerator*1000000n,metres.denominator*1609344n);
         const cost=roundDivide(milli*price.numerator*100n,1000n*price.denominator);
         requireValue(cost<=BigInt(Number.MAX_SAFE_INTEGER),'Travel charge is too large.');
-        legs.push({from_postcode:postcodes[index],to_postcode:postcodes[index+1],distance_metres:Number(distances[index]),miles:Number(milli)/1000,cost_pence:Number(cost)});
+        legs.push({from_postcode:postcodes[index],to_postcode:postcodes[index+1],distance_metres:Number(distances[index]),miles:Number(milli)/1000,cost_pence:chargedLegs?.[index]===false?0:Number(cost),...(chargedLegs?{charged:chargedLegs[index],full_cost_pence:Number(cost)}:{})});
     }
     return {billing_method:'mileage',version:2,postcodes,legs,rate_per_mile:rate,total_miles:Math.round(legs.reduce((sum,leg)=>sum+leg.miles,0)*1000)/1000,total_cost_pence:safeTotal(...legs.map(leg=>leg.cost_pence))};
 }

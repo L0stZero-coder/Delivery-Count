@@ -409,6 +409,9 @@ def quote(database, values, progress=lambda message: None):
         finish['issues'] = held_finish['issues'] if held_finish else []
         intermediate = [group for group in groups if group is not held_finish and group is not held_start]
         optimise = True
+    charged_legs=values.get('charged_legs')
+    if charged_legs is not None and (not isinstance(charged_legs,list) or len(charged_legs)!=len(intermediate)+1 or any(type(value) is not bool for value in charged_legs)):
+        raise ValueError('Choose valid route-leg charges.')
     codes = list(dict.fromkeys([start['postcode'],*[group['postcode'] for group in intermediate],finish['postcode']]))
     matrix, vehicle = road_matrix(codes,preference,progress)
     # Different units can share a postcode; give each stop its own optimisation node.
@@ -428,13 +431,14 @@ def quote(database, values, progress=lambda message: None):
     for index, stop in enumerate(ordered,1):
         outbound = matrix[codes.index(previous['postcode'])][codes.index(stop['postcode'])]
         final = index == len(ordered)
-        billing = travel.mileage_route([previous['postcode'],stop['postcode']],[outbound['distance']],rate)
+        charged = charged_legs is None or charged_legs[index-1]
+        billing = travel.mileage_route([previous['postcode'],stop['postcode']],[outbound['distance']],rate,[charged])
         issues = stop.get('issues',[])
-        duration = outbound['duration']
+        duration = outbound['duration'] if charged else 0
         time_cost = int((Decimal(str(duration))*Decimal(time_rate)*100/3600).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
         total_cost = billing['total_cost_pence'] + time_cost
         allocations = split_pence(total_cost,[issue['id'] for issue in issues])
-        stops.append({'name':stop['name'],'postcode':stop['postcode'],'unit_id':stop.get('unit_id'),'point_id':stop.get('point_id'),
+        stops.append({'charged':charged,'name':stop['name'],'postcode':stop['postcode'],'unit_id':stop.get('unit_id'),'point_id':stop.get('point_id'),
                       'from_name':previous['name'],'from_postcode':previous['postcode'],
                       'final':final,'billing':billing,'allocations':allocations,
                       'billing_duration_seconds':duration,'outbound_duration_seconds':outbound['duration'],
@@ -442,7 +446,7 @@ def quote(database, values, progress=lambda message: None):
                       'time_cost_pence':time_cost,'total_cost_pence':total_cost,
                       'unallocated_pence':0 if allocations else total_cost})
         actual_legs.append({'from_name':previous['name'],'to_name':stop['name'],'from_postcode':previous['postcode'],
-                            'to_postcode':stop['postcode'],**outbound})
+                            'to_postcode':stop['postcode'],**outbound,'charged':charged})
         previous = stop
     # Split the final leg between visits first, then split each visit's total between its issues.
     final_stop, visited = stops[-1], stops[:-1]
@@ -459,8 +463,8 @@ def quote(database, values, progress=lambda message: None):
     final_stop['finish_shared_between'] = len(visited)
     if visited:
         final_stop.update(total_cost_pence=0,unallocated_pence=0,allocations=split_pence(0,[part['issue_id'] for part in final_stop['allocations']]))
-    actual = travel.mileage_route([start['postcode'],*[stop['postcode'] for stop in stops]], [leg['distance'] for leg in actual_legs],rate)
-    payload = {'charging_method':'incoming_shared_finish','finish_shared_between':len(visited),'start':start,'finish':finish,'stops':stops,'groups':groups,'actual':actual,'actual_legs':actual_legs,
+    actual = travel.mileage_route([start['postcode'],*[stop['postcode'] for stop in stops]], [leg['distance'] for leg in actual_legs],rate,[leg['charged'] for leg in actual_legs])
+    payload = {'charged_legs':[leg['charged'] for leg in actual_legs],'charging_method':'incoming_shared_finish','finish_shared_between':len(visited),'start':start,'finish':finish,'stops':stops,'groups':groups,'actual':actual,'actual_legs':actual_legs,
                'route_points':[start,*ordered],'order_mode':'optimised' if optimise else 'manual',
                'duration_seconds':sum(leg['duration'] for leg in actual_legs),'exact_order':exact,'preference':preference,
                'rate_per_mile':rate,'rate_per_hour':time_rate,'vehicle':vehicle,
@@ -468,7 +472,7 @@ def quote(database, values, progress=lambda message: None):
                'time_cost_pence':sum(stop['time_cost_pence'] for stop in stops),
                'billable_duration_seconds':sum(stop['billing_duration_seconds'] for stop in stops),
                'total_cost_pence':sum(stop['total_cost_pence'] for stop in stops),
-               'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops)),
+               'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops if stop['charged'])),
                'finishing_stop_cost_pence':final_stop['incoming_cost_pence']}
     if editing:
         payload.update(edit_trip_id=editing['id'],edit_revision=editing['revision'])
@@ -537,7 +541,7 @@ def save(database, values):
                 issue = db.execute('SELECT cost_pence,parts_cost_pence,travel FROM maintenance_issues WHERE id=?',(issue_id,)).fetchone()
                 existing_cost = db.execute('''SELECT COALESCE(SUM(c.cost_pence),0) FROM maintenance_route_charges c
                     JOIN maintenance_route_trips t ON t.id=c.trip WHERE c.issue=? AND t.active=1''',(issue_id,)).fetchone()[0]
-                if (issue['cost_pence'] or 0)+(issue['parts_cost_pence'] or 0)+travel.trip_cost(json.loads(issue['travel']) if issue['travel'] else None)+existing_cost+amount > 9007199254740991:
+                if (issue['cost_pence'] or 0)+(issue['parts_cost_pence'] or 0)+existing_cost+amount > 9007199254740991:
                     raise ValueError('One issue’s final cost is too large.')
                 db.execute('INSERT INTO maintenance_route_charges VALUES(?,?,?,?,?)',(trip_id,issue_id,stop['unit_id'],amount,index))
                 affected.add(issue_id)

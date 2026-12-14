@@ -80,10 +80,12 @@ def route_postcodes(values):
     return result
 
 
-def mileage_route(postcodes, distances, rate):
+def mileage_route(postcodes, distances, rate, charged_legs=None):
     rate = rate_value(rate)
     if not isinstance(distances,list) or len(distances) != len(postcodes)-1:
         raise ValueError("Calculate all route legs before saving.")
+    if charged_legs is not None and (not isinstance(charged_legs,list) or len(charged_legs)!=len(distances) or any(type(value) is not bool for value in charged_legs)):
+        raise ValueError('Choose valid route-leg charges.')
     legs = []
     for index,distance in enumerate(distances):
         try:
@@ -95,7 +97,8 @@ def mileage_route(postcodes, distances, rate):
         miles = (metres / Decimal("1609.344")).quantize(Decimal("0.001"),rounding=ROUND_HALF_UP)
         cost = int((miles*rate*100).quantize(Decimal("1"),rounding=ROUND_HALF_UP))
         legs.append({"from_postcode":postcodes[index],"to_postcode":postcodes[index+1],
-                     "distance_metres":float(metres),"miles":float(miles),"cost_pence":cost})
+                     "distance_metres":float(metres),"miles":float(miles),"cost_pence":0 if charged_legs is not None and not charged_legs[index] else cost,
+                     **({'charged':charged_legs[index],'full_cost_pence':cost} if charged_legs is not None else {})})
     return {"billing_method":"mileage", "version":2,"postcodes":postcodes,"legs":legs,
             "rate_per_mile":str(rate),"total_miles":float(sum(Decimal(str(leg["miles"])) for leg in legs)),
             "total_cost_pence":sum(leg["cost_pence"] for leg in legs)}
@@ -253,6 +256,9 @@ def normalize_trip(value):
         return None
     if not isinstance(value,dict):
         raise ValueError("Invalid travel details.")
+    if value.get('billing_method')=='saved_route':
+        if type(value.get('enabled')) is not bool:raise ValueError('Choose whether to include saved van-trip charges.')
+        return {'billing_method':'saved_route','enabled':value['enabled']}
     driver = str(value.get("driver","")).strip()
     if not driver or len(driver)>200:
         raise ValueError("Enter the driver name.")
@@ -265,7 +271,7 @@ def normalize_trip(value):
         legs = value.get("legs")
         if not isinstance(legs,list) or any(not isinstance(leg,dict) for leg in legs):
             raise ValueError("Calculate all route legs before saving.")
-        route = mileage_route(codes,[leg.get("distance_metres") for leg in legs],value.get("rate_per_mile"))
+        route = mileage_route(codes,[leg.get("distance_metres") for leg in legs],value.get("rate_per_mile"),[leg.get('charged',True) for leg in legs])
         route.update(driver=driver,trip_date=trip_date,estimated_on=valid_route_date(value.get("estimated_on")))
         return route
     try:

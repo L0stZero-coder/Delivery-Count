@@ -4,10 +4,11 @@ export function routePostcodes(values){requireValue(Array.isArray(values) && val
 export const tripCost=trip=>trip?.total_cost_pence ?? trip?.fuel_cost_pence ?? 0;
 export function normalizeTravel(value){
     if(value==null)return null;requireValue(typeof value==='object' && !Array.isArray(value),'Invalid travel details.');
+    if(value.billing_method==='saved_route'){requireValue(typeof value.enabled==='boolean','Choose whether to include saved van-trip charges.');return {billing_method:'saved_route',enabled:value.enabled};}
     const driver=text(value.driver);requireValue(driver && driver.length<=200,'Enter the driver name.');const trip_date=validDate(value.trip_date,true);
     if(value.billing_method==='mileage'){
-        const codes=routePostcodes(value.postcodes);requireValue(Array.isArray(value.legs),'Calculate all route legs before saving.');
-        return {...mileageRoute(codes,value.legs.map(leg=>leg.distance_metres),value.rate_per_mile),driver,trip_date,estimated_on:validDate(value.estimated_on || today(),true)};
+        const codes=routePostcodes(value.postcodes);requireValue(Array.isArray(value.legs) && value.legs.every(leg=>leg && typeof leg==='object'),'Calculate all route legs before saving.');
+        return {...mileageRoute(codes,value.legs.map(leg=>leg.distance_metres),value.rate_per_mile,value.legs.map(leg=>leg.charged ?? true)),driver,trip_date,estimated_on:validDate(value.estimated_on || today(),true)};
     }
     const miles=Number(value.return_miles),mpg=Number(value.mpg_uk),price=rateValue(value.price_per_litre,3,10);
     requireValue(Number.isFinite(miles) && Number.isFinite(mpg) && miles>=0 && miles<=50000 && mpg>=1 && mpg<=200 && Number(price)>0,'Calculate valid legacy travel details.');

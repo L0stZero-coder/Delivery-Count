@@ -66,6 +66,37 @@ test('saved trips apply charges once, edits replace charges, stale edits roll ba
     quote=await store.write('edit',s=>routes.editQuote(s,id,0));const edit={quote_id:quote.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()};assert.equal(await store.write('save-edit',s=>routes.saveTrip(s,edit)),id);await assert.rejects(store.write('stale',s=>routes.editQuote(s,id,0)),/changed/);assert.equal(await store.read(collections,s=>s.rows('maintenance_route_charges').length),3);await store.write('reverse',s=>routes.reverseTrip(s,id,{revision:1}));assert.equal(await store.read(collections,s=>maintenance.readUnits(s).find(u=>u.id===172).issues[0].route_cost_pence),0);
 });
 test('money rounding and split charges conserve pennies',()=>{assert.equal(hourlyCharge(3,'6'),1);assert.deepEqual(splitPence(100,[8,6,7]),[{issue_id:6,cost_pence:34},{issue_id:7,cost_pence:33},{issue_id:8,cost_pence:33}]);assert.equal(mileageRoute(['TW5 9PR','UB2 4BD'],[1609.344],'0.5').total_cost_pence,50);});
+test('issue travel charges only checked legs and the server recalculates selected totals',()=>{
+    const {s,ids}=routeFixture(),trip={...mileageRoute(['TW5 9PR','UB2 4BD','TW5 9PR'],[1609.344,1609.344],'0.50'),driver:'Alex',trip_date:today()};
+    trip.legs[1].charged=false;trip.total_cost_pence=99999;
+    maintenance.saveIssue(s,172,ids[0],{description:'Repair',cost:'10',revision:0,travel:trip});
+    let record=maintenance.readUnits(s).flatMap(unit=>unit.issues).find(issue=>issue.id===ids[0]);
+    assert.equal(record.travel_cost_pence,50);assert.equal(record.final_cost_pence,1050);assert.equal(record.travel.legs[1].charged,false);
+    assert.equal(record.travel.legs[1].cost_pence,0);assert.equal(record.travel.legs[1].full_cost_pence,50);
+    maintenance.saveIssue(s,172,ids[0],{description:'Repair',cost:'10',revision:1,travel:null});
+    record=maintenance.readUnits(s).flatMap(unit=>unit.issues).find(issue=>issue.id===ids[0]);assert.equal(record.travel_cost_pence,0);
+    assert.throws(()=>mileageRoute(['A','B','C'],[1,2],'.5',[true]),/valid route-leg/);
+    assert.throws(()=>mileageRoute(['A','B','C'],[1,2],'.5',[true,'false']),/valid route-leg/);
+});
+test('shared travel excludes unchecked incoming and final legs without changing the driving journey',async()=>{
+    const {s,ids,values,routing}=routeFixture();const plan=routes.storeQuote(s,await routes.calculateRoute(routes.prepareRoute(s,{...values,charged_legs:[true,false,false]}),routing));
+    assert.equal(plan.total_cost_pence,667);assert.equal(plan.billable_miles,10);assert.equal(plan.duration_seconds,3600);assert.equal(plan.billable_duration_seconds,600);
+    assert.equal(plan.actual.total_miles,60);assert.deepEqual(plan.charged_legs,[true,false,false]);assert.deepEqual(plan.stops.map(stop=>stop.finish_share_cost_pence || 0),[0,0,0]);
+    routes.saveTrip(s,{quote_id:plan.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()});
+    assert.equal(maintenance.readUnits(s).flatMap(unit=>unit.issues).find(issue=>issue.id===ids[2]).route_cost_pence,0);
+    assert.throws(()=>routes.prepareRoute(s,{...values,charged_legs:[true]}),/valid route-leg/);
+});
+test('saved van-trip charges replace standalone travel and can be disabled and enabled for the issue',async()=>{
+    const {s,ids,values,routing}=routeFixture(),trip={...mileageRoute(['TW5 9PR','UB2 4BD','TW5 9PR'],[1609.344,1609.344],'0.50'),driver:'Alex',trip_date:today()};
+    maintenance.saveIssue(s,172,ids[0],{description:'Repair',cost:'10',revision:0,travel:trip});
+    const plan=routes.storeQuote(s,await routes.calculateRoute(routes.prepareRoute(s,values),routing));routes.saveTrip(s,{quote_id:plan.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()});
+    const read=()=>maintenance.readUnits(s).flatMap(unit=>unit.issues).find(issue=>issue.id===ids[0]);
+    assert.equal(read().travel_cost_pence,834);assert.equal(read().final_cost_pence,1834);assert.equal(read().travel_source,'saved_route');
+    maintenance.saveIssue(s,172,ids[0],{description:'Repair',cost:'10',revision:read().revision,travel:{billing_method:'saved_route',enabled:false}});
+    assert.equal(read().final_cost_pence,1000);assert.equal(read().recorded_route_cost_pence,834);assert.equal(read().travel_cost_pence,0);
+    maintenance.saveIssue(s,172,ids[0],{description:'Repair',cost:'10',revision:read().revision,travel:{billing_method:'saved_route',enabled:true}});
+    assert.equal(read().final_cost_pence,1834);
+});
 test('final-leg shares are equal per stop before issue splitting, and conserve pennies across mileage and time',async()=>{
     const {s,values}=routeFixture(),routing={async matrix(codes){return {matrix:codes.map(a=>codes.map(b=>({distance:a==='UB3 1EZ' && b==='TW5 9PR'?16.09344:0,duration:a==='UB3 1EZ' && b==='TW5 9PR'?3:0}))),vehicle:{}};},async map(){return {unavailable:true};}};
     const plan=await routes.calculateRoute(routes.prepareRoute(s,{...values,rate_per_hour:'6',optimise_order:false,route_points:[{name:'Depot',postcode:'TW5 9PR'},{unit_id:172},{unit_id:173},{name:'Depot',postcode:'TW5 9PR'}]}),routing);

@@ -178,6 +178,32 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(plan['total_cost_pence'],6667)
         self.assertEqual(plan['stops'][0]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':6667}])
 
+    def test_unchecked_route_legs_exclude_mileage_time_and_final_leg_shares(self):
+        plan=self.quote(charged_legs=[True,False,False],rate_per_hour='10')
+        self.assertEqual(plan['total_cost_pence'],667)
+        self.assertEqual(plan['billable_miles'],10)
+        self.assertEqual(plan['actual']['total_miles'],60)
+        self.assertEqual(plan['duration_seconds'],3600)
+        self.assertEqual(plan['billable_duration_seconds'],600)
+        self.assertEqual([stop.get('finish_share_cost_pence',0) for stop in plan['stops']],[0,0,0])
+        self.save(plan)
+        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],0)
+        for invalid in ([True],[True,'no',True],None):
+            if invalid is None:continue
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):self.quote(charged_legs=invalid)
+
+    def test_existing_van_trip_is_not_added_to_standalone_travel_and_toggle_is_persistent(self):
+        route=planner.travel.mileage_route([BASE,A,BASE],[1609.344,1609.344],'.50')
+        route.update(driver='Alex',trip_date=date.today().isoformat())
+        maintenance.save_issue(self.database,172,self.ids[0],dict(description='Repair',cost='10',revision=0,travel=route))
+        self.save(self.quote(rate_per_hour='10'))
+        self.assertEqual(self.records()[self.ids[0]]['travel_cost_pence'],834)
+        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],1834)
+        for enabled,cost in ((False,1000),(True,1834)):
+            record=self.records()[self.ids[0]]
+            maintenance.save_issue(self.database,172,self.ids[0],dict(description='Repair',cost='10',revision=record['revision'],travel={'billing_method':'saved_route','enabled':enabled}))
+            self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],cost)
+
     def route_points(self,*points):
         return [dict(point_id=str(index),unit_id=point if isinstance(point,int) else None,name='Depot',postcode=BASE)
                 for index,point in enumerate(points)]
