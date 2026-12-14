@@ -20,6 +20,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
 
 import maintenance
+import essentials
 import travel
 import route_planner
 import dispatch_tasks
@@ -401,6 +402,15 @@ class Handler(BaseHTTPRequestHandler):
         if url.path=='/healthz':
             self.json(200,{'status':'ok'})
             return
+        if url.path=='/api/essentials':
+            self.json(200,{'products':essentials.catalogue(self.server.database,normalize_model)})
+            return
+        product_image=re.fullmatch(r'/api/essentials/([a-f0-9]{64})/image',url.path)
+        if product_image:
+            image=essentials.read_image(self.server.database,product_image[1])
+            if image:self.serve_maintenance_attachment(image,True)
+            else:self.json(404,{'error':'Product image not found.'})
+            return
         if url.path in ('/api/dispatch','/api/dispatch/summary'):
             self.json(200,dispatch_tasks.summary(self.server.database) if url.path.endswith('/summary') else dispatch_tasks.read(self.server.database))
             return
@@ -433,6 +443,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         assets = {"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
+                  "/essentials": ("essentials.html", "text/html"),
+                  "/essentials.html": ("essentials.html", "text/html"),
+                  "/essentials.js": ("essentials.js", "text/javascript"),
+                  "/essentials.css": ("essentials.css", "text/css"),
                   "/stock-template.js": ("stock-template.js", "text/javascript"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
@@ -940,6 +954,17 @@ class Handler(BaseHTTPRequestHandler):
             except sqlite3.Error:
                 self.json(503,{'error':'Could not save this task. Try again.'})
             return
+        product_image=re.fullmatch(r'/api/essentials/([a-f0-9]{64})/image',url.path)
+        if product_image:
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if not 0<length<=10*1024*1024:raise ValueError('Choose an image up to 10 MB.')
+                options=parse_qs(url.query)
+                saved=essentials.save_image(self.server.database,product_image[1],options.get('name',[''])[0],self.rfile.read(length),int(options.get('revision',[''])[0]),normalize_model)
+                self.json(200 if saved else 409,{'saved':True} if saved else {'error':'This product image changed. Refresh before replacing it.'})
+            except ValueError as error:self.json(400,{'error':str(error)})
+            except sqlite3.Error:self.json(503,{'error':'Could not save the product image.'})
+            return
         route_action = re.fullmatch(r'/api/maintenance/routes/(plan|save|\d+/(?:reverse|edit))',url.path)
         if route_action:
             self.maintenance_route(route_action[1])
@@ -1126,6 +1151,7 @@ def main():
             CREATE INDEX IF NOT EXISTS delivery_activity_snapshot ON delivery_activity_lines(activity);
         """)
         maintenance.initialize(db)
+        essentials.initialize(db)
         account_access.initialize(db)
         db.commit()  # Finish contact seeding before the delivery migration transaction.
         db.execute("BEGIN IMMEDIATE")

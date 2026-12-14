@@ -1,5 +1,7 @@
 # Delivery Count
 
+**Essential items**, before Delivery tracker in the navigation, lists all imported products once per product name and model. Colour variants and case differences share one entry. The catalogue reads the existing product records, so later delivery uploads appear automatically. Search by product name/model and add a JPG, PNG, GIF or WebP image (up to 10 MB); images are shared across colours and included in backups and offline synchronisation. Earlier imports did not retain product images, so those entries initially show Add image. Access follows the Delivery tracker account permission.
+
 A shared delivery log for a local network. Import an Excel workbook, enter the arrival date and the total boxes, then search delivery history by any combination of product name, model and colour. History combines matching product names, models and colours within each delivery, listing distinct box numbers and barcodes with the summed quantity. The bottom row shows the quantity across the matching lines.
 
 Tick the rows you want and choose Download CSV. With nothing selected, the CSV includes all deliveries, even if the table is filtered. Selection stays active while you search.

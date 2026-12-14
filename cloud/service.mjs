@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {AppError,requireValue,text,uuid,now,parseJSON} from './core.mjs';
 import {PostgresStore,Files,collections} from './store.mjs';
 import * as deliveries from './deliveries.mjs';
+import * as essentials from './essentials.mjs';
 import * as maintenance from './maintenance.mjs';
 import * as dispatch from './dispatch.mjs';
 import * as routes from './routes.mjs';
@@ -40,8 +41,10 @@ export class Service {
     checkUpload(upload,context){if(!this.options.auth)return;const user=context.appUser;requireValue(user && (user.is_admin || upload.owner===user.username) && apiSections(new URL(upload.target,'https://local.invalid').pathname,'POST').some(section=>can(user,section,true)),'You do not have permission for this upload.',403);}
     async binary(path,query,bytes){
         let match=/^\/api\/maintenance\/issues\/(\d+)\/attachments$/.exec(path);
-        const photo=/^\/api\/maintenance\/units\/(\d+)\/photo$/.exec(path);requireValue(match || photo,'Upload endpoint not found.',404);
-        const file=inspectFile(bytes,query.get('name'),Boolean(photo));await this.files.set(file.blob_key,bytes);
+        const product=/^\/api\/essentials\/([a-f0-9]{64})\/image$/.exec(path);
+        const photo=/^\/api\/maintenance\/units\/(\d+)\/photo$/.exec(path);requireValue(match || photo || product,'Upload endpoint not found.',404);
+        const file=inspectFile(bytes,query.get('name'),Boolean(photo || product));await this.files.set(file.blob_key,bytes);
+        if(product)return this.store.write('product-image',state=>{essentials.saveImage(state,product[1],Number(query.get('revision')),file);return {saved:true};});
         return this.store.write(photo?'unit-photo':'issue-attachment',state=>{if(photo)savePhoto(state,Number(photo[1]),Number(query.get('revision')),file);else saveAttachment(state,Number(match[1]),query.get('kind') || 'document',file);return {saved:true};});
     }
     async handle(request,context={}){
@@ -58,6 +61,8 @@ export class Service {
                 else if(path==='/api/cloud/offline/snapshot')result=await this.store.read(snapshotCollections,state=>{const result=snapshot(state),routing=routingConfiguration(state);if(routing.openrouteservice_api_key){result.records=result.records.filter(row=>!(row.collection==='settings' && row.record_id==='routing'));result.records.push({collection:'settings',record_id:'routing',data:routing});}return result;});
                 else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})$/.exec(path))){const bytes=await this.files.get('files/'+match[1]);requireValue(bytes,'File not found.',404);return new Response(bytes,{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});}
                 else if(path==='/api/history')result=await this.store.read(deliveryCollections,state=>deliveries.history(state,query));
+                else if(path==='/api/essentials')result=await this.store.read(['products','product_images'],state=>({products:essentials.catalogue(state)}));
+                else if((match=/^\/api\/essentials\/([a-f0-9]{64})\/image$/.exec(path))){const file=await this.store.read(['product_images'],state=>state.get('product_images',match[1]));requireValue(file,'Product image not found.',404);return fileResponse(file,await this.files.get(file.blob_key),request,true);}
                 else if(path==='/api/deliveries')result=await this.store.read(deliveryCollections,deliveries.deliveryList);
                 else if(path==='/api/activity')result=await this.store.read(deliveryCollections,deliveries.activities);
                 else if(path==='/api/maintenance')result=await this.store.read(maintenanceCollections,state=>({units:maintenance.readUnits(state),contacts:maintenance.readContacts(state),unit_fields:maintenance.unitFields,fuel_settings:fuelSettings(state),travel_settings:settings(state)}));
@@ -77,7 +82,7 @@ export class Service {
                 }else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})\/(\d+)$/.exec(path))){const index=Number(match[2]);requireValue(index<17,'Too many offline file parts.');const bytes=await this.bytes(request,3*1024*1024);await this.files.set('offline-parts/'+match[1]+'/'+index,bytes);result={saved:true};
                 }else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})\/complete$/.exec(path))){const values=await this.body(request);requireValue(Number.isInteger(values.parts) && values.parts>=1 && values.parts<=17,'Invalid offline file parts.');const chunks=[];for(let i=0;i<values.parts;i++){const part=await this.files.get('offline-parts/'+match[1]+'/'+i);requireValue(part,'An offline file part is missing.');chunks.push(part);}const bytes=Buffer.concat(chunks);requireValue(createHash('sha256').update(bytes).digest('hex')===match[1],'Offline file checksum did not match.');const file=inspectFile(bytes,values.name,Boolean(values.photo));await this.files.set(file.blob_key,bytes);result={saved:true};
                 }else if(path==='/api/uploads/start'){
-                    const value=await this.body(request);requireValue(/^\/api\/(deliveries(?:\/\d+\/replace)?|maintenance\/(?:issues\/\d+\/attachments|units\/\d+\/photo))$/.test(new URL(value.target,'https://local.invalid').pathname) && !String(value.target).startsWith('//'),'Choose a valid upload target.');requireValue(Number.isInteger(value.size) && value.size>0 && value.size<=50*1024*1024,'Choose a file up to 50 MB.');
+                    const value=await this.body(request);requireValue(/^\/api\/(deliveries(?:\/\d+\/replace)?|essentials\/[a-f0-9]{64}\/image|maintenance\/(?:issues\/\d+\/attachments|units\/\d+\/photo))$/.test(new URL(value.target,'https://local.invalid').pathname) && !String(value.target).startsWith('//'),'Choose a valid upload target.');requireValue(Number.isInteger(value.size) && value.size>0 && value.size<=50*1024*1024,'Choose a file up to 50 MB.');
                     const id=crypto.randomUUID(),upload={id,target:value.target,size:value.size,parts:[],created_at:now(),request_id:value.request_id || id,owner:context.appUser?.username};this.checkUpload(upload,context);await this.store.write('start-upload',state=>state.set('imports','upload:'+id,upload));result={upload_id:id};
                 }else if((match=/^\/api\/uploads\/([a-f0-9-]{36})\/(\d+)$/.exec(path))){
                     const index=Number(match[2]),id=match[1],upload=await this.store.read(['imports'],state=>state.get('imports','upload:'+id));requireValue(upload,'Upload session not found.',404);this.checkUpload(upload,context);const bytes=await this.bytes(request,4*1024*1024);requireValue(index<20,'Too many upload chunks.');const hash=createHash('sha256').update(bytes).digest('hex'),blobKey='uploads/'+id+'/'+index+'/'+hash;await this.files.set(blobKey,bytes);await this.store.write('upload-chunk',state=>{state.get('imports','upload:'+id).parts[index]={key:blobKey,size:bytes.length};});result={saved:true};
@@ -86,7 +91,7 @@ export class Service {
                     this.checkUpload(upload,context);const job=await this.jobs.create(delivery?'delivery-import':'binary-upload',{parts:upload.parts.map(part=>part.key),target:target.pathname,query:target.search,extension:target.searchParams.get('extension')?.toLowerCase(),replaceId:replace?Number(replace[1]):null},context,upload.request_id);return json(202,{job_id:job,poll_url:'/api/jobs/'+job,auto_wait:true});
                 }else if(path==='/api/deliveries' || /^\/api\/deliveries\/\d+\/replace$/.test(path)){
                     const bytes=await this.bytes(request),id=crypto.randomUUID(),blobKey='workbooks/'+id;await this.files.set(blobKey,bytes);const replace=/^\/api\/deliveries\/(\d+)\/replace$/.exec(path),job=await this.jobs.create('delivery-import',{blob_key:blobKey,query:url.search,extension:query.get('extension')?.toLowerCase(),replaceId:replace?Number(replace[1]):null},context,query.get('request_id') || request.headers.get('Idempotency-Key'));return json(202,{job_id:job,poll_url:'/api/jobs/'+job,auto_wait:true});
-                }else if(/^\/api\/maintenance\/(issues\/\d+\/attachments|units\/\d+\/photo)$/.test(path))result=await this.binary(path,query,await this.bytes(request));
+                }else if(/^\/api\/maintenance\/(issues\/\d+\/attachments|units\/\d+\/photo)$/.test(path) || /^\/api\/essentials\/[a-f0-9]{64}\/image$/.test(path))result=await this.binary(path,query,await this.bytes(request));
                 else if(path==='/api/maintenance/routes/plan'){const values=await this.body(request),prepared=await this.store.read(maintenanceCollections,state=>routes.prepareRoute(state,values)),id=await this.jobs.create('route',prepared,context);return json(202,{job_id:id});}
                 else if(path==='/api/maintenance/travel/estimate'){const values=await this.body(request),id=await this.jobs.create('travel',values,context);return json(202,{job_id:id,poll_url:'/api/jobs/'+id,auto_wait:true});}
                 else if(path==='/api/cloud/migrate'){const bytes=await this.bytes(request,4*1024*1024),blobKey='migration-uploads/'+crypto.randomUUID();await this.files.set(blobKey,bytes);const id=await this.jobs.create('migration',{blob_key:blobKey},context);return json(202,{job_id:id,poll_url:'/api/jobs/'+id,auto_wait:true});}

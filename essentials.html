@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en-GB">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Essential items · Delivery Count</title>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/essentials.css">
+<script src="/api-client.js" defer></script><script src="/essentials.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
+<body>
+<header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/essentials" aria-current="page">Essential items</a><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/maintenance">Unit maintanance</a><a class="nav-link nav-dispatch" href="/dispatch" data-dispatch-nav>Dispatch Tasks<span class="dispatch-count" data-dispatch-count aria-hidden="true" hidden>0</span></a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
+<main class="wrap essentials-page">
+<section class="essentials-intro"><div><p class="eyebrow">PRODUCT CATALOGUE</p><h1>Essential items</h1><p>One place for every imported product. New products appear automatically from delivery uploads.</p></div><div class="essentials-count"><strong id="product-count">—</strong><span>unique products</span></div></section>
+<section class="card essentials-catalogue" aria-labelledby="catalogue-title">
+<div class="essentials-toolbar"><div><h2 id="catalogue-title">All products</h2><p>One entry per product name and model. Colour variants are combined.</p></div><label>Find a product<input id="product-search" type="search" placeholder="Search product name or model"></label></div>
+<p id="catalogue-status" class="note" role="status">Loading products…</p>
+<div class="table-scroll essentials-table-scroll" tabindex="0" aria-label="Essential items product list"><table class="essentials-table"><thead><tr><th scope="col">Product image</th><th scope="col">Product Name</th><th scope="col">Product Model</th></tr></thead><tbody id="catalogue-rows"></tbody></table></div>
+<button id="catalogue-more" type="button" class="secondary" hidden>Show next 100 products</button>
+<p class="note">Images can be added to each product. Images were excluded from earlier delivery imports.</p>
+</section>
+</main>
+<dialog id="product-image-dialog" aria-labelledby="product-image-title"><h2 id="product-image-title">Product image</h2><p id="product-image-description"></p>
+<div id="product-image-preview" class="product-image-preview"></div>
+<form id="product-image-form"><label>Choose product image<input id="product-image-file" type="file" accept=".jpg,.jpeg,.png,.gif,.webp" required></label><p class="note">JPG, PNG, GIF or WebP · up to 10 MB. The image is shared by all colours of this product and model.</p><p id="product-image-message" role="status"></p><div class="issue-actions"><button id="product-image-cancel" type="button" class="secondary">Cancel</button><button id="product-image-save" type="submit">Save image</button></div></form>
+</dialog>
+</body></html>

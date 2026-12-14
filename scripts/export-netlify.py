@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TABLES = ['deliveries','products','delivery_lines','delivery_activity','delivery_activity_lines',
+TABLES = ['deliveries','products','product_images','delivery_lines','delivery_activity','delivery_activity_lines',
           'maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments',
           'maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges',
           'maintenance_route_quotes','maintenance_route_trip_versions','maintenance_route_trip_saves',

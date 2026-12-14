@@ -45,7 +45,7 @@
         if(root.document?.documentElement?.dataset.localEpoch)accept.set('X-Local-Epoch',root.document.documentElement.dataset.localEpoch);
         options={...options,headers:accept,credentials:options?.credentials || 'same-origin'};
         const native=root.document?.documentElement?.dataset.hosting==='netlify';
-        if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|maintenance\/)/.test(String(input))) {
+        if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|essentials\/|maintenance\/)/.test(String(input))) {
             const file=options.body,requestId=root.crypto.randomUUID(),headers=new Headers(options.headers);
             headers.set('Idempotency-Key',requestId);
             if(file.size>3*1024*1024){
@@ -80,7 +80,7 @@
         if(options?.signal)signals.set(response,options.signal);
         return response;
     }
-    const sectionFor=path=>path==='/' || path==='/index.html'?'delivery_tracker':path.startsWith('/maintenance') || path.startsWith('/trip-print')?'unit_maintenance':path.startsWith('/dispatch')?'dispatch_tasks':path.startsWith('/edit')?'edit_deliveries':path.startsWith('/cloud-settings')?'cloud_settings':path.startsWith('/admin-settings')?'admin_settings':path.startsWith('/delivery')?'delivery_tracker':null;
+    const sectionFor=path=>path.startsWith('/essentials')?'delivery_tracker':path==='/' || path==='/index.html'?'delivery_tracker':path.startsWith('/maintenance') || path.startsWith('/trip-print')?'unit_maintenance':path.startsWith('/dispatch')?'dispatch_tasks':path.startsWith('/edit')?'edit_deliveries':path.startsWith('/cloud-settings')?'cloud_settings':path.startsWith('/admin-settings')?'admin_settings':path.startsWith('/delivery')?'delivery_tracker':null;
     root.Api={read,fetch:request,user:null,sectionFor,can:(section,write=false)=>!root.document?.documentElement?.dataset.auth || Boolean(root.Api.user?.is_admin || root.Api.user?.permissions?.[section]==='edit' || !write && root.Api.user?.permissions?.[section]==='view')};
     Object.defineProperty(root.Api,'busy',{get:()=>pendingRequests>0 || retryNotBefore>Date.now()});
     async function initializeAccess(){

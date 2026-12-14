@@ -1,5 +1,5 @@
 import {randomUUID,now,requireValue,AppError} from './core.mjs';
-import {can} from './permissions.mjs';
+import {can,apiSections} from './permissions.mjs';
 export class Jobs {
     constructor(store,execute){this.store=store;this.execute=execute;this.active=new Map();}
     async create(kind,input,context,requestId=null){
@@ -16,5 +16,5 @@ export class Jobs {
         catch(error){await this.store.write('fail-job',state=>{const current=state.get('jobs',id);if(current?.worker===worker)Object.assign(current,{state:'failed',message:error instanceof AppError?error.message:'This operation could not finish. Check the saved records before retrying.',finished_at:now(),lease_until:''});});}
         finally{clearInterval(heartbeat);}
     }
-    async read(id,context){const job=await this.store.read(['jobs'],state=>state.get('jobs',id));requireValue(job,'This operation is no longer available. Try again.',404);const user=context?.appUser;if(user && !user.is_admin){const section=job.kind==='migration'?'cloud_settings':['route','travel'].includes(job.kind)?'unit_maintenance':job.kind==='binary-upload'?'unit_maintenance':job.input?.replaceId?'edit_deliveries':'delivery_tracker';requireValue(job.owner===user.username && can(user,section),'You do not have permission to view this operation.',403);}if(job.state==='queued' || job.state==='running' && job.lease_until<=now())this.schedule(id,context);return {state:job.state,message:job.message,result:job.result,...(job.result?.plan?{plan:job.result.plan}:{})};}
+    async read(id,context){const job=await this.store.read(['jobs'],state=>state.get('jobs',id));requireValue(job,'This operation is no longer available. Try again.',404);const user=context?.appUser;if(user && !user.is_admin){const section=job.kind==='migration'?'cloud_settings':['route','travel'].includes(job.kind)?'unit_maintenance':job.kind==='binary-upload'?apiSections(job.input.target,'POST')[0]:job.input?.replaceId?'edit_deliveries':'delivery_tracker';requireValue(job.owner===user.username && can(user,section),'You do not have permission to view this operation.',403);}if(job.state==='queued' || job.state==='running' && job.lease_until<=now())this.schedule(id,context);return {state:job.state,message:job.message,result:job.result,...(job.result?.plan?{plan:job.result.plan}:{})};}
 }

@@ -41,7 +41,7 @@ function permitted(state,change,owner){
     const user=actor.username===owner?{is_admin:true}:state.rows('accounts').find(row=>row.username===actor.username && row.active);
     requireValue(user && can(user,actor.section,true),'An offline author no longer has permission. Keep these changes locally for administrator review.',409);
     const section=actor.section,c=change.collection;
-    requireValue(user.is_admin || (['delivery_tracker','edit_deliveries'].includes(section) && ['deliveries','products','delivery_lines','delivery_activity','delivery_activity_lines','imports'].includes(c)) || section==='unit_maintenance' && (c.startsWith('maintenance_') || c==='dispatch_contacts') || section==='dispatch_tasks' && ['dispatch_tasks','maintenance_issues'].includes(c),'The offline author cannot change this section.',403);
+    requireValue(user.is_admin || (['delivery_tracker','edit_deliveries'].includes(section) && ['deliveries','products','product_images','delivery_lines','delivery_activity','delivery_activity_lines','imports'].includes(c)) || section==='unit_maintenance' && (c.startsWith('maintenance_') || c==='dispatch_contacts') || section==='dispatch_tasks' && ['dispatch_tasks','maintenance_issues'].includes(c),'The offline author cannot change this section.',403);
     if(!user.is_admin && section==='dispatch_tasks' && c==='maintenance_issues')requireValue(assignedToDispatch(state,change.after || change.before),'This issue is no longer assigned to Dispatch.',409);
 }
 function validate(state){
@@ -54,12 +54,12 @@ export async function applyChanges(store,files,input,owner){
     requireValue(input?.format==='delivery-offline-changes-v1' && /^[a-f0-9-]{36}$/.test(input.id) && Array.isArray(input.changes) && input.changes.length<=100000,'Invalid offline change package.');
     const hash=version(input),seen=new Set();
     for(const change of input.changes){requireValue(writable.includes(change.collection) && typeof change.record_id==='string' && change.record_id.length<=200 && (change.collection!=='imports' || change.record_id.startsWith('delivery:')) && !seen.has(identity(change)),'Invalid or duplicate offline record.');seen.add(identity(change));for(const value of [change.before,change.after]){requireValue(value==null || typeof value==='object' && !Array.isArray(value) && !('content' in value),'Invalid offline record contents.');if(value && numeric.has(change.collection))requireValue(Number.isSafeInteger(value.id) && value.id>0 && String(value.id)===change.record_id,'Invalid offline numeric identity.');}
-        if(['maintenance_attachments','maintenance_unit_photos'].includes(change.collection) && change.after){const row=change.after;requireValue(/^[a-f0-9]{64}$/.test(row.digest) && row.blob_key==='files/'+row.digest,'Invalid offline file reference.');const content=await files.get(row.blob_key);requireValue(content && createHash('sha256').update(content).digest('hex')===row.digest,'An offline attachment has not finished uploading.',409);}}
+        if(['maintenance_attachments','maintenance_unit_photos','product_images'].includes(change.collection) && change.after){const row=change.after;requireValue(/^[a-f0-9]{64}$/.test(row.digest) && row.blob_key==='files/'+row.digest,'Invalid offline file reference.');const content=await files.get(row.blob_key);requireValue(content && createHash('sha256').update(content).digest('hex')===row.digest,'An offline attachment has not finished uploading.',409);}}
     return store.write('offline-sync',state=>{
         const receipt=state.get('imports','offline-sync:'+input.id);if(receipt){requireValue(receipt.hash===hash,'This sync identifier was already used.',409);return receipt.result;}
         const conflicts=[],mapping={},skip=new Set(),replaceDuplicate=new Set();
         for(const change of input.changes){permitted(state,change,owner);const current=state.get(change.collection,change.record_id) ?? null;
-            if(change.before!==null && !same(current,change.before) && !same(current,change.after)){
+            if((change.before!==null || change.collection==='product_images' && current!==null) && !same(current,change.before) && !same(current,change.after)){
                 const decision=input.resolutions?.[identity(change)];if(decision?.version===version(current) && ['cloud','offline'].includes(decision.choice)){if(decision.choice==='cloud')skip.add(identity(change));}
                 else conflicts.push({key:identity(change),collection:change.collection,id:change.record_id,cloud:current,offline:change.after,version:version(current)});
             }
