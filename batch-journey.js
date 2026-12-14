@@ -40,7 +40,7 @@
     function summary(){
         overview.replaceChildren();overview.hidden=!multiple();if(!multiple() || !journey)return;
         overview.append(textElement('h3','Shared unit journey'));
-        overview.append(textElement('p','Unit stops follow the order above. Each unit pays for the leg from the previous stop and back, with journey time at £10/hour. Issues at the same unit share its charge equally.','issue-meta'));
+        overview.append(textElement('p','Unit stops follow the order above. Each unit pays for its incoming leg plus an equal share of the final leg, with journey time at £10/hour. Issues at the same unit share its total equally.','issue-meta'));
         for(let index=0;index<drafts().length;index++){
             const draft=drafts()[index],amount=allocation(index);
             draft.travelText=amount==null?'Not calculated':money.format(amount/100);
@@ -49,15 +49,14 @@
         if(!enabled()){overview.append(textElement('p','Travel charges are switched off for this journey.'));return;}
         if(!journey.plan){overview.append(textElement('p','Choose each unit and complete the route to preview its charges.'));return;}
         const table=document.createElement('table'),head=document.createElement('thead'),headers=document.createElement('tr');
-        for(const label of ['Stop','Mileage','Journey time','Total charge']){const th=textElement('th',label);th.scope='col';headers.append(th);}head.append(headers);table.append(head);
+        for(const label of ['Stop','Incoming mileage','Incoming time','Final leg share','Total charge']){const th=textElement('th',label);th.scope='col';headers.append(th);}head.append(headers);table.append(head);
         const body=document.createElement('tbody');
-        journey.plan.stops.forEach((stop,index)=>{
+        journey.plan.stops.filter(stop=>!stop.final).forEach((stop,index)=>{
             const row=document.createElement('tr');
-            for(const value of [(stop.final?'Finish':String(index+1))+ ' · '+stop.name,money.format(stop.billing.total_cost_pence/100),money.format(stop.time_cost_pence/100),money.format(stop.total_cost_pence/100)])row.append(textElement('td',value));
+            for(const value of [(stop.final?'Finish':String(index+1))+ ' · '+stop.name,money.format(stop.billing.total_cost_pence/100),money.format(stop.time_cost_pence/100),money.format((stop.finish_share_cost_pence || 0)/100),money.format(stop.total_cost_pence/100)])row.append(textElement('td',value));
             body.append(row);
         });table.append(body);const scroll=textElement('div','','travel-leg-table-scroll');scroll.append(table);overview.append(scroll);
-        const final=journey.plan.stops.at(-1);
-        overview.append(textElement('p','Total allocated journey: '+money.format(journey.plan.total_cost_pence/100)+' · Mileage '+formatMileageRate(journey.plan.rate_per_mile)+'/mile + £10/hour. The final leg ('+money.format(final.total_cost_pence/100)+') belongs to the finishing stop and is retained on the saved van trip.','batch-journey-total'));
+        overview.append(textElement('p','Total allocated journey: '+money.format(journey.plan.total_cost_pence/100)+' · Mileage '+formatMileageRate(journey.plan.rate_per_mile)+'/mile + £10/hour. The final leg ('+money.format(journey.plan.finishing_stop_cost_pence/100)+') is already included in the equal shares above.','batch-journey-total'));
     }
     function apply(){
         if(!multiple() || !journey){overview.hidden=true;if(singleRecalculate){singleRecalculate=false;scheduleTravelCalculation();}return;}

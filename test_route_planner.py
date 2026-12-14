@@ -54,15 +54,15 @@ class RoutePlannerTests(unittest.TestCase):
     def records(self):
         return {issue['id']:issue for unit in maintenance.read_units(self.database) for issue in unit['issues']}
 
-    def test_optimised_order_and_previous_stop_return_billing_and_finish_ledger(self):
+    def test_incoming_legs_and_equal_final_leg_shares(self):
         plan=self.quote()
         self.assertEqual([stop['unit_id'] for stop in plan['stops']],[172,173,None])
         self.assertEqual(plan['actual']['total_miles'],60)
-        self.assertEqual([stop['billing']['total_miles'] for stop in plan['stops']],[21,42,30])
-        self.assertEqual([stop['billing']['total_cost_pence'] for stop in plan['stops']],[1050,2100,1500])
-        self.assertEqual([part['cost_pence'] for part in plan['stops'][0]['allocations']],[525,525])
-        self.assertEqual(plan['stops'][-1]['unallocated_pence'],1500)
-        self.assertEqual(plan['total_cost_pence'],4650)
+        self.assertEqual([stop['billing']['total_miles'] for stop in plan['stops']],[10,20,30])
+        self.assertEqual([stop['billing']['total_cost_pence'] for stop in plan['stops']],[500,1000,1500])
+        self.assertEqual([part['cost_pence'] for part in plan['stops'][0]['allocations']],[625,625])
+        self.assertEqual(plan['stops'][-1]['unallocated_pence'],0)
+        self.assertEqual(plan['total_cost_pence'],3000)
         self.assertEqual(planner.split_pence(100,[8,6,7]),[{'issue_id':6,'cost_pence':34},{'issue_id':7,'cost_pence':33},{'issue_id':8,'cost_pence':33}])
         self.assertEqual(len(self.records()[self.ids[0]]['route_charges']),0)  # Preview never applies charges.
 
@@ -73,7 +73,7 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(len(preview['groups']),2)
         self.assertEqual([stop['unit_id'] for stop in preview['stops']],[173,172,None])
         self.assertEqual(preview['actual']['total_miles'],133)
-        self.assertEqual(preview['total_cost_pence'],12200)
+        self.assertEqual(preview['total_cost_pence'],8867)
         self.assertTrue(all(not stop['allocations'] for stop in preview['stops']))
         with self.assertRaisesRegex(ValueError,'Save the unit issues'):
             self.save(preview)
@@ -82,37 +82,37 @@ class RoutePlannerTests(unittest.TestCase):
         real=self.quote(rate_per_hour='10.00',route_points=points,optimise_order=False)
         self.assertEqual(real['total_cost_pence'],preview['total_cost_pence'])
         self.save(real)
-        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],1400)
-        self.assertEqual(self.records()[self.ids[1]]['route_cost_pence'],1400)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],917)
+        self.assertEqual(self.records()[self.ids[1]]['route_cost_pence'],916)
         for invalid in ([],[True],[99999],list(range(19))):
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):
                 self.quote(draft_unit_ids=invalid)
 
-    def test_selected_finish_unit_is_held_last_and_receives_its_one_way_charge(self):
+    def test_finish_unit_is_held_last_and_its_leg_is_shared_by_middle_stops(self):
         plan=self.quote(finish_unit_id=173,finish_name='173 · Unit 173',finish_postcode=B)
         self.assertEqual([stop['unit_id'] for stop in plan['stops']],[172,173])
         self.assertEqual(plan['actual']['total_miles'],30)
         self.assertEqual(plan['stops'][-1]['billing']['total_miles'],20)
-        self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':1000}])
-        self.assertEqual(plan['total_cost_pence'],2050)
+        self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':0}])
+        self.assertEqual(plan['total_cost_pence'],1500)
 
-    def test_hourly_travel_uses_directed_return_times_and_combined_issue_shares(self):
+    def test_hourly_travel_uses_actual_leg_times_and_combined_issue_shares(self):
         plan=self.quote(rate_per_hour='10.00')
-        self.assertEqual([stop['billing_duration_seconds'] for stop in plan['stops']],[1260,2520,1800])
-        self.assertEqual([stop['time_cost_pence'] for stop in plan['stops']],[350,700,500])
-        self.assertEqual(plan['billable_duration_seconds'],5580)
-        self.assertEqual(plan['duration_seconds'],3600)  # Actual journey excludes the billing return legs.
-        self.assertEqual(plan['total_cost_pence'],6200)
-        self.assertEqual(plan['mileage_cost_pence'],4650)
-        self.assertEqual(plan['time_cost_pence'],1550)
-        self.assertEqual(plan['stops'][0]['allocations'],[{'issue_id':self.ids[0],'cost_pence':700},{'issue_id':self.ids[1],'cost_pence':700}])
+        self.assertEqual([stop['billing_duration_seconds'] for stop in plan['stops']],[600,1200,1800])
+        self.assertEqual([stop['time_cost_pence'] for stop in plan['stops']],[167,333,500])
+        self.assertEqual(plan['billable_duration_seconds'],3600)
+        self.assertEqual(plan['duration_seconds'],3600)  # Each actual leg is charged once.
+        self.assertEqual(plan['total_cost_pence'],4000)
+        self.assertEqual(plan['mileage_cost_pence'],3000)
+        self.assertEqual(plan['time_cost_pence'],1000)
+        self.assertEqual(plan['stops'][0]['allocations'],[{'issue_id':self.ids[0],'cost_pence':834},{'issue_id':self.ids[1],'cost_pence':833}])
         self.assertEqual(plan['finishing_stop_cost_pence'],2000)
         trip=self.save(plan)
-        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],1700)
-        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],2800)
+        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],1834)
+        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],2333)
         edited=planner.edit_quote(self.database,trip,0)
         self.assertEqual(edited['rate_per_hour'],'10.00')
-        self.assertEqual(edited['total_cost_pence'],6200)
+        self.assertEqual(edited['total_cost_pence'],4000)
         self.assertTrue(planner.reverse(self.database,trip,0))
         self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],1000)
 
@@ -122,27 +122,35 @@ class RoutePlannerTests(unittest.TestCase):
         plan=self.quote(rate_per_hour='10.01',route_points=self.route_points(172,173,None))
         self.assertEqual(plan['start']['time_cost_pence'],0)
         self.assertTrue(all(part['cost_pence']==0 for part in plan['start']['allocations']))
-        self.assertEqual(plan['stops'][0]['time_cost_pence'],701)
+        self.assertEqual(plan['stops'][0]['time_cost_pence'],334)
         self.assertEqual(sum(stop['total_cost_pence'] for stop in plan['stops']),plan['total_cost_pence'])
         for stop in plan['stops']:
             self.assertEqual(sum(part['cost_pence'] for part in stop['allocations'])+stop['unallocated_pence'],stop['total_cost_pence'])
 
-    def test_legacy_trip_metadata_edit_preserves_mileage_only_charges(self):
-        plan=self.quote();trip_id=self.save(plan)
-        with closing(sqlite3.connect(self.database)) as db,db:
-            row=db.execute('SELECT payload FROM maintenance_route_trips WHERE id=?',(trip_id,)).fetchone()
-            legacy=json.loads(row[0])
-            for key in ('rate_per_hour','time_cost_pence','mileage_cost_pence','billable_duration_seconds'):legacy.pop(key,None)
-            for stop in [legacy['start'],*legacy['stops']]:
-                for key in ('time_cost_pence','total_cost_pence','billing_duration_seconds','outbound_duration_seconds','return_duration_seconds'):stop.pop(key,None)
-            db.execute('UPDATE maintenance_route_trips SET payload=? WHERE id=?',(json.dumps(legacy),trip_id))
+    def test_legacy_trip_metadata_edit_preserves_historical_charges_until_recalculated(self):
+        legacy=self.quote()
+        for key in ('quote_id','charging_method','finish_shared_between','rate_per_hour','time_cost_pence','mileage_cost_pence','billable_duration_seconds'):
+            legacy.pop(key,None)
+        for index,stop in enumerate(legacy['stops']):
+            previous=stop['from_postcode'];code=stop['postcode']
+            stop['billing']=planner.travel.mileage_route([previous,code] if stop['final'] else [previous,code,previous],
+                [[10*1609.344,11*1609.344],[20*1609.344,22*1609.344],[30*1609.344]][index],'0.50')
+            stop['allocations']=planner.split_pence(stop['billing']['total_cost_pence'],[part['issue_id'] for part in stop['allocations']])
+            stop['unallocated_pence']=0 if stop['allocations'] else stop['billing']['total_cost_pence']
+            for key in ('charge_basis','incoming_cost_pence','finish_shared_between','finish_share_cost_pence','finish_share_mileage_cost_pence','finish_share_time_cost_pence','time_cost_pence','total_cost_pence','billing_duration_seconds','outbound_duration_seconds','return_duration_seconds'):
+                stop.pop(key,None)
+        legacy['total_cost_pence']=4650
+        trip_id=self.save(planner.store_quote(self.database,legacy))
         edit=planner.edit_quote(self.database,trip_id,0)
         self.assertNotIn('rate_per_hour',edit)
+        self.assertNotIn('charging_method',edit)
         self.save(edit,driver='Updated legacy driver')
         self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],525)
+        self.assertEqual(planner.trip(self.database,trip_id)['plan']['total_cost_pence'],4650)
         upgraded=self.quote(edit_trip_id=trip_id,edit_revision=1,rate_per_hour='10')
         self.save(upgraded)
-        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],700)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],834)
+        self.assertEqual(planner.trip(self.database,trip_id)['plan']['total_cost_pence'],4000)
 
     def test_hourly_half_penny_rounds_up_before_issue_splitting(self):
         def short_matrix(codes,preference,progress):
@@ -151,6 +159,24 @@ class RoutePlannerTests(unittest.TestCase):
             plan=planner.quote(self.database,self.values|{'rate_per_hour':'6','issue_ids':[self.ids[0]]})
         self.assertEqual([stop['time_cost_pence'] for stop in plan['stops']],[1,1])
         self.assertEqual(plan['stops'][-1]['billing_duration_seconds'],3)
+
+    def test_final_leg_is_split_per_stop_before_issues_and_conserves_mixed_cost_pennies(self):
+        def tiny_matrix(codes,preference,progress):
+            return [[{'distance':16.09344 if a==B and b==BASE else 0,'duration':3 if a==B and b==BASE else 0} for b in codes] for a in codes],{}
+        with patch.object(planner,'road_matrix',side_effect=tiny_matrix):
+            plan=planner.quote(self.database,self.values|dict(rate_per_hour='6',route_points=self.route_points(None,172,173,None)))
+        self.assertEqual(plan['total_cost_pence'],2)
+        self.assertEqual([stop['total_cost_pence'] for stop in plan['stops']],[1,1,0])
+        self.assertEqual([stop['finish_share_cost_pence'] for stop in plan['stops'][:-1]],[1,1])
+        self.assertEqual([stop['finish_share_time_cost_pence'] for stop in plan['stops'][:-1]],[0,1])
+        self.assertEqual(sum(part['cost_pence'] for stop in plan['stops'] for part in stop['allocations']),2)
+        self.assertEqual(plan['mileage_cost_pence']+plan['time_cost_pence'],plan['total_cost_pence'])
+
+    def test_no_middle_stops_assigns_the_single_leg_to_the_finishing_destination(self):
+        plan=self.quote(issue_ids=[self.ids[-1]],finish_unit_id=173,rate_per_hour='10.00')
+        self.assertEqual(plan['finish_shared_between'],0)
+        self.assertEqual(plan['total_cost_pence'],6667)
+        self.assertEqual(plan['stops'][0]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':6667}])
 
     def route_points(self,*points):
         return [dict(point_id=str(index),unit_id=point if isinstance(point,int) else None,name='Depot',postcode=BASE)
@@ -162,10 +188,10 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(manual['order_mode'],'manual')
         self.assertEqual([stop['unit_id'] for stop in manual['stops']],[173,172,None])
         self.assertEqual(manual['actual']['total_miles'],133)
-        self.assertEqual(manual['total_cost_pence'],9150)
+        self.assertEqual(manual['total_cost_pence'],6650)
         optimal=self.quote(route_points=points,optimise_order=True)
         self.assertEqual([stop['unit_id'] for stop in optimal['stops']],[172,173,None])
-        self.assertEqual(optimal['total_cost_pence'],4650)
+        self.assertEqual(optimal['total_cost_pence'],3000)
         self.assertEqual(optimal['route_points'][0]['point_id'],'0')
         self.assertEqual(optimal['route_points'][-1]['point_id'],'3')
 
@@ -174,19 +200,19 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(plan['start']['unit_id'],172)
         self.assertEqual([part['cost_pence'] for part in plan['start']['allocations']],[0,0])
         self.assertEqual([stop['unit_id'] for stop in plan['stops']],[None,173,None])
-        self.assertEqual(plan['stops'][0]['unallocated_pence'],1050)
+        self.assertEqual(plan['stops'][0]['unallocated_pence'],1300)
         self.assertEqual(plan['actual']['total_miles'],141)
         trip=self.save(plan)
         records=self.records()
         self.assertEqual(records[self.ids[0]]['route_cost_pence'],0)
         self.assertTrue(records[self.ids[0]]['route_charges'][0]['stop']['initial'])
-        self.assertEqual(records[self.ids[-1]]['route_cost_pence'],6500)
+        self.assertEqual(records[self.ids[-1]]['route_cost_pence'],5750)
         self.assertTrue(planner.reverse(self.database,trip,0))
         self.assertEqual(self.records()[self.ids[0]]['route_charges'],[])
 
-    def test_moved_finishing_unit_receives_final_leg_and_invalid_route_points_are_rejected(self):
+    def test_finishing_unit_leg_is_shared_and_invalid_route_points_are_rejected(self):
         plan=self.quote(route_points=self.route_points(None,172,None,173))
-        self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':5000}])
+        self.assertEqual(plan['stops'][-1]['allocations'],[{'issue_id':self.ids[-1],'cost_pence':0}])
         for points in ([],self.route_points(None,172,None),self.route_points(None,172,172,173,None),[{},{}],self.route_points(None,999,172,173,None)):
             with self.subTest(points=points),self.assertRaises(ValueError):self.quote(route_points=points)
         points=self.route_points(None,172,173,None);points[1]['point_id']=points[0]['point_id']
@@ -255,10 +281,10 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(plan['finish']['postcode'],BASE)
         self.assertEqual([stop['unit_id'] for stop in plan['stops']],[172,173,175])
         self.assertEqual(plan['stops'][-1]['allocations'],[])
-        self.assertEqual(plan['stops'][-1]['unallocated_pence'],1500)
+        self.assertEqual(plan['stops'][-1]['unallocated_pence'],0)
         trip=self.save(plan)
         self.assertEqual(planner.trip(self.database,trip)['plan']['finish']['unit_id'],175)
-        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],2100)
+        self.assertEqual(self.records()[self.ids[-1]]['route_cost_pence'],1750)
 
     def test_changes_to_unselected_endpoint_units_invalidate_the_preview(self):
         self.add_endpoint_units()
@@ -278,11 +304,11 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(self.save(plan,request_id=request_id),trip_id)
         self.assertEqual(self.save(plan),trip_id)  # Same quote cannot create another trip either.
         records=self.records()
-        self.assertEqual(records[self.ids[0]]['route_cost_pence'],525)
-        self.assertEqual(records[self.ids[0]]['final_cost_pence'],1525)
-        self.assertEqual(records[self.ids[-1]]['final_cost_pence'],3100)
+        self.assertEqual(records[self.ids[0]]['route_cost_pence'],625)
+        self.assertEqual(records[self.ids[0]]['final_cost_pence'],1625)
+        self.assertEqual(records[self.ids[-1]]['final_cost_pence'],2750)
         self.assertTrue(maintenance.save_issue(self.database,172,self.ids[0],dict(description='Updated repair',cost='20',revision=1)))
-        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],2525)
+        self.assertEqual(self.records()[self.ids[0]]['final_cost_pence'],2625)
         backup=Path(self.folder.name)/'backup.sqlite3'
         with closing(sqlite3.connect(self.database)) as source,closing(sqlite3.connect(backup)) as target:
             source.backup(target)
@@ -310,7 +336,7 @@ class RoutePlannerTests(unittest.TestCase):
         updated=planner.trip(self.database,trip_id)
         self.assertEqual(updated['revision'],1)
         self.assertEqual(updated['plan']['driver'],'Bea')
-        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],525)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],625)
         with closing(sqlite3.connect(self.database)) as db:
             history=db.execute('SELECT revision,payload FROM maintenance_route_trip_versions WHERE trip=?',(trip_id,)).fetchall()
         self.assertEqual(history[0][0],0)
@@ -368,7 +394,7 @@ class RoutePlannerTests(unittest.TestCase):
         expensive=self.quote(edit_trip_id=trip_id,edit_revision=1,rate_per_mile='100')
         with self.assertRaises(ValueError):self.save(expensive)
         self.assertEqual(planner.trip(self.database,trip_id),current)
-        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],525)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],625)
         final=planner.edit_quote(self.database,trip_id,1)
         planner.reverse(self.database,trip_id,1)
         self.assertFalse(self.save(final))
@@ -408,11 +434,11 @@ class RoutePlannerTests(unittest.TestCase):
 
     def test_removing_work_recalculates_stops_shares_and_a_single_remaining_issue(self):
         smaller=self.quote(issue_ids=[self.ids[0],self.ids[-1]])
-        self.assertEqual(smaller['stops'][0]['allocations'],[{'issue_id':self.ids[0],'cost_pence':1050}])
+        self.assertEqual(smaller['stops'][0]['allocations'],[{'issue_id':self.ids[0],'cost_pence':1250}])
         single=self.quote(issue_ids=[self.ids[0]])
         self.assertEqual([stop['unit_id'] for stop in single['stops']],[172,None])
         self.assertEqual(single['actual']['total_miles'],21)
-        self.assertEqual(single['total_cost_pence'],1600)
+        self.assertEqual(single['total_cost_pence'],1050)
         self.assertEqual(self.quote(issue_ids=[self.ids[0],self.ids[0]])['stops'],single['stops'])
         self.save(single)
         records=self.records()
@@ -474,7 +500,7 @@ class RoutePlannerTests(unittest.TestCase):
                     time.sleep(.02)
                 self.assertEqual(result['state'],'ready')
                 trip=post('/api/maintenance/routes/save',dict(quote_id=result['plan']['quote_id'],driver='Alex',trip_date=date.today().isoformat(),request_id=str(uuid.uuid4())))
-                self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],525)
+                self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],625)
                 self.assertEqual(get('/api/maintenance/routes')['trips'][0]['id'],trip['trip_id'])
                 self.assertEqual(get('/api/maintenance/routes/'+str(trip['trip_id']))['trip']['id'],trip['trip_id'])
                 edit=post(f"/api/maintenance/routes/{trip['trip_id']}/edit",dict(revision=0))
@@ -482,7 +508,7 @@ class RoutePlannerTests(unittest.TestCase):
                 self.assertEqual(edited['trip_id'],trip['trip_id'])
                 self.assertEqual(get('/api/maintenance/routes')['trips'][0]['plan']['driver'],'Updated driver')
                 self.assertEqual(len(get('/api/maintenance/routes')['trips']),1)
-                self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],525)
+                self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],625)
                 post(f"/api/maintenance/routes/{trip['trip_id']}/reverse",dict(revision=1))
                 self.assertEqual(get('/api/maintenance')['units'][0]['issues'][0]['route_cost_pence'],0)
             finally:

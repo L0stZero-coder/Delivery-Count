@@ -20,3 +20,9 @@ test('starting points and warehouse endpoints render without unit records or inv
     const start=models(plan)[0];assert.equal(start.total,0);assert.equal(start.seconds,0);assert.deepEqual(start.issues,[]);assert.equal(start.address,'TW5 9PR');assert.equal(start.manager.name,'Not assigned');
     assert.equal(duration(3599),'1h 00m');assert.equal(duration(null),'Not recorded');
 });
+test('shared-finish trip details retain incoming costs, final-leg shares and the allocated stop subtotal',()=>{
+    const current=structuredClone(plan);current.charging_method='incoming_shared_finish';
+    Object.assign(current.stops[0],{finish_shared_between:2,finish_share_cost_pence:1000,finish_share_mileage_cost_pence:750,finish_share_time_cost_pence:250,billing:{total_miles:10,total_cost_pence:500},billing_duration_seconds:600,time_cost_pence:167,total_cost_pence:1667});
+    const stop=models(current)[1];assert.equal(stop.chargingMethod,'incoming_shared_finish');assert.equal(stop.mileage,500);assert.equal(stop.timeCost,167);assert.equal(stop.finishShare,1000);assert.equal(stop.finishShareMileage+stop.finishShareTime,stop.finishShare);assert.equal(stop.total,1667);
+    assert.equal(models(plan)[1].chargingMethod,undefined);
+});

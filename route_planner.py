@@ -427,12 +427,10 @@ def quote(database, values, progress=lambda message: None):
     previous = start
     for index, stop in enumerate(ordered,1):
         outbound = matrix[codes.index(previous['postcode'])][codes.index(stop['postcode'])]
-        back = matrix[codes.index(stop['postcode'])][codes.index(previous['postcode'])]
         final = index == len(ordered)
-        distances = [outbound['distance']] if final else [outbound['distance'],back['distance']]
-        billing = travel.mileage_route([previous['postcode'],stop['postcode']] if final else [previous['postcode'],stop['postcode'],previous['postcode']],distances,rate)
+        billing = travel.mileage_route([previous['postcode'],stop['postcode']],[outbound['distance']],rate)
         issues = stop.get('issues',[])
-        duration = outbound['duration'] + (0 if final else back['duration'])
+        duration = outbound['duration']
         time_cost = int((Decimal(str(duration))*Decimal(time_rate)*100/3600).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
         total_cost = billing['total_cost_pence'] + time_cost
         allocations = split_pence(total_cost,[issue['id'] for issue in issues])
@@ -440,14 +438,29 @@ def quote(database, values, progress=lambda message: None):
                       'from_name':previous['name'],'from_postcode':previous['postcode'],
                       'final':final,'billing':billing,'allocations':allocations,
                       'billing_duration_seconds':duration,'outbound_duration_seconds':outbound['duration'],
-                      'return_duration_seconds':0 if final else back['duration'],
+                      'return_duration_seconds':0,'charge_basis':'incoming_shared_finish','incoming_cost_pence':total_cost,
                       'time_cost_pence':time_cost,'total_cost_pence':total_cost,
                       'unallocated_pence':0 if allocations else total_cost})
         actual_legs.append({'from_name':previous['name'],'to_name':stop['name'],'from_postcode':previous['postcode'],
                             'to_postcode':stop['postcode'],**outbound})
         previous = stop
+    # Split the final leg between visits first, then split each visit's total between its issues.
+    final_stop, visited = stops[-1], stops[:-1]
+    finish_shares = split_pence(final_stop['incoming_cost_pence'],range(len(visited)))
+    mileage_shares = split_pence(final_stop['billing']['total_cost_pence'],range(len(visited)))
+    for index, stop in enumerate(visited):
+        stop['finish_share_cost_pence'] = finish_shares[index]['cost_pence']
+        stop['finish_share_mileage_cost_pence'] = mileage_shares[index]['cost_pence']
+        stop['finish_share_time_cost_pence'] = stop['finish_share_cost_pence']-stop['finish_share_mileage_cost_pence']
+        stop['finish_shared_between'] = len(visited)
+        stop['total_cost_pence'] = stop['incoming_cost_pence']+stop['finish_share_cost_pence']
+        stop['allocations'] = split_pence(stop['total_cost_pence'],[part['issue_id'] for part in stop['allocations']])
+        stop['unallocated_pence'] = 0 if stop['allocations'] else stop['total_cost_pence']
+    final_stop['finish_shared_between'] = len(visited)
+    if visited:
+        final_stop.update(total_cost_pence=0,unallocated_pence=0,allocations=split_pence(0,[part['issue_id'] for part in final_stop['allocations']]))
     actual = travel.mileage_route([start['postcode'],*[stop['postcode'] for stop in stops]], [leg['distance'] for leg in actual_legs],rate)
-    payload = {'start':start,'finish':finish,'stops':stops,'groups':groups,'actual':actual,'actual_legs':actual_legs,
+    payload = {'charging_method':'incoming_shared_finish','finish_shared_between':len(visited),'start':start,'finish':finish,'stops':stops,'groups':groups,'actual':actual,'actual_legs':actual_legs,
                'route_points':[start,*ordered],'order_mode':'optimised' if optimise else 'manual',
                'duration_seconds':sum(leg['duration'] for leg in actual_legs),'exact_order':exact,'preference':preference,
                'rate_per_mile':rate,'rate_per_hour':time_rate,'vehicle':vehicle,
@@ -456,7 +469,7 @@ def quote(database, values, progress=lambda message: None):
                'billable_duration_seconds':sum(stop['billing_duration_seconds'] for stop in stops),
                'total_cost_pence':sum(stop['total_cost_pence'] for stop in stops),
                'billable_miles':float(sum(Decimal(str(stop['billing']['total_miles'])) for stop in stops)),
-               'finishing_stop_cost_pence':stops[-1]['total_cost_pence']}
+               'finishing_stop_cost_pence':final_stop['incoming_cost_pence']}
     if editing:
         payload.update(edit_trip_id=editing['id'],edit_revision=editing['revision'])
     try:

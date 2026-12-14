@@ -51,13 +51,28 @@ export async function calculateRoute(prepared,routing,progress=()=>{}){
     Object.assign(start,{initial:true,final:false,from_name:start.name,from_postcode:start.postcode,billing:mileageRoute([start.postcode,start.postcode],[0],rate),allocations:splitPence(0,(start.issues || []).map(issue=>issue.id)),unallocated_pence:0,billing_duration_seconds:0,time_cost_pence:0,total_cost_pence:0});
     const stops=[],actual_legs=[];let previous=start;
     for(let index=0;index<ordered.length;index++){
-        const stop=ordered[index],final=index===ordered.length-1,outbound=matrix[codes.indexOf(previous.postcode)][codes.indexOf(stop.postcode)],back=matrix[codes.indexOf(stop.postcode)][codes.indexOf(previous.postcode)];
-        const billing=mileageRoute(final?[previous.postcode,stop.postcode]:[previous.postcode,stop.postcode,previous.postcode],final?[outbound.distance]:[outbound.distance,back.distance],rate),duration=outbound.duration+(final?0:back.duration),timeCost=hourlyCharge(duration,hourly),total=safeTotal(billing.total_cost_pence,timeCost),allocations=splitPence(total,(stop.issues || []).map(issue=>issue.id));
-        stops.push({name:stop.name,postcode:stop.postcode,unit_id:stop.unit_id ?? null,point_id:stop.point_id,from_name:previous.name,from_postcode:previous.postcode,final,billing,allocations,billing_duration_seconds:duration,outbound_duration_seconds:outbound.duration,return_duration_seconds:final?0:back.duration,time_cost_pence:timeCost,total_cost_pence:total,unallocated_pence:allocations.length?0:total});
+        const stop=ordered[index],final=index===ordered.length-1,outbound=matrix[codes.indexOf(previous.postcode)][codes.indexOf(stop.postcode)];
+        const billing=mileageRoute([previous.postcode,stop.postcode],[outbound.distance],rate),duration=outbound.duration,timeCost=hourlyCharge(duration,hourly),total=safeTotal(billing.total_cost_pence,timeCost),allocations=splitPence(total,(stop.issues || []).map(issue=>issue.id));
+        stops.push({name:stop.name,postcode:stop.postcode,unit_id:stop.unit_id ?? null,point_id:stop.point_id,from_name:previous.name,from_postcode:previous.postcode,final,billing,allocations,billing_duration_seconds:duration,outbound_duration_seconds:outbound.duration,return_duration_seconds:0,charge_basis:'incoming_shared_finish',incoming_cost_pence:total,time_cost_pence:timeCost,total_cost_pence:total,unallocated_pence:allocations.length?0:total});
         actual_legs.push({from_name:previous.name,to_name:stop.name,from_postcode:previous.postcode,to_postcode:stop.postcode,...outbound});previous=stop;
     }
+    // Charge the actual incoming leg, then share the final leg once per middle stop.
+    // Split stop totals before splitting their issues, so a unit with more work pays the same finish share.
+    const finalStop=stops.at(-1),visited=stops.slice(0,-1),indices=visited.map((_,index)=>index);
+    const finishShares=splitPence(finalStop.incoming_cost_pence,indices),mileageShares=splitPence(finalStop.billing.total_cost_pence,indices);
+    visited.forEach((stop,index)=>{
+        stop.finish_share_cost_pence=finishShares[index].cost_pence;
+        stop.finish_share_mileage_cost_pence=mileageShares[index].cost_pence;
+        stop.finish_share_time_cost_pence=stop.finish_share_cost_pence-stop.finish_share_mileage_cost_pence;
+        stop.finish_shared_between=visited.length;
+        stop.total_cost_pence=safeTotal(stop.incoming_cost_pence,stop.finish_share_cost_pence);
+        stop.allocations=splitPence(stop.total_cost_pence,stop.allocations.map(part=>part.issue_id));
+        stop.unallocated_pence=stop.allocations.length?0:stop.total_cost_pence;
+    });
+    finalStop.finish_shared_between=visited.length;
+    if(visited.length){finalStop.total_cost_pence=0;finalStop.unallocated_pence=0;finalStop.allocations=splitPence(0,finalStop.allocations.map(part=>part.issue_id));}
     const actual=mileageRoute([start.postcode,...stops.map(stop=>stop.postcode)],actual_legs.map(leg=>leg.distance),rate);
-    const plan={draft:Boolean(prepared.draft),start,finish,stops,groups,actual,actual_legs,route_points:[start,...ordered],order_mode:optimise?'optimised':'manual',duration_seconds:actual_legs.reduce((sum,leg)=>sum+leg.duration,0),exact_order:exact,preference,rate_per_mile:rate,rate_per_hour:hourly,vehicle,mileage_cost_pence:safeTotal(...stops.map(stop=>stop.billing.total_cost_pence)),time_cost_pence:safeTotal(...stops.map(stop=>stop.time_cost_pence)),billable_duration_seconds:stops.reduce((sum,stop)=>sum+stop.billing_duration_seconds,0),total_cost_pence:safeTotal(...stops.map(stop=>stop.total_cost_pence)),billable_miles:Math.round(stops.reduce((sum,stop)=>sum+stop.billing.total_miles,0)*1000)/1000,finishing_stop_cost_pence:stops.at(-1).total_cost_pence,...(prepared.edit_trip_id!=null?{edit_trip_id:prepared.edit_trip_id,edit_revision:prepared.edit_revision}:{})};
+    const plan={charging_method:'incoming_shared_finish',finish_shared_between:visited.length,draft:Boolean(prepared.draft),start,finish,stops,groups,actual,actual_legs,route_points:[start,...ordered],order_mode:optimise?'optimised':'manual',duration_seconds:actual_legs.reduce((sum,leg)=>sum+leg.duration,0),exact_order:exact,preference,rate_per_mile:rate,rate_per_hour:hourly,vehicle,mileage_cost_pence:safeTotal(...stops.map(stop=>stop.billing.total_cost_pence)),time_cost_pence:safeTotal(...stops.map(stop=>stop.time_cost_pence)),billable_duration_seconds:stops.reduce((sum,stop)=>sum+stop.billing_duration_seconds,0),total_cost_pence:safeTotal(...stops.map(stop=>stop.total_cost_pence)),billable_miles:Math.round(stops.reduce((sum,stop)=>sum+stop.billing.total_miles,0)*1000)/1000,finishing_stop_cost_pence:finalStop.incoming_cost_pence,...(prepared.edit_trip_id!=null?{edit_trip_id:prepared.edit_trip_id,edit_revision:prepared.edit_revision}:{})};
     try{plan.map=await routing.map([start,...stops],preference);}catch{plan.map={unavailable:true};}return plan;
 }
 export function storeQuote(state,plan){const id=crypto.randomUUID();state.set('maintenance_route_quotes',id,{id,payload:plan,expires:new Date(Date.now()+4*3600000).toISOString()});return {quote_id:id,...plan};}

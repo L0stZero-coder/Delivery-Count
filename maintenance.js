@@ -1522,7 +1522,11 @@ function routeChargeDetails(charge) {
     const details = textElement('details','','saved-route-charge');
     details.append(textElement('summary','Van trip #' + charge.trip + ' · ' + money.format(charge.cost_pence/100)));
     details.append(textElement('p',showDate(charge.trip_date) + ' · Driver ' + charge.driver));
-    details.append(textElement('p',charge.stop.initial ? 'Work at the starting point: '+charge.stop.name+'. No incoming travel charge.' : (charge.stop.final ? 'Final leg from ' : 'Return trip from ') + charge.stop.from_name + ' to ' + charge.stop.name + '. Unit charge ' + money.format((charge.stop.total_cost_pence ?? charge.stop.billing.total_cost_pence)/100) + ' at ' + formatMileageRate(charge.rate_per_mile) + '/mile' + (charge.rate_per_hour ? ' + ' + money.format(Number(charge.rate_per_hour)) + '/hour' : '') + '. This issue’s share: ' + money.format(charge.cost_pence/100) + '.'));
+    details.append(textElement('p',charge.stop.initial ? 'Work at the starting point: '+charge.stop.name+'. No incoming travel charge.' : (charge.stop.final ? 'Final leg from ' : charge.stop.charge_basis==='incoming_shared_finish' ? 'Incoming leg from ' : 'Return trip from ') + charge.stop.from_name + ' to ' + charge.stop.name + '. Unit charge ' + money.format((charge.stop.total_cost_pence ?? charge.stop.billing.total_cost_pence)/100) + ' at ' + formatMileageRate(charge.rate_per_mile) + '/mile' + (charge.rate_per_hour ? ' + ' + money.format(Number(charge.rate_per_hour)) + '/hour' : '') + '. This issue’s share: ' + money.format(charge.cost_pence/100) + '.'));
+    if(charge.stop.charge_basis==='incoming_shared_finish' && !charge.stop.initial)details.append(textElement('p',charge.stop.final && charge.stop.finish_shared_between
+        ? 'The final-leg charge is shared across '+charge.stop.finish_shared_between+' visited stops.'
+        : charge.stop.final ? 'This journey has no middle stops; its single leg is charged to the finishing destination.'
+        : 'Includes an equal final-leg share of '+money.format((charge.stop.finish_share_cost_pence || 0)/100)+' for this stop.'));
     const button = textElement('button','View trip','secondary');
     button.type = 'button';
     button.addEventListener('click',() => openSavedVanTrips(charge.trip));
