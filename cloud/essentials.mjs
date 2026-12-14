@@ -7,11 +7,15 @@ export function catalogue(state){
     const items=new Map();
     for(const product of state.rows('products')){
         const id=catalogueId(product.name,product.model);
-        if(items.has(id))continue;
-        const image=state.get('product_images',id);
-        items.set(id,{id,name:label(product.name),model:normalizeModel(product.model),image_revision:image?.revision || 0,
-            image_url:image?'/api/essentials/'+id+'/image?v='+image.digest:null});
+        if(!items.has(id)){
+            const image=state.get('product_images',id);
+            items.set(id,{id,name:label(product.name),model:normalizeModel(product.model),colours:[],image_revision:image?.revision || 0,
+                image_url:image?'/api/essentials/'+id+'/image?v='+image.digest:null});
+        }
+        const item=items.get(id),colour=label(product.colour);
+        if(colour && !item.colours.some(value=>key(value)===key(colour)))item.colours.push(colour);
     }
+    for(const item of items.values())item.colours.sort(ascending);
     return [...items.values()].sort((a,b)=>ascending(a.name,b.name) || ascending(a.model,b.model));
 }
 export function saveImage(state,id,revision,file){

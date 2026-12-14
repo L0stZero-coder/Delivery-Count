@@ -19,9 +19,13 @@ const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const files=()=>({values:new Map(),async get(key){return this.values.get(key);},async set(key,value){this.values.set(key,Buffer.from(value));}});
 
 test('catalogue groups case differences, colours and normalized models and sees later delivery imports automatically',()=>{
-    const state=new Records([product(1,'Glass','IP17 Pro','Black'),product(2,' GLASS ','iPhone 17 Pro','Clear'),product(3,'Glass','iPhone 18 Pro','Black')]);
+    const state=new Records([product(1,'Glass','IP17 Pro','Black'),product(2,' GLASS ','iPhone 17 Pro','Clear'),product(3,'Glass','iPhone 18 Pro','Black'),product(4,'glass','iPhone 17 Pro','  BLACK ')]);
     assert.equal(catalogue(state).length,2);
+    assert.deepEqual(catalogue(state)[0].colours,['Black','Clear']);
     saveDelivery(state,[{name:'New cable',model:'DC2',colour:'White',qty:5,box_number:'G1',barcode:'',details:{}}],new URLSearchParams({arrival:'2026-12-14',boxes:'1'}));
+    assert.equal(catalogue(state).length,3);
+    saveDelivery(state,[{name:'Glass',model:'iPhone 17 Pro',colour:'Dark Blue',qty:5,box_number:'G2',barcode:'',details:{}}],new URLSearchParams({arrival:'2026-12-14',boxes:'1'}));
+    assert.deepEqual(catalogue(state).find(item=>item.model==='iPhone 17 Pro').colours,['Black','Clear','Dark Blue']);
     assert.equal(catalogue(state).length,3);
     assert.equal(new Set(catalogue(state).map(item=>item.id)).size,3);
     assert.equal(catalogueId('GLASS','IP17 Pro'),catalogueId(' Glass ','iPhone 17 Pro'));

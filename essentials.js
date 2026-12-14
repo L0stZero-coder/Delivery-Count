@@ -8,16 +8,20 @@
     function openImage(product){editing=product;el('product-image-description').textContent=product.name+' · '+product.model;el('product-image-file').value='';el('product-image-message').textContent='';preview(product.image_url);dialog.showModal();}
     function render(){
         const terms=el('product-search').value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-        matches=products.filter(product=>terms.every(term=>(product.name+' '+product.model).toLocaleLowerCase().includes(term)));
+        matches=products.filter(product=>terms.every(term=>(product.name+' '+product.model+' '+(product.colours || []).join(' ')).toLocaleLowerCase().includes(term)));
         const fragment=document.createDocumentFragment(),editable=Api.can('delivery_tracker',true);
         for(const product of matches.slice(0,shown)){
             const row=document.createElement('tr'),image=make(editable?'button':'div',null,'essentials-image');
             if(editable){image.type='button';image.setAttribute('aria-label',(product.image_url?'Edit image for ':'Add image for ')+product.name+', '+product.model);image.addEventListener('click',()=>openImage(product));}
             if(product.image_url){const photo=make('img');photo.src=product.image_url;photo.alt=product.name;photo.loading='lazy';image.append(photo);if(editable)image.append(make('span','Change image','essentials-image-action'));}
             else {const empty=make('span',null,'essentials-image-empty');empty.innerHTML='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m16 3 12 7v13l-12 7L4 23V10Z M4 10l12 7 12-7 M16 17v13 M10 6l12 7"/></svg>';empty.append(make('span',editable?'Add image':'Image not added'));image.append(empty);}
-            row.insertCell().append(image);row.insertCell().textContent=product.name;row.insertCell().textContent=product.model || '—';fragment.append(row);
+            row.insertCell().append(image);row.insertCell().textContent=product.name;row.insertCell().textContent=product.model || '—';
+            const colours=row.insertCell();
+            if(product.colours?.length){const list=make('ul',null,'essentials-colours');for(const colour of product.colours)list.append(make('li',colour));colours.append(list);}
+            else colours.textContent='—';
+            fragment.append(row);
         }
-        if(!matches.length){const row=make('tr',null,'essentials-empty'),cell=row.insertCell();cell.colSpan=3;cell.textContent=products.length?'No products match this search.':'Import a delivery to add your first products.';fragment.append(row);}
+        if(!matches.length){const row=make('tr',null,'essentials-empty'),cell=row.insertCell();cell.colSpan=4;cell.textContent=products.length?'No products match this search.':'Import a delivery to add your first products.';fragment.append(row);}
         el('catalogue-rows').replaceChildren(fragment);
         el('product-count').textContent=number.format(products.length);
         el('catalogue-status').className='note';el('catalogue-status').textContent='Showing '+number.format(Math.min(shown,matches.length))+' of '+number.format(matches.length)+' products';

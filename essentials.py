@@ -18,11 +18,15 @@ def initialize(db):
 
 def products(db, normalise_model):
     result={}
-    for name,model in db.execute('SELECT name,model FROM products ORDER BY id'):
+    for name,model,colour in db.execute('SELECT name,model,colour FROM products ORDER BY id'):
         model=normalise_model(model)
         identity=product_key(name,model)
         if identity not in result:
-            result[identity]=dict(id=identity,name=label(name),model=model,image_revision=0,image_url=None)
+            result[identity]=dict(id=identity,name=label(name),model=model,colours=[],image_revision=0,image_url=None)
+        colour=label(colour)
+        if colour and colour.lower() not in [value.lower() for value in result[identity]['colours']]:
+            result[identity]['colours'].append(colour)
+    for item in result.values():item['colours'].sort(key=str.lower)
     return result
 
 def catalogue(database, normalise_model):

@@ -18,6 +18,8 @@
 .essentials-table td { padding:.85rem 1.5rem; vertical-align:middle; }
 .essentials-table td:nth-child(2) { font-weight:650; color:#244c46; }
 .essentials-table td:nth-child(3) { color:#4f6872; }
+.essentials-colours { display:flex; flex-wrap:wrap; gap:.35rem; list-style:none; margin:0; padding:0; min-width:190px; max-width:360px; white-space:normal; }
+.essentials-colours li { padding:.2rem .5rem; border:1px solid #d4e4dd; border-radius:5px; background:#eef6f2; color:#365f52; font-size:.8125rem; white-space:nowrap; }
 .essentials-table tbody tr:nth-child(even) { background:#fbfdfc; }
 .essentials-image { position:relative; display:flex; align-items:center; justify-content:center; width:112px; height:86px; padding:6px; border:1px solid #d8e5e8; border-radius:8px; background:#f2f7f6; color:#7c9797; overflow:hidden; }
 button.essentials-image { font-size:.6875rem; font-weight:500; }

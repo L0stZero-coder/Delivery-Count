@@ -13,10 +13,14 @@ class EssentialProductsTests(unittest.TestCase):
             with closing(sqlite3.connect(database)) as db,db:
                 db.execute('CREATE TABLE products(id INTEGER PRIMARY KEY,name TEXT,model TEXT,colour TEXT)')
                 essentials.initialize(db)
-                db.executemany('INSERT INTO products VALUES(?,?,?,?)',[(1,'Glass','iPhone 17','Black'),(2,' GLASS ','IPHONE 17','Clear')])
+                db.executemany('INSERT INTO products VALUES(?,?,?,?)',[(1,'Glass','iPhone 17','Black'),(2,' GLASS ','IPHONE 17','Clear'),(3,'glass','iPhone 17',' BLACK ')])
             self.assertEqual(len(essentials.catalogue(database,lambda value:value)),1)
-            with closing(sqlite3.connect(database)) as db,db:db.execute('INSERT INTO products VALUES(3,?,?,?)',('Cable','DC1','White'))
+            self.assertEqual(essentials.catalogue(database,lambda value:value)[0]['colours'],['Black','Clear'])
+            with closing(sqlite3.connect(database)) as db,db:
+                db.execute('INSERT INTO products VALUES(4,?,?,?)',('Cable','DC1','White'))
+                db.execute('INSERT INTO products VALUES(5,?,?,?)',('Glass','iPhone 17','Dark Blue'))
             self.assertEqual(len(essentials.catalogue(database,lambda value:value)),2)
+            self.assertEqual(essentials.catalogue(database,lambda value:value)[0]['colours'],['Black','Clear','Dark Blue'])
             image=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=')
             identity=essentials.product_key('Glass','iPhone 17')
             self.assertTrue(essentials.save_image(database,identity,'glass.png',image,0,lambda value:value))
