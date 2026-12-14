@@ -377,9 +377,16 @@ def edit_quote(database, trip_id, revision):
     return store_quote(database,plan)
 
 
+def draft_selection(database, values):
+    ids=values.get('draft_unit_ids')
+    if not isinstance(ids,list) or not 1 <= len(ids) <= 18 or any(type(value) is not int for value in ids):
+        raise ValueError('Choose up to 18 existing units.')
+    return [endpoint(database,{'point_unit_id':value},'point') | {'issues':[]} for value in dict.fromkeys(ids)]
+
+
 def quote(database, values, progress=lambda message: None):
     editing = editing_trip(database,values)
-    groups = selection(database,values.get('issue_ids'),original_issue_ids(editing))
+    groups = draft_selection(database,values) if 'draft_unit_ids' in values else selection(database,values.get('issue_ids'),original_issue_ids(editing))
     rate = str(travel.rate_value(values.get('rate_per_mile','0.50')))
     time_rate = hourly_rate(values.get('rate_per_hour','10.00'))
     preference = values.get('preference','shortest')
@@ -457,6 +464,7 @@ def quote(database, values, progress=lambda message: None):
     except ValueError:
         # A map-provider failure must not discard a usable route or its reviewed costs.
         payload['map'] = {'unavailable':True}
+    payload['draft'] = 'draft_unit_ids' in values
     return store_quote(database,payload)
 
 
@@ -479,6 +487,7 @@ def save(database, values):
         if not row or row['expires'] < now().isoformat():
             raise ValueError('This route preview has expired. Calculate it again before saving.')
         plan = json.loads(row['payload'])
+        if plan.get('draft'):raise ValueError('Save the unit issues and recalculate their journey before saving a trip.')
         edited = None
         if plan.get('edit_trip_id') is not None:
             edited = db.execute('SELECT * FROM maintenance_route_trips WHERE id=? AND active=1 AND revision=?',(plan['edit_trip_id'],plan['edit_revision'])).fetchone()
@@ -570,7 +579,8 @@ def issue_charges(db):
 
 
 def start_job(database, values):
-    selection(database,values.get('issue_ids'),original_issue_ids(editing_trip(database,values)))
+    if 'draft_unit_ids' in values:draft_selection(database,values)
+    else:selection(database,values.get('issue_ids'),original_issue_ids(editing_trip(database,values)))
     if not _slots.acquire(blocking=False):
         raise ValueError('Two routes are already calculating. Try again when one finishes.')
     token = str(uuid.uuid4())

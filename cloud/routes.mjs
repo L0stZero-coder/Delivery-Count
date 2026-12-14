@@ -34,12 +34,14 @@ export function bestOrder(matrix,stops,start,finish,metric='distance'){
     return {order:best,exact:false};
 }
 export function prepareRoute(state,values){
-    const edited=editedTrip(state,values),groups=selection(state,values.issue_ids,originalIssueIds(edited));
+    const edited=editedTrip(state,values),draft=values.draft_unit_ids!==undefined;
+    requireValue(!draft || Array.isArray(values.draft_unit_ids) && values.draft_unit_ids.length>=1 && values.draft_unit_ids.length<=18 && values.draft_unit_ids.every(Number.isInteger),'Choose up to 18 existing units.');
+    const groups=draft?[...new Set(values.draft_unit_ids)].map(id=>({...endpoint(state,{point_unit_id:id},'point'),issues:[]})):selection(state,values.issue_ids,originalIssueIds(edited));
     const rate=rateValue(values.rate_per_mile ?? '0.50'),hourly=rateValue(values.rate_per_hour ?? '10.00',2,1000),preference=values.preference || 'shortest';requireValue(['shortest','fastest'].includes(preference),'Choose shortest distance or fastest journey.');
     let nodes,optimise;
     if(values.route_points!==undefined){nodes=selectedRoute(state,values.route_points,groups);optimise=values.optimise_order ?? false;requireValue(typeof optimise==='boolean','Choose a valid route order.');}
     else{const start=endpoint(state,values,'start'),finish=endpoint(state,values,'finish'),heldFinish=groups.find(group=>group.unit_id===finish.unit_id),heldStart=groups.find(group=>group.unit_id===start.unit_id && group!==heldFinish);start.issues=heldStart?.issues || [];finish.issues=heldFinish?.issues || [];nodes=[start,...groups.filter(group=>group!==heldFinish && group!==heldStart),finish];optimise=true;}
-    return {groups,rate,hourly,preference,nodes,optimise,...(edited?{edit_trip_id:edited.id,edit_revision:edited.revision}:{})};
+    return {groups,rate,hourly,preference,nodes,optimise,draft,...(edited?{edit_trip_id:edited.id,edit_revision:edited.revision}:{})};
 }
 export async function calculateRoute(prepared,routing,progress=()=>{}){
     const {groups,rate,hourly,preference,nodes,optimise}=clone(prepared),codes=[...new Set(nodes.map(node=>node.postcode))],{matrix,vehicle}=await routing.matrix(codes,preference,progress);
@@ -55,7 +57,7 @@ export async function calculateRoute(prepared,routing,progress=()=>{}){
         actual_legs.push({from_name:previous.name,to_name:stop.name,from_postcode:previous.postcode,to_postcode:stop.postcode,...outbound});previous=stop;
     }
     const actual=mileageRoute([start.postcode,...stops.map(stop=>stop.postcode)],actual_legs.map(leg=>leg.distance),rate);
-    const plan={start,finish,stops,groups,actual,actual_legs,route_points:[start,...ordered],order_mode:optimise?'optimised':'manual',duration_seconds:actual_legs.reduce((sum,leg)=>sum+leg.duration,0),exact_order:exact,preference,rate_per_mile:rate,rate_per_hour:hourly,vehicle,mileage_cost_pence:safeTotal(...stops.map(stop=>stop.billing.total_cost_pence)),time_cost_pence:safeTotal(...stops.map(stop=>stop.time_cost_pence)),billable_duration_seconds:stops.reduce((sum,stop)=>sum+stop.billing_duration_seconds,0),total_cost_pence:safeTotal(...stops.map(stop=>stop.total_cost_pence)),billable_miles:Math.round(stops.reduce((sum,stop)=>sum+stop.billing.total_miles,0)*1000)/1000,finishing_stop_cost_pence:stops.at(-1).total_cost_pence,...(prepared.edit_trip_id!=null?{edit_trip_id:prepared.edit_trip_id,edit_revision:prepared.edit_revision}:{})};
+    const plan={draft:Boolean(prepared.draft),start,finish,stops,groups,actual,actual_legs,route_points:[start,...ordered],order_mode:optimise?'optimised':'manual',duration_seconds:actual_legs.reduce((sum,leg)=>sum+leg.duration,0),exact_order:exact,preference,rate_per_mile:rate,rate_per_hour:hourly,vehicle,mileage_cost_pence:safeTotal(...stops.map(stop=>stop.billing.total_cost_pence)),time_cost_pence:safeTotal(...stops.map(stop=>stop.time_cost_pence)),billable_duration_seconds:stops.reduce((sum,stop)=>sum+stop.billing_duration_seconds,0),total_cost_pence:safeTotal(...stops.map(stop=>stop.total_cost_pence)),billable_miles:Math.round(stops.reduce((sum,stop)=>sum+stop.billing.total_miles,0)*1000)/1000,finishing_stop_cost_pence:stops.at(-1).total_cost_pence,...(prepared.edit_trip_id!=null?{edit_trip_id:prepared.edit_trip_id,edit_revision:prepared.edit_revision}:{})};
     try{plan.map=await routing.map([start,...stops],preference);}catch{plan.map={unavailable:true};}return plan;
 }
 export function storeQuote(state,plan){const id=crypto.randomUUID();state.set('maintenance_route_quotes',id,{id,payload:plan,expires:new Date(Date.now()+4*3600000).toISOString()});return {quote_id:id,...plan};}
@@ -65,7 +67,7 @@ export function trip(state,id){const record=state.get('maintenance_route_trips',
 export function saveTrip(state,values){
     const request=uuid(values.request_id),receipt=state.rows('maintenance_route_trip_saves').find(row=>row.request_id===request || row.quote_id===values.quote_id);if(receipt)return receipt.trip;
     const driver=String(values.driver || '').trim();requireValue(driver && driver.length<=200,'Enter a driver name.');const tripDate=validDate(values.trip_date,true),quote=state.get('maintenance_route_quotes',values.quote_id);requireValue(quote && quote.expires>=now(),'The route preview expired. Calculate it again.');
-    const plan=clone(parseJSON(quote.payload)),edited=editedTrip(state,plan),allowed=originalIssueIds(edited);
+    const plan=clone(parseJSON(quote.payload));requireValue(!plan.draft,'Save the unit issues and recalculate their journey before saving a trip.');const edited=editedTrip(state,plan),allowed=originalIssueIds(edited);
     for(const point of plan.route_points || [plan.start,plan.finish])if(point.unit_revision!=null)requireValue(state.get('maintenance_units',point.unit_id)?.revision===point.unit_revision,'An endpoint changed. Recalculate the route.',409);
     for(const group of plan.groups){requireValue(state.get('maintenance_units',group.unit_id)?.revision===group.unit_revision,'A unit changed. Recalculate the route.',409);for(const old of group.issues){const current=state.get('maintenance_issues',old.id);requireValue(current && current.unit===group.unit_id && current.revision===old.revision && (['open','postponed'].includes(current.status) || current.status==='solved' && allowed.has(old.id)),'A selected issue changed. Recalculate the route.',409);}}
     plan.driver=driver;plan.trip_date=tripDate;const affected=new Set();let record;

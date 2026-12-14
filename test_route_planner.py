@@ -66,6 +66,28 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual(planner.split_pence(100,[8,6,7]),[{'issue_id':6,'cost_pence':34},{'issue_id':7,'cost_pence':33},{'issue_id':8,'cost_pence':33}])
         self.assertEqual(len(self.records()[self.ids[0]]['route_charges']),0)  # Preview never applies charges.
 
+    def test_draft_units_preview_reordered_stops_without_creating_or_charging_issues(self):
+        points=self.route_points(None,173,172,None)
+        preview=self.quote(draft_unit_ids=[172,173,172],rate_per_hour='10.00',route_points=points,optimise_order=False)
+        self.assertTrue(preview['draft'])
+        self.assertEqual(len(preview['groups']),2)
+        self.assertEqual([stop['unit_id'] for stop in preview['stops']],[173,172,None])
+        self.assertEqual(preview['actual']['total_miles'],133)
+        self.assertEqual(preview['total_cost_pence'],12200)
+        self.assertTrue(all(not stop['allocations'] for stop in preview['stops']))
+        with self.assertRaisesRegex(ValueError,'Save the unit issues'):
+            self.save(preview)
+        self.assertEqual(len(self.records()),3)
+        self.assertTrue(all(not issue['route_charges'] for issue in self.records().values()))
+        real=self.quote(rate_per_hour='10.00',route_points=points,optimise_order=False)
+        self.assertEqual(real['total_cost_pence'],preview['total_cost_pence'])
+        self.save(real)
+        self.assertEqual(self.records()[self.ids[0]]['route_cost_pence'],1400)
+        self.assertEqual(self.records()[self.ids[1]]['route_cost_pence'],1400)
+        for invalid in ([],[True],[99999],list(range(19))):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                self.quote(draft_unit_ids=invalid)
+
     def test_selected_finish_unit_is_held_last_and_receives_its_one_way_charge(self):
         plan=self.quote(finish_unit_id=173,finish_name='173 · Unit 173',finish_postcode=B)
         self.assertEqual([stop['unit_id'] for stop in plan['stops']],[172,173])

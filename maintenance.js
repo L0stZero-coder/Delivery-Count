@@ -1203,7 +1203,7 @@ function closeUnitPicker() {
 function chooseUnit(unit) {
     const changed = editing.unit?.id !== unit.id;
     editing.unit = unit;
-    if (changed) {
+    if (changed && !window.MultiIssue?.hasMultiple()) {
         const firstStop = el('travel-stops').querySelector('input');
         if (firstStop) firstStop.value = unit.details['Post code'] || '';
         scheduleTravelCalculation();
@@ -1215,6 +1215,7 @@ function chooseUnit(unit) {
     updateIssueUnitLocation(unit);
     closeUnitPicker();
     el('issue-unit-search').focus();
+    window.BatchJourney?.unitChanged();
 }
 
 function showUnitOptions() {
@@ -1431,9 +1432,12 @@ function renumberTravelStops() {
     const rows = [...el('travel-stops').children];
     rows.forEach((row,index) => {
         row.querySelector('label span').textContent = index === 0 ? 'First destination postcode' : 'Destination ' + (index+1) + ' postcode';
-        const remove = row.querySelector('button');
+        const remove = row.querySelector('.travel-stop-remove');
+        remove.disabled = Boolean(row.dataset.unitId && window.MultiIssue?.hasMultiple());
         remove.hidden = rows.length === 1;
         remove.setAttribute('aria-label','Remove destination ' + (index+1));
+        row.querySelector('.travel-stop-up').disabled=index===0;row.querySelector('.travel-stop-down').disabled=index===rows.length-1;
+        if(row.dataset.unitName)row.querySelector('label span').textContent='Stop '+(index+1)+' - '+row.dataset.unitName;
     });
     el('add-travel-stop').disabled = rows.length >= 18;
 }
@@ -1448,10 +1452,11 @@ function addTravelStop(value = '') {
     input.value = value;
     input.required = el('include-travel').checked;
     label.append(textElement('span'),input);
-    const remove = textElement('button','Remove','secondary');
+    const remove = textElement('button','Remove','secondary travel-stop-remove');
     remove.type = 'button';
     remove.addEventListener('click', () => { row.remove(); renumberTravelStops(); scheduleTravelCalculation(); });
     row.append(label,remove);
+    for(const [direction,symbol] of [[-1,'Up'],[1,'Down']]){const move=textElement('button',symbol,'secondary travel-stop-'+(direction<0?'up':'down'));move.type='button';move.setAttribute('aria-label',direction<0?'Move stop up':'Move stop down');move.onclick=()=>{const other=direction<0?row.previousElementSibling:row.nextElementSibling;if(!other)return;if(direction<0)other.before(row);else other.after(row);renumberTravelStops();scheduleTravelCalculation();};row.append(move);}
     el('travel-stops').append(row);
     renumberTravelStops();
     return input;
@@ -1465,11 +1470,13 @@ function repriceTravel() {
     travelQuote.total_cost_pence = travelQuote.legs.reduce((sum,leg) => sum+leg.cost_pence,0);
 }
 function travelCost() {
+    if(window.MultiIssue?.hasMultiple())return window.BatchJourney?.share() ?? null;
     if (!el('include-travel').checked) return 0;
     if (!travelQuote || (travelQuote.billing_method === 'mileage' && !validMileageRate())) return null;
     return tripCost(travelQuote);
 }
 function readTravel() {
+    if(window.MultiIssue?.hasMultiple())return null;
     if (!el('include-travel').checked) return null;
     return {...travelQuote,driver:el('travel-driver').value,trip_date:el('travel-date').value};
 }
@@ -1538,6 +1545,7 @@ function stopTravelRequest() {
     el('calculate-travel').disabled = false;
 }
 function scheduleTravelCalculation() {
+    if(window.MultiIssue?.hasMultiple()){window.BatchJourney?.schedule();return;}
     stopTravelRequest();
     travelQuote = null;
     renderTravelBreakdown();
@@ -1550,6 +1558,7 @@ function scheduleTravelCalculation() {
     travelTimer = setTimeout(calculateTravel,700);
 }
 async function calculateTravel() {
+    if(window.MultiIssue?.hasMultiple()){await window.BatchJourney?.calculate();return;}
     clearTimeout(travelTimer);
     if (!el('include-travel').checked) return;
     if (!validMileageRate()) { el('travel-rate').reportValidity(); return; }
@@ -1597,6 +1606,7 @@ el('include-travel').addEventListener('change', () => {
 el('add-travel-stop').addEventListener('click', () => { const input = addTravelStop(); scheduleTravelCalculation(); input?.focus(); });
 for (const id of ['travel-start','travel-end','travel-stops']) el(id).addEventListener('input',scheduleTravelCalculation);
 el('travel-rate').addEventListener('input', () => {
+    if(window.MultiIssue?.hasMultiple()){window.BatchJourney?.schedule();return;}
     if (travelQuote?.billing_method === 'mileage') { repriceTravel(); renderTravelBreakdown(); updateFinalCost(); }
     else scheduleTravelCalculation();
 });

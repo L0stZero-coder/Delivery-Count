@@ -26,7 +26,7 @@
             travelQuote=draft.quote;el('travel-stops').replaceChildren();for(const stop of draft.stops)addTravelStop(stop);
             issueAssignees=draft.assignees.map(person=>({...person}));renderAssigneeTags();
             filesInto(el('issue-files'),draft.files);filesInto(el('invoice-files'),draft.invoices);
-            updateTravelState();renderTravelBreakdown();updateFinalCost();updateDateFields();
+            updateTravelState();renderTravelBreakdown();updateFinalCost();updateDateFields();window.BatchJourney?.apply();
         }finally{restoring=false;}
     }
     function activate(index,saveCurrent=true){
@@ -56,15 +56,24 @@
             if(draft.done)actions.append(text('span','Saved','delivery-tag tag-solved'));
             else if(index!==active){const edit=text('button','Edit this unit','secondary');edit.type='button';edit.onclick=()=>activate(index);actions.append(edit);}
             else actions.append(text('span','Editing','multi-unit-active'));
-            if(drafts.length>1 && !draft.done){const remove=text('button','Remove','secondary');remove.type='button';remove.setAttribute('aria-label','Remove unit block '+(index+1));remove.onclick=()=>{if(saving)return;stash();drafts.splice(index,1);const next=index<active?active-1:index===active?Math.min(index,drafts.length-1):active;active=next;restore(drafts[next]);render();};actions.append(remove);}
+            if(drafts.length>1 && !draft.done){const remove=text('button','Remove','secondary');remove.type='button';remove.setAttribute('aria-label','Remove unit block '+(index+1));remove.onclick=()=>{if(saving)return;stash();drafts.splice(index,1);window.BatchJourney?.sync();const next=index<active?active-1:index===active?Math.min(index,drafts.length-1):active;active=next;restore(drafts[next]);render();};actions.append(remove);}
             header.append(actions);section.append(header);
             if(index===active){section.append(layout);layout.querySelector('label[for="issue-unit-search"]').textContent='Unit '+(index+1);}
             else{section.append(preview(draft,index));section.append(text('p',(draft.files.length+draft.invoices.length)+' pending attachment(s) · Parts and costs retained for this unit','multi-unit-files'));}
             stack.append(section);
         });
-        note.textContent='Contractor, charges and attachments below belong to Unit '+(active+1)+'.';
+        note.textContent='Contractor, parts and attachments below belong to Unit '+(active+1)+'. Travel is shared across the selected units.';
         note.hidden=drafts.length<2;
-        el('issue-save').textContent=drafts.length>1?'Save issues ('+drafts.filter(draft=>!draft.done).length+')':'Save issue';
+        el('issue-save').textContent=drafts.length>1?(drafts.every(draft=>draft.done)?'Save journey':'Save issues ('+drafts.filter(draft=>!draft.done).length+')'):'Save issue';
+    }
+    function refresh(){
+        // Refresh summaries without moving the live editor or interrupting its focused input.
+        [...stack.children].forEach((section,index)=>{
+            const draft=drafts[index];if(!draft)return;
+            const title=section.querySelector('.multi-unit-heading strong');
+            if(title)title.textContent='Unit '+(index+1)+(draft.editing.unit?' · '+unitLabel(draft.editing.unit):'');
+            if(index!==active)section.querySelector('.multi-issue-preview')?.replaceWith(preview(draft,index));
+        });
     }
     async function save(){
         if(saving || !addAssignee())return;stash();
@@ -79,6 +88,7 @@
             const pending=[...el('issue-files').files,...el('invoice-files').files];if(pending.some(file=>!file.size || file.size>50*1024*1024)){el('issue-message').textContent='Unit '+(index+1)+': choose non-empty attachments up to 50 MB.';return;}
             stash();
         }
+        if(window.BatchJourney && !window.BatchJourney.valid())return;
         saving=true;const controls=[...form.elements];controls.forEach(input=>input.disabled=true);let failed=-1;
         try{
             for(let index=0;index<drafts.length;index++){
@@ -91,17 +101,21 @@
                 for(const {file,kind} of uploads){await Api.read(await Api.fetch('/api/maintenance/issues/'+draft.savedId+'/attachments?'+new URLSearchParams({name:file.name,kind}),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file}));}
                 draft.done=true;
             }
+            failed=active;await window.BatchJourney?.saveTrip(drafts);
             failed=-1;el('issue-dialog').close();try{await loadUnits();}catch{el('page-message').textContent='Issues saved. Refresh to load the updated history.';}
-        }catch(error){el('issue-message').textContent='Unit '+(failed+1)+': '+error.message+' Completed units will not be saved again.';}
+        }catch(error){el('issue-message').textContent=(drafts.every(draft=>draft.done)?'Shared journey: ':'Unit '+(failed+1)+': ')+error.message+' Completed units will not be saved again.';}
         finally{
             saving=false;controls.forEach(input=>input.disabled=false);
             if(failed>=0){const message=el('issue-message').textContent;activate(failed,false);el('issue-message').textContent=message;}
+            if(failed>=0 && drafts.every(draft=>draft.done)){
+                render();for(const control of form.elements)control.disabled=!['issue-save','issue-cancel'].includes(control.id);
+            }else renumberTravelStops();
         }
     }
     window.MultiIssue={
-        opened(){if(restoring)return;drafts=[capture()];active=0;render();},
-        add(){if(saving || editing?.issue || !addAssignee())return;stash();restoring=true;try{openIssue();}finally{restoring=false;}drafts.push(capture());active=drafts.length-1;render();el('issue-unit-search').focus();},
-        hasMultiple:()=>drafts.length>1,save,
+        opened(){if(restoring)return;for(const control of form.elements)control.disabled=false;drafts=[capture()];active=0;window.BatchJourney?.reset();render();renumberTravelStops();el('issue-add-unit').disabled=Boolean(editing?.issue);},
+        add(){if(saving || editing?.issue || !addAssignee())return;stash();restoring=true;try{openIssue();}finally{restoring=false;}drafts.push(capture());active=drafts.length-1;window.BatchJourney?.sync();render();el('issue-unit-search').focus();},
+        hasMultiple:()=>drafts.length>1,save,drafts:()=>drafts,activeIndex:()=>active,stash,refresh,
     };
     // Keep summaries current while typing and selecting an existing unit.
     form.addEventListener('input',()=>{if(drafts.length && !saving)Object.assign(drafts[active],capture());});
