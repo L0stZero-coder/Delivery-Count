@@ -17,7 +17,6 @@ let contactStatusTarget = null;
 let savingContactStatus = false;
 let photoUploads = 0;
 let editing;
-let addingUnitFromIssue = false;
 let saving = false;
 let travelSettings = {};
 let travelQuote = null;
@@ -135,6 +134,7 @@ function openIssue(unit = null, issue = null) {
     el('issue-message').textContent = '';
     updateDateFields();
     el('issue-dialog').showModal();
+    window.MultiIssue?.opened(unit,issue);
 }
 
 // getRandomValues works when the tracker is opened over local-network HTTP.
@@ -405,6 +405,29 @@ async function loadUnits(auto = false) {
     el('page-message').textContent = '';
 }
 
+function issuePayload() {
+    return {
+            priority: el('issue-priority').value,
+            cost: el('issue-cost').value,
+            contractor: el('issue-contractor').value,
+            contractor_contact: el('issue-contact').value,
+            invoice_reference: editing.issue?.invoice_reference || '',
+            instructions: el('issue-instructions').value,
+            raised_date: el('issue-raised').value,
+            parts: readPartRows(),
+            travel: readTravel(),
+            description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
+            assigned_to: issueAssignees.map(person => person.name).join('; '),
+            assignees: issueAssignees.map(person => person.name),
+            assignee_contact_ids: issueAssignees.map(person => person.contact_id),
+            status: el('issue-status').value,
+            planned_date: el('issue-planned').value,
+            solved_date: el('issue-solved').value,
+            request_id: editing.requestId,
+            revision: editing.issue?.revision,
+        };
+}
+
 el('unit-search').addEventListener('input', renderUnits);
 el('issue-filter').addEventListener('change', renderUnits);
 el('issue-status').addEventListener('change', updateDateFields);
@@ -413,6 +436,7 @@ el('issue-dialog').addEventListener('cancel', (event) => { if (saving) event.pre
 el('issue-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (saving) return;
+    if (window.MultiIssue?.hasMultiple()) { await window.MultiIssue.save(); return; }
     if (!addAssignee()) return;
     if (!editing.unit) {
         el('issue-unit-search').setCustomValidity('Choose a unit from the dropdown.');
@@ -433,26 +457,7 @@ el('issue-form').addEventListener('submit', async (event) => {
     controls.forEach((control) => { control.disabled = true; });
     el('issue-message').textContent = 'Saving…';
     try {
-        const body = {
-            priority: el('issue-priority').value,
-            cost: el('issue-cost').value,
-            contractor: el('issue-contractor').value,
-            contractor_contact: el('issue-contact').value,
-            invoice_reference: editing.issue?.invoice_reference || '',
-            instructions: el('issue-instructions').value,
-            raised_date: el('issue-raised').value,
-            parts: readPartRows(),
-            travel: readTravel(),
-            description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
-            assigned_to: issueAssignees.map(person => person.name).join('; '),
-            assignees: issueAssignees.map(person => person.name),
-            assignee_contact_ids: issueAssignees.map(person => person.contact_id),
-            status: el('issue-status').value,
-            planned_date: el('issue-planned').value,
-            solved_date: el('issue-solved').value,
-            request_id: editing.requestId,
-            revision: editing.issue?.revision,
-        };
+        const body = issuePayload();
         const path = '/api/maintenance/units/' + editing.unit.id + '/issues' + (editing.issue ? '/' + editing.issue.id : '');
         const response = await Api.fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         const result = await Api.read(response);
@@ -1040,14 +1045,8 @@ function openUnit(unit = null) {
     el('unit-dialog').showModal();
 }
 
-el('add-unit').addEventListener('click', () => { addingUnitFromIssue = false; openUnit(); });
-el('issue-add-unit').addEventListener('click', () => {
-    if (saving || savingUnit || editing?.issue) return;
-    addingUnitFromIssue = true;
-    closeUnitPicker();
-    openUnit();
-});
-el('unit-dialog').addEventListener('close', () => { addingUnitFromIssue = false; });
+el('add-unit').addEventListener('click', () => openUnit());
+el('issue-add-unit').addEventListener('click', () => window.MultiIssue?.add());
 el('unit-cancel').addEventListener('click', () => el('unit-dialog').close());
 let savingUnit = false;
 el('unit-dialog').addEventListener('cancel', (event) => { if (savingUnit) event.preventDefault(); });
@@ -1055,7 +1054,6 @@ el('unit-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (savingUnit) return;
     savingUnit = true;
-    const returnToIssue = addingUnitFromIssue && !editingUnit;
     const controls = [...el('unit-form').elements];
     controls.forEach((control) => { control.disabled = true; });
     const details = editingUnit ? {...editingUnit.details} : Object.fromEntries(unitFields.map((name) => [name, '']));
@@ -1072,10 +1070,6 @@ el('unit-form').addEventListener('submit', async (event) => {
         el('unit-dialog').close();
         try {
             await loadUnits();
-            if (returnToIssue && el('issue-dialog').open && !editing?.issue) {
-                const unit = units.find(unit => unit.id === result.unit_id);
-                if (unit) chooseUnit(unit);
-            }
         } catch { el('page-message').textContent = 'Unit saved. Refresh to load updated information.'; }
     } catch (error) {
         el('unit-message').textContent = error.message || 'Could not save unit.';

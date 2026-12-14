@@ -610,3 +610,19 @@ button.contact-remove:hover { background:#f9e4dc; }
 .trip-route-move { min-height:30px; width:34px; padding:.2rem; font-size:1rem; }
 #trip-optimise { min-height:32px; font-size:.75rem; margin:.6rem 0; }
 .trip-edit-button { min-height:34px; font-size:.8125rem; margin:.2rem 0 1rem; border:1px solid #9bc7b8; }
+
+/* Multi-unit issue drafts use one live editor and independent saved draft state. */
+#issue-dialog { width:min(1840px,calc(100vw - 1.2rem)); max-width:calc(100vw - 1.2rem); }
+#multi-issue-stack { display:grid; gap:1.4rem; min-width:0; }
+.multi-unit-block { min-width:0; border:1px solid #d2e1e3; border-radius:11px; padding:1rem; background:#fbfdfc; }
+.multi-unit-block.is-active { border-color:#8db9aa; background:#fff; box-shadow:0 0 0 2px #e4f1eb; }
+.multi-unit-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.7rem; margin:0 0 .85rem; color:#28564b; font-size:.875rem; }
+.multi-unit-actions { display:flex; align-items:center; gap:.5rem; }
+.multi-unit-actions button { min-height:32px; padding:.3rem .65rem; font-size:.75rem; }
+.multi-unit-active { font-size:.6875rem; color:#216a53; background:#e6f4ec; padding:.3rem .55rem; border-radius:5px; }
+.multi-issue-preview .issue-field { min-height:90px; }
+.multi-field-label { font-size:.75rem; font-weight:650; color:#5a7680; }
+.multi-field-value { white-space:pre-wrap; overflow-wrap:anywhere; color:#294a55; line-height:1.6; }
+.multi-unit-files { font-size:.75rem; margin:.6rem 0 0; }
+.multi-issue-owner { background:#eef6f1; border-left:3px solid #539b80; padding:.7rem 1rem; margin:0; font-size:.8125rem; color:#2b6651; }
+@media(max-width:650px) { .multi-unit-block { padding:.6rem; } }

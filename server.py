@@ -450,6 +450,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/stock-template.js": ("stock-template.js", "text/javascript"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
+                  "/multi-issues.js": ("multi-issues.js", "text/javascript"),
                   "/van-trips.js": ("van-trips.js", "text/javascript"),
                   "/trip-map.js": ("trip-map.js", "text/javascript"),
                   "/trip-stop-details.js": ("trip-stop-details.js", "text/javascript"),
