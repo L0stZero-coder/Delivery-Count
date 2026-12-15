@@ -8,7 +8,7 @@ export function selection(state,ids,allowed=new Set(),requireCodes=true){
     const groups=new Map();
     for(const id of [...new Set(ids)].sort((a,b)=>a-b)){
         const issue=state.get('maintenance_issues',id),unit=issue?state.get('maintenance_units',issue.unit):null;
-        requireValue(unit && issue && (['open','postponed'].includes(issue.status) || issue.status==='solved' && allowed.has(id)),'Only existing open or postponed issues can be included.');
+        requireValue(unit && !unit.deleted_at && issue && (['open','postponed'].includes(issue.status) || issue.status==='solved' && allowed.has(id)),'Only existing open or postponed issues can be included.');
         const details=parseJSON(unit.details,{}),name=[details['Units number'],details['Unit name']].filter(Boolean).join(' · ') || 'Unit '+unit.id;
         if(!groups.has(unit.id))groups.set(unit.id,{unit_id:unit.id,name,postcode:requireCodes?postcode(details['Post code']):details['Post code'] || '',issues:[],unit_revision:unit.revision});
         groups.get(unit.id).issues.push({id,revision:issue.revision,description:issue.description,status:issue.status});
@@ -17,7 +17,7 @@ export function selection(state,ids,allowed=new Set(),requireCodes=true){
 }
 export function endpoint(state,values,prefix){
     const id=values[prefix+'_unit_id'];
-    if(id!=null){requireValue(Number.isInteger(id),'Choose an existing unit.');const unit=state.get('maintenance_units',id);requireValue(unit,'This endpoint unit no longer exists.');const details=parseJSON(unit.details,{});return {unit_id:id,unit_revision:unit.revision,name:[details['Units number'],details['Unit name']].filter(Boolean).join(' · ') || 'Unit '+id,postcode:postcode(details['Post code'])};}
+    if(id!=null){requireValue(Number.isInteger(id),'Choose an existing unit.');const unit=state.get('maintenance_units',id);requireValue(unit,'This endpoint unit no longer exists.');requireValue(!unit.deleted_at,'This unit is deleted. Restore it before planning a journey.');const details=parseJSON(unit.details,{});return {unit_id:id,unit_revision:unit.revision,name:[details['Units number'],details['Unit name']].filter(Boolean).join(' · ') || 'Unit '+id,postcode:postcode(details['Post code'])};}
     const name=String(values[prefix+'_name'] || '').trim();requireValue(name && name.length<=200,'Enter a starting and finishing point name.');return {name,postcode:postcode(values[prefix+'_postcode'])};
 }
 function selectedRoute(state,points,groups){

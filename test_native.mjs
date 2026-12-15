@@ -66,6 +66,16 @@ test('saved trips apply charges once, edits replace charges, stale edits roll ba
     quote=await store.write('edit',s=>routes.editQuote(s,id,0));const edit={quote_id:quote.quote_id,driver:'Alex',trip_date:today(),request_id:randomUUID()};assert.equal(await store.write('save-edit',s=>routes.saveTrip(s,edit)),id);await assert.rejects(store.write('stale',s=>routes.editQuote(s,id,0)),/changed/);assert.equal(await store.read(collections,s=>s.rows('maintenance_route_charges').length),3);await store.write('reverse',s=>routes.reverseTrip(s,id,{revision:1}));assert.equal(await store.read(collections,s=>maintenance.readUnits(s).find(u=>u.id===172).issues[0].route_cost_pence),0);
 });
 test('money rounding and split charges conserve pennies',()=>{assert.equal(hourlyCharge(3,'6'),1);assert.deepEqual(splitPence(100,[8,6,7]),[{issue_id:6,cost_pence:34},{issue_id:7,cost_pence:33},{issue_id:8,cost_pence:33}]);assert.equal(mileageRoute(['TW5 9PR','UB2 4BD'],[1609.344],'0.5').total_cost_pence,50);});
+test('recoverable unit deletion retains trips, financial allocations and original issue history',async()=>{
+    const {s,values,routing}=routeFixture(),plan=routes.storeQuote(s,await routes.calculateRoute(routes.prepareRoute(s,values),routing));
+    const tripId=routes.saveTrip(s,{quote_id:plan.quote_id,request_id:randomUUID(),driver:'Alex',trip_date:today()}),before=maintenance.readUnits(s).find(unit=>unit.id===172),trip=structuredClone(routes.trip(s,tripId)),charges=structuredClone(s.rows('maintenance_route_charges'));
+    assert.throws(()=>maintenance.setUnitDeleted(s,172,{revision:0},true,{is_admin:false}),/administrator/);
+    maintenance.setUnitDeleted(s,172,{revision:0},true,{is_admin:true,username:'admin'});
+    assert.equal(maintenance.readUnits(s).some(unit=>unit.id===172),false);assert.equal(maintenance.deletedUnits(s)[0].issue_count,2);assert.deepEqual(routes.trip(s,tripId),trip);assert.deepEqual(s.rows('maintenance_route_charges'),charges);
+    assert.throws(()=>routes.prepareRoute(s,values),/existing open/);
+    maintenance.setUnitDeleted(s,172,{revision:1},false,{is_admin:true,username:'admin'});
+    assert.deepEqual(maintenance.readUnits(s).find(unit=>unit.id===172).issues,before.issues);
+});
 test('selected charge units move mileage and time between units, persist across edits and keep the total balanced',async()=>{
     const {s,ids,values,routing}=routeFixture();
     let plan=routes.storeQuote(s,await routes.calculateRoute(routes.prepareRoute(s,{...values,charge_units:[173,null,null]}),routing));

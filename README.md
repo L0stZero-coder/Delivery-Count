@@ -8,6 +8,8 @@ Tick the rows you want and choose Download CSV. With nothing selected, the CSV i
 
 Delivery history has **Delivery records** and **Stock template** tabs. The template groups product names and models, then lists each colour, combined quantity and boxes containing that product. Both tabs use the same filters and selections; matching names, models and colours combine without case differences creating new groups. Template CSV exports use Product Name, Product Model, Colour, QTY and Boxes Containing Product. Product box counts can share cartons across products and retain incomplete-data indicators. Prices remain excluded. Open `/#stock-template` for the template view after signing in.
 
+In **Unit maintenance → Units**, only the signed-in administrator can delete units. Deleting a unit removes it and its issues from active maintenance and Dispatch lists, retaining attachments, saved trips and financial history. Use **Deleted units → Restore** to bring the unit and its issues back. Deletion and restoration also work in the local offline service and sync with the cloud.
+
 ## Run on the host PC
 
 For Netlify hosting, use [the deployment guide](NETLIFY.md). The complete cloud application runs on Netlify Server, Netlify Database and Netlify Blobs. No separate Python backend or gateway token is needed. Private PC records move through a separate, verified migration; they are never included in the public website package.

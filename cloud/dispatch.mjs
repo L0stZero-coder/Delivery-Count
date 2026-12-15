@@ -1,7 +1,7 @@
 import {requireValue,uuid,now,today,text,validDate,checkRevision,parseJSON} from './core.mjs';
 import {assignedToDispatch,dispatchIds,saveIssue,updateIssueStatus} from './maintenance.mjs';
 export function dispatchRead(state){
-    const units=state.rows('maintenance_units').map(unit=>{const details=parseJSON(unit.details,{});return {id:unit.id,number:details['Units number'] || '',name:details['Unit name'] || '',postcode:details['Post code'] || '',address:['Address line 1','Town / City','County','Post code','Country'].map(field=>details[field]).filter(Boolean).join(', ')};});
+    const units=state.rows('maintenance_units').filter(unit=>!unit.deleted_at).map(unit=>{const details=parseJSON(unit.details,{});return {id:unit.id,number:details['Units number'] || '',name:details['Unit name'] || '',postcode:details['Post code'] || '',address:['Address line 1','Town / City','County','Post code','Country'].map(field=>details[field]).filter(Boolean).join(', ')};});
     const items=state.rows('dispatch_tasks').map(task=>({...task,kind:'task',unit:null,attachments:[]}));
     for(const issue of state.rows('maintenance_issues'))if(assignedToDispatch(state,issue))items.push(Object.assign(Object.fromEntries(['id','instructions','status','priority','planned_date','solved_date','revision','created_at','raised_date'].map(field=>[field,issue[field] ?? ''])),{kind:'issue',title:issue.description,unit:units.find(unit=>unit.id===issue.unit) || null,attachments:state.rows('maintenance_attachments').filter(file=>file.issue===issue.id).map(({id,issue,name,mime,kind})=>({id,issue,name,mime,kind}))}));
     return {items,units:units.sort((a,b)=>a.name.localeCompare(b.name)),pending_count:items.filter(item=>item.status!=='solved').length};

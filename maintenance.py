@@ -11,7 +11,7 @@ import re
 import sqlite3
 import uuid
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timezone
 
 UNIT_FIELDS = (
     "Units number", "Unit in-charge", "Manager", "GM", "Issue", "Who can do it", "When",
@@ -66,7 +66,7 @@ def initialize(db):
     expand_contact_roles(db)
     route_planner.initialize(db)
     additions = {
-        "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT"},
+        "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT", "deleted_at": "TEXT", "deleted_by": "TEXT"},
         "maintenance_issues": {
             "assignees": "TEXT",
             "assignee_contact_ids": "TEXT",
@@ -298,7 +298,24 @@ def read_units(database):
             issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
         return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]), "photo":photos.get(row["id"]),
                  "issues": issues.get(row["id"], [])}
-                for row in db.execute("SELECT * FROM maintenance_units ORDER BY id")]
+                for row in db.execute("SELECT * FROM maintenance_units WHERE deleted_at IS NULL ORDER BY id")]
+
+
+def read_deleted_units(database):
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory=sqlite3.Row
+        return [dict(id=row['id'],revision=row['revision'],details=json.loads(row['details']),deleted_at=row['deleted_at'],deleted_by=row['deleted_by'],issue_count=row['issue_count']) for row in db.execute('SELECT u.*, (SELECT COUNT(*) FROM maintenance_issues i WHERE i.unit=u.id) AS issue_count FROM maintenance_units u WHERE u.deleted_at IS NOT NULL ORDER BY u.deleted_at DESC')]
+
+
+def set_unit_deleted(database, unit_id, values, deleted, actor):
+    if not actor or not actor.get('is_admin'):raise PermissionError('Only an administrator can delete or restore units.')
+    with closing(sqlite3.connect(database)) as db,db:
+        db.execute('BEGIN IMMEDIATE')
+        row=db.execute('SELECT revision,deleted_at FROM maintenance_units WHERE id=?',(unit_id,)).fetchone()
+        if not row or type(values.get('revision')) is not int or row[0]!=values['revision']:return False
+        if bool(row[1])==deleted:raise ValueError('This unit is already deleted.' if deleted else 'This unit has already been restored.')
+        db.execute('UPDATE maintenance_units SET deleted_at=?,deleted_by=?,revision=revision+1 WHERE id=?',(datetime.now(timezone.utc).isoformat() if deleted else None,actor['username'] if deleted else None,unit_id))
+    return True
 
 
 def valid_date(value):
@@ -390,7 +407,7 @@ def save_issue(database, unit_id, issue_id, values):
         raise ValueError("Contractor and invoice details must be under 500 characters.")
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?", (unit_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM maintenance_units WHERE id=? AND deleted_at IS NULL", (unit_id,)).fetchone():
             raise ValueError("Unit not found.")
         previous={}
         if issue_id:
@@ -447,7 +464,7 @@ def update_issue_status(database, issue_id, values):
     with closing(sqlite3.connect(database)) as db, db:
         changed = db.execute("""UPDATE maintenance_issues SET status=?, solved_date=?,
             planned_date=CASE WHEN ?='postponed' THEN ? ELSE planned_date END,
-            revision=revision+1 WHERE id=? AND revision=? AND status<>'solved'""",
+            revision=revision+1 WHERE id=? AND revision=? AND status<>'solved' AND unit IN (SELECT id FROM maintenance_units WHERE deleted_at IS NULL)""",
             (status,solved,status,planned,issue_id,revision)).rowcount
     return bool(changed)
 
@@ -462,7 +479,7 @@ def save_unit(database, unit_id, values):
         if unit_id is None:
             expected_fields = set(UNIT_FIELDS)
         else:
-            row = db.execute("SELECT details,revision FROM maintenance_units WHERE id=?", (unit_id,)).fetchone()
+            row = db.execute("SELECT details,revision FROM maintenance_units WHERE id=? AND deleted_at IS NULL", (unit_id,)).fetchone()
             if not row:
                 raise ValueError("Unit not found.")
             expected_fields = set(json.loads(row[0]))
@@ -540,7 +557,7 @@ def save_attachment(database, issue_id, name, kind, content):
         raise ValueError("Choose a valid filename under 200 characters.")
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM maintenance_issues WHERE id=?", (issue_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM maintenance_issues i JOIN maintenance_units u ON u.id=i.unit WHERE i.id=? AND u.deleted_at IS NULL", (issue_id,)).fetchone():
             raise ValueError("Issue not found.")
         db.execute("""INSERT INTO maintenance_attachments(issue, name, mime, kind, content, digest)
                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(issue, digest, kind) DO NOTHING""",
@@ -571,7 +588,7 @@ def save_unit_photo(database, unit_id, name, content, revision):
         raise ValueError("Choose a valid image filename of up to 200 characters.")
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM maintenance_units WHERE id=?",(unit_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM maintenance_units WHERE id=? AND deleted_at IS NULL",(unit_id,)).fetchone():
             raise ValueError("Unit not found.")
         old=db.execute("SELECT revision,digest FROM maintenance_unit_photos WHERE unit=?",(unit_id,)).fetchone()
         current=old[0] if old else 0

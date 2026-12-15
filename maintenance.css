@@ -402,6 +402,14 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 .trip-leg-charge { display:flex; align-items:center; gap:.4rem; font-size:.75rem; white-space:nowrap; color:#31544e; }
 .trip-leg-charge input[type="checkbox"] { width:16px; height:16px; margin:0; accent-color:#176c56; }
 .journey-charge-unit { width:auto; min-width:150px; max-width:270px; padding:.4rem .6rem; font-size:.75rem; }
+.unit-directory-tools { display:flex; align-items:center; gap:.8rem; flex-wrap:wrap; }
+.unit-directory-actions { white-space:nowrap; }
+.unit-directory-actions button + button { margin-left:.45rem; }
+.unit-delete-button,.unit-delete-button.secondary { color:#a03332; background:#fff4f2; border:1px solid #e8b7b0; }
+#unit-delete-dialog,#unit-deleted-dialog { width:min(720px,calc(100vw - 2rem)); max-height:85vh; border:1px solid #bccdd1; border-radius:12px; padding:1.5rem; }
+#unit-delete-dialog::backdrop,#unit-deleted-dialog::backdrop { background:#12313b80; }
+.unit-deleted-row { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:1rem 0; border-bottom:1px solid #dbe5e7; }
+.unit-deleted-row .issue-meta { margin:.35rem 0 0; }
 @media(max-width:650px) { .travel-stop-row { flex-wrap:wrap; } .travel-stop-row label { flex-basis:100%; } }
 .travel-stop-row button { flex-shrink:0; min-height:40px; padding:.4rem .65rem; font-size:.8125rem; }
 .travel-postcode { text-transform:uppercase; font-variant-numeric:tabular-nums; }

@@ -41,6 +41,14 @@ test('offline unit charge assignments are remapped together with their selected 
     const state=await cloud.read(['maintenance_issues','maintenance_route_trips'],state=>state),plan=state.rows('maintenance_route_trips')[0].payload;
     assert.deepEqual(plan.charge_units,[mappedUnit,mappedUnit]);assert.equal(plan.stops[0].charge_unit_id,mappedUnit);assert.equal(plan.unit_charges[0].unit_id,mappedUnit);assert.equal(state.get('maintenance_issues',mappedIssue).travel.legs[0].charge_unit_id,mappedUnit);
 });
+test('unit deletion flags cannot be injected by an ordinary offline maintenance account',async()=>{
+    const base=[unit],after=structuredClone(unit);after.data.deleted_at='2026-12-15T00:00:00Z';after.data.deleted_by='editor';after.data.revision=1;
+    const cloud=new MemoryStore(base);await cloud.write('staff',s=>s.insert('accounts',{username:'editor',active:true,permissions:{unit_maintenance:'edit'}}));
+    const input=bundle(base,[after]);input.changes[0].actor={username:'editor',section:'unit_maintenance'};
+    await assert.rejects(applyChanges(cloud,fileStub,input,'admin'),/administrator/);
+    input.changes[0].actor=actor;assert.equal((await applyChanges(cloud,fileStub,input,'admin')).saved,true);
+    assert.equal((await cloud.read(['maintenance_units'],s=>s.get('maintenance_units',1))).deleted_at,after.data.deleted_at);
+});
 test('conflicting edits are preserved until an administrator explicitly chooses a version',async()=>{
     const original=issue(1),local=structuredClone(original),remote=structuredClone(original);local.data.description='Offline repair';local.data.revision++;remote.data.description='Cloud repair';remote.data.revision++;
     const cloud=new MemoryStore([unit,remote]),input=bundle([unit,original],[unit,local]);let result=await applyChanges(cloud,fileStub,input,'admin');assert.equal(result.saved,false);assert.equal(result.conflicts.length,1);

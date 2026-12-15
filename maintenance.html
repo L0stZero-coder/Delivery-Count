@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unit maintanance · Delivery Count</title>
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/maintenance.css"><link rel="stylesheet" href="/trip-map.css"><link rel="stylesheet" href="/trip-stop-details.css">
-<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/multi-issues.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
+<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/unit-admin.js" defer></script><script src="/multi-issues.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
 <body>
 <header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/essentials">Essential items</a><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/maintenance" aria-current="page">Unit maintanance</a><a class="nav-link nav-dispatch" href="/dispatch" data-dispatch-nav>Dispatch Tasks<span class="dispatch-count" data-dispatch-count aria-hidden="true" hidden>0</span></a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
 <main class="wrap">
@@ -30,7 +30,7 @@
 </section>
 <p id="page-message" role="status">Loading units…</p>
 <section id="units" class="card unit-directory" aria-labelledby="units-title" hidden>
-<div class="repair-queue-header"><div><p class="repair-eyebrow">UNIT DIRECTORY</p><h2 id="units-title">Units</h2><p>Unit information, ownership and maintenance history.</p></div><span id="unit-directory-count" class="repair-queue-count"></span></div>
+<div class="repair-queue-header"><div><p class="repair-eyebrow">UNIT DIRECTORY</p><h2 id="units-title">Units</h2><p>Unit information, ownership and maintenance history.</p></div><div class="unit-directory-tools"><span id="unit-directory-count" class="repair-queue-count"></span><button id="unit-deleted-open" type="button" class="secondary" hidden>Deleted units</button></div></div>
 <div class="repair-queue-toolbar"><div class="repair-focus" role="group" aria-label="Unit directory view">
 <button type="button" data-unit-focus="all" aria-pressed="true">All units <span id="unit-focus-all">0</span></button>
 <button type="button" data-unit-focus="attention" aria-pressed="false">Needs attention <span id="unit-focus-attention">0</span></button>
@@ -198,4 +198,6 @@
 <dialog id="contact-status-dialog" aria-labelledby="contact-status-title"><h2 id="contact-status-title">Remove contact?</h2><p id="contact-status-description"></p>
 <p id="contact-status-message" role="status"></p><div class="issue-actions"><button id="contact-status-cancel" type="button" class="secondary">Cancel</button><button id="contact-status-save" type="button">Remove contact</button></div></dialog>
 
+<dialog id="unit-delete-dialog" aria-labelledby="unit-delete-title"><h2 id="unit-delete-title">Delete unit?</h2><p id="unit-delete-description"></p><p>This unit and its issues will be removed from the active lists. Its information, attachments and saved trip history will be kept. An administrator can restore it from Deleted units.</p><p id="unit-delete-message" role="status"></p><div class="issue-actions"><button id="unit-delete-cancel" type="button" class="secondary">Cancel</button><button id="unit-delete-confirm" type="button" class="unit-delete-button">Delete unit</button></div></dialog>
+<dialog id="unit-deleted-dialog" aria-labelledby="unit-deleted-title"><h2 id="unit-deleted-title">Deleted units</h2><p>Restore a unit to bring back its information and issue history.</p><div id="unit-deleted-list"></div><p id="unit-deleted-message" role="status"></p><div class="issue-actions"><button id="unit-deleted-close" type="button" class="secondary">Close</button></div></dialog>
 </body></html>

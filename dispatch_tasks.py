@@ -41,7 +41,7 @@ def contact_ids(db):
 def assigned_issues(db):
     ids = contact_ids(db)
     result = []
-    for row in db.execute('SELECT * FROM maintenance_issues ORDER BY id DESC'):
+    for row in db.execute('SELECT * FROM maintenance_issues WHERE unit IN (SELECT id FROM maintenance_units WHERE deleted_at IS NULL) ORDER BY id DESC'):
         issue = dict(row)
         if ids.intersection(value for value in assignees.issue_ids(issue) if value is not None) or any(assignees.name_key(name) in ALIASES for name in assignees.issue_names(issue)):
             result.append(issue)
@@ -62,7 +62,7 @@ def read(database):
         db.row_factory = sqlite3.Row
         db.execute('BEGIN')
         units = {}
-        for row in db.execute('SELECT id,details FROM maintenance_units'):
+        for row in db.execute('SELECT id,details FROM maintenance_units WHERE deleted_at IS NULL'):
             details = json.loads(row['details'])
             units[row['id']] = {'id':row['id'],'number':details.get('Units number',''),'name':details.get('Unit name',''),
                 'address':', '.join(str(details.get(field,'')).strip() for field in ('Address line 1','Town / City','County','Post code','Country') if str(details.get(field,'')).strip()),

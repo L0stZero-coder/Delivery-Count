@@ -442,6 +442,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(photo["content"])
             return
         assets = {"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+                  "/unit-admin.js": ("unit-admin.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
                   "/essentials": ("essentials.html", "text/html"),
                   "/essentials.html": ("essentials.html", "text/html"),
@@ -481,6 +482,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(404, {"error": "Attachment not found."})
                 return
             self.serve_maintenance_attachment(attachment, parse_qs(url.query).get("preview") == ["1"])
+        elif url.path == '/api/maintenance/units/deleted':
+            if not getattr(self,'app_user',{}).get('is_admin'):self.json(403,{'error':'Only an administrator can view deleted units.'})
+            else:self.json(200,{'units':maintenance.read_deleted_units(self.server.database)})
         elif url.path == "/api/maintenance":
             self.json(200, {"units": maintenance.read_units(self.server.database), "contacts":maintenance.read_contacts(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
         elif url.path == "/api/deliveries":
@@ -966,6 +970,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(200 if saved else 409,{'saved':True} if saved else {'error':'This product image changed. Refresh before replacing it.'})
             except ValueError as error:self.json(400,{'error':str(error)})
             except sqlite3.Error:self.json(503,{'error':'Could not save the product image.'})
+            return
+        unit_removal=re.fullmatch(r'/api/maintenance/units/(\d+)/(delete|restore)',url.path)
+        if unit_removal:
+            actor=getattr(self,'app_user',None)
+            if not actor or not actor.get('is_admin'):
+                self.json(403,{'error':'Only an administrator can delete or restore units.'});return
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if self.headers.get('Content-Type')!='application/json' or not 0<length<=4096:raise ValueError('Invalid unit request.')
+                values=json.loads(self.rfile.read(length))
+                if not isinstance(values,dict):raise ValueError('Invalid unit request.')
+                saved=maintenance.set_unit_deleted(self.server.database,int(unit_removal[1]),values,unit_removal[2]=='delete',actor)
+                self.json(200 if saved else 409,{'saved':True} if saved else {'error':'This unit changed. Refresh before deleting or restoring it.'})
+            except (ValueError,UnicodeDecodeError) as error:self.json(400,{'error':str(error)})
+            except sqlite3.Error:self.json(503,{'error':'Could not update this unit. Try again.'})
             return
         route_action = re.fullmatch(r'/api/maintenance/routes/(plan|save|\d+/(?:reverse|edit))',url.path)
         if route_action:

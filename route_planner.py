@@ -269,7 +269,7 @@ def selection(database, issue_ids, allowed_resolved=(), require_postcodes=True):
         db.row_factory = sqlite3.Row
         rows = [dict(row) for row in db.execute('''SELECT i.id,i.unit,i.revision,i.status,i.description,
             u.details,u.revision AS unit_revision FROM maintenance_issues i
-            JOIN maintenance_units u ON u.id=i.unit WHERE i.id IN ('''+','.join('?'*len(ids))+')',ids)]
+            JOIN maintenance_units u ON u.id=i.unit WHERE u.deleted_at IS NULL AND i.id IN ('''+','.join('?'*len(ids))+')',ids)]
     if len(rows) != len(ids) or any(row['status'] not in ('open','postponed') and not (row['status']=='solved' and row['id'] in allowed_resolved) for row in rows):
         raise ValueError('Only existing open or postponed issues can be included. Refresh your selection.')
     groups = {}
@@ -293,7 +293,7 @@ def endpoint(database, values, prefix):
         if type(unit_id) is not int:
             raise ValueError('Choose an existing unit for the '+prefix+' point.')
         with closing(sqlite3.connect(database)) as db:
-            row = db.execute('SELECT details,revision FROM maintenance_units WHERE id=?',(unit_id,)).fetchone()
+            row = db.execute('SELECT details,revision FROM maintenance_units WHERE id=? AND deleted_at IS NULL',(unit_id,)).fetchone()
         if not row:
             raise ValueError('The '+prefix+' unit no longer exists. Choose it again from Units.')
         details = json.loads(row[0])

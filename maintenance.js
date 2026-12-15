@@ -147,6 +147,7 @@ function makeRequestId() {
 }
 
 function renderUnits() {
+    window.UnitAdmin?.updateAccess();
     const search = el('unit-search').value.trim().toLocaleLowerCase();
     const statuses = MultiFilters.values('issue-filter');
     const prioritiesSelected = MultiFilters.values('priority-filter').map(value => value.toLowerCase());
@@ -237,7 +238,7 @@ function renderUnits() {
         toggle.setAttribute('aria-label', 'View details for unit ' + unit.details['Units number']);
         toggle.setAttribute('aria-expanded', String(expandedUnits.has(unit.id)));
         toggle.setAttribute('aria-controls', 'unit-detail-' + unit.id);
-        row.insertCell().append(toggle);
+        const unitActions=row.insertCell();unitActions.className='unit-directory-actions';unitActions.append(toggle);if(window.UnitAdmin?.admin())unitActions.append(UnitAdmin.deleteButton(unit));
         const detailRow = document.createElement('tr');
         detailRow.id = 'unit-detail-' + unit.id;
         detailRow.hidden = !expandedUnits.has(unit.id);
@@ -2071,7 +2072,7 @@ loadUnits().then(() => {
 }).catch(error => { el('page-message').textContent = error.message || 'Could not load units. Refresh to try again.'; });
 
 function formInProgress() {
-    return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || (typeof tripFormInProgress === 'function' && tripFormInProgress()) || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open;
+    return MultiFilters.isOpen() || saving || savingUnit || savingOutcome || savingContact || savingContactStatus || photoUploads || (typeof tripFormInProgress === 'function' && tripFormInProgress()) || el('issue-dialog').open || el('unit-dialog').open || el('issue-check-dialog').open || el('contact-dialog').open || el('contact-status-dialog').open || Boolean(window.UnitAdmin?.busy());
 }
 
 async function refreshMaintenance() {

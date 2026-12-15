@@ -42,6 +42,7 @@ function permitted(state,change,owner){
     requireValue(user && can(user,actor.section,true),'An offline author no longer has permission. Keep these changes locally for administrator review.',409);
     const section=actor.section,c=change.collection;
     requireValue(user.is_admin || (['delivery_tracker','edit_deliveries'].includes(section) && ['deliveries','products','product_images','delivery_lines','delivery_activity','delivery_activity_lines','imports'].includes(c)) || section==='unit_maintenance' && (c.startsWith('maintenance_') || c==='dispatch_contacts') || section==='dispatch_tasks' && ['dispatch_tasks','maintenance_issues'].includes(c),'The offline author cannot change this section.',403);
+    if(c==='maintenance_units' && (change.after===null || (change.before?.deleted_at || null)!==(change.after?.deleted_at || null) || (change.before?.deleted_by || null)!==(change.after?.deleted_by || null)))requireValue(user.is_admin,'Only an administrator can delete or restore units.',403);
     if(!user.is_admin && section==='dispatch_tasks' && c==='maintenance_issues')requireValue(assignedToDispatch(state,change.after || change.before),'This issue is no longer assigned to Dispatch.',409);
 }
 function validate(state){
