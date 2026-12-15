@@ -55,9 +55,10 @@ export class Service {
         if(method!=='GET' && (request.headers.get('Sec-Fetch-Site')==='cross-site' || request.headers.get('Origin') && request.headers.get('Origin')!==url.origin))return json(403,{error:'Open this form on the application website before saving.'});
         try{
             if(this.options.auth){const response=await this.options.auth.intercept(request,context,this.store);if(response)return response;}
-            if(path==='/api/maintenance/units/deleted' || /^\/api\/maintenance\/units\/\d+\/(delete|restore)$/.test(path))requireValue(context.appUser?.is_admin,'Only an administrator can delete or restore units.',403);
+            if(path==='/api/maintenance/issues/deleted' || /^\/api\/maintenance\/issues\/\d+\/(delete|restore)$/.test(path) || path==='/api/maintenance/units/deleted' || /^\/api\/maintenance\/units\/\d+\/(delete|restore)$/.test(path))requireValue(context.appUser?.is_admin,'Only an administrator can delete or restore units.',403);
             let result,match;
             if(method==='GET'){
+                if(path==='/api/maintenance/issues/deleted')return json(200,{issues:await this.store.read(maintenanceCollections,maintenance.deletedIssues)});
                 if(path==='/api/maintenance/units/deleted')return json(200,{units:await this.store.read(maintenanceCollections,maintenance.deletedUnits)});
                 if(path==='/api/status')result=await this.store.read(['settings'],()=>({status:'ok',mode:'netlify-native'}));
                 else if(path==='/api/cloud/offline/snapshot')result=await this.store.read(snapshotCollections,state=>{const result=snapshot(state),routing=routingConfiguration(state);if(routing.openrouteservice_api_key){result.records=result.records.filter(row=>!(row.collection==='settings' && row.record_id==='routing'));result.records.push({collection:'settings',record_id:'routing',data:routing});}return result;});
@@ -102,6 +103,7 @@ export class Service {
                     const values=await this.body(request);
                     result=await this.store.write(path,state=>{
                         let match;
+                        if((match=/^\/api\/maintenance\/issues\/(\d+)\/(delete|restore)$/.exec(path)))return {saved:maintenance.setIssueDeleted(state,Number(match[1]),values,match[2]==='delete',context.appUser)};
                         if((match=/^\/api\/deliveries\/(\d+)\/(edit|status)$/.exec(path)))return match[2]==='edit'?deliveries.editDelivery(state,Number(match[1]),values):deliveries.changeDeliveryStatus(state,Number(match[1]),values);
                         if((match=/^\/api\/activity\/(\d+)\/undo$/.exec(path)))return deliveries.undoActivity(state,Number(match[1]));
                         if(path==='/api/maintenance/units')return {unit_id:maintenance.saveUnit(state,null,values)};

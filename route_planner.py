@@ -269,7 +269,7 @@ def selection(database, issue_ids, allowed_resolved=(), require_postcodes=True):
         db.row_factory = sqlite3.Row
         rows = [dict(row) for row in db.execute('''SELECT i.id,i.unit,i.revision,i.status,i.description,
             u.details,u.revision AS unit_revision FROM maintenance_issues i
-            JOIN maintenance_units u ON u.id=i.unit WHERE u.deleted_at IS NULL AND i.id IN ('''+','.join('?'*len(ids))+')',ids)]
+            JOIN maintenance_units u ON u.id=i.unit WHERE u.deleted_at IS NULL AND i.deleted_at IS NULL AND i.id IN ('''+','.join('?'*len(ids))+')',ids)]
     if len(rows) != len(ids) or any(row['status'] not in ('open','postponed') and not (row['status']=='solved' and row['id'] in allowed_resolved) for row in rows):
         raise ValueError('Only existing open or postponed issues can be included. Refresh your selection.')
     groups = {}

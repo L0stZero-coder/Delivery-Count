@@ -41,7 +41,7 @@ def contact_ids(db):
 def assigned_issues(db):
     ids = contact_ids(db)
     result = []
-    for row in db.execute('SELECT * FROM maintenance_issues WHERE unit IN (SELECT id FROM maintenance_units WHERE deleted_at IS NULL) ORDER BY id DESC'):
+    for row in db.execute('SELECT * FROM maintenance_issues WHERE deleted_at IS NULL AND unit IN (SELECT id FROM maintenance_units WHERE deleted_at IS NULL) ORDER BY id DESC'):
         issue = dict(row)
         if ids.intersection(value for value in assignees.issue_ids(issue) if value is not None) or any(assignees.name_key(name) in ALIASES for name in assignees.issue_names(issue)):
             result.append(issue)

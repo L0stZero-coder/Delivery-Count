@@ -134,3 +134,5 @@ Units displays Postcode immediately after Town / City, plus a General Manager co
 Record an issue supports multiple existing units in one wider popup. Add Unit appends another unit draft; Edit this unit returns to its controls. Each draft retains independent parts, contractor details, travel and attachments. Save issues validates all drafts first and records one issue for each unit. Completed entries are retained during a partial failure so retrying does not create them again. The normal Add Unit action on the Units page still creates a unit.
 
 Planned repairs open in Priority: Urgent to Low order. Unit groups use their highest outstanding priority, and issues within each group follow the same priority order.
+
+Admins can delete individual planned repairs beside Update issue and restore them from Deleted repairs. This hides the repair from active queues while retaining its attachments and trip charge history. Media uploads on LAN HTTP addresses use secure random IDs without requiring the HTTPS-only randomUUID browser API.

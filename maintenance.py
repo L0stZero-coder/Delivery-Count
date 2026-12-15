@@ -67,7 +67,7 @@ def initialize(db):
     route_planner.initialize(db)
     additions = {
         "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT", "deleted_at": "TEXT", "deleted_by": "TEXT"},
-        "maintenance_issues": {
+        "maintenance_issues": {"deleted_at":"TEXT", "deleted_by":"TEXT",
             "assignees": "TEXT",
             "assignee_contact_ids": "TEXT",
             "travel": "TEXT",
@@ -279,7 +279,7 @@ def read_units(database):
         issues = {}
         photos = {row["unit"]:dict(row) for row in db.execute("SELECT unit,name,mime,digest,revision,length(content) AS size FROM maintenance_unit_photos")}
         charges = route_planner.issue_charges(db)
-        for row in db.execute("SELECT * FROM maintenance_issues ORDER BY id DESC"):
+        for row in db.execute("SELECT * FROM maintenance_issues WHERE deleted_at IS NULL ORDER BY id DESC"):
             record = dict(row)
             record["assignees"] = assignees.issue_names(record)
             record["assigned_to"] = "; ".join(record["assignees"])
@@ -411,7 +411,7 @@ def save_issue(database, unit_id, issue_id, values):
             raise ValueError("Unit not found.")
         previous={}
         if issue_id:
-            old=db.execute("SELECT revision,assigned_to,assignees,assignee_contact_ids FROM maintenance_issues WHERE id=? AND unit=?",(issue_id,unit_id)).fetchone()
+            old=db.execute("SELECT revision,assigned_to,assignees,assignee_contact_ids FROM maintenance_issues WHERE id=? AND unit=? AND deleted_at IS NULL",(issue_id,unit_id)).fetchone()
             if not old or old[0]!=values.get("revision"):
                 return False
             previous={"assigned_to":old[1],"assignees":old[2],"assignee_contact_ids":old[3]}
@@ -464,7 +464,7 @@ def update_issue_status(database, issue_id, values):
     with closing(sqlite3.connect(database)) as db, db:
         changed = db.execute("""UPDATE maintenance_issues SET status=?, solved_date=?,
             planned_date=CASE WHEN ?='postponed' THEN ? ELSE planned_date END,
-            revision=revision+1 WHERE id=? AND revision=? AND status<>'solved' AND unit IN (SELECT id FROM maintenance_units WHERE deleted_at IS NULL)""",
+            revision=revision+1 WHERE id=? AND revision=? AND status<>'solved' AND deleted_at IS NULL AND unit IN (SELECT id FROM maintenance_units WHERE deleted_at IS NULL)""",
             (status,solved,status,planned,issue_id,revision)).rowcount
     return bool(changed)
 
@@ -557,7 +557,7 @@ def save_attachment(database, issue_id, name, kind, content):
         raise ValueError("Choose a valid filename under 200 characters.")
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM maintenance_issues i JOIN maintenance_units u ON u.id=i.unit WHERE i.id=? AND u.deleted_at IS NULL", (issue_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM maintenance_issues i JOIN maintenance_units u ON u.id=i.unit WHERE i.id=? AND i.deleted_at IS NULL AND u.deleted_at IS NULL", (issue_id,)).fetchone():
             raise ValueError("Issue not found.")
         db.execute("""INSERT INTO maintenance_attachments(issue, name, mime, kind, content, digest)
                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(issue, digest, kind) DO NOTHING""",
@@ -606,3 +606,14 @@ def read_unit_photo(database, unit_id):
         db.row_factory=sqlite3.Row
         row=db.execute("SELECT name,mime,content FROM maintenance_unit_photos WHERE unit=?",(unit_id,)).fetchone()
         return dict(row) if row else None
+
+
+def set_issue_deleted(database, issue_id, values, deleted, actor):
+    if not actor or not actor.get('is_admin'):raise PermissionError('Administrator access required.')
+    with closing(sqlite3.connect(database)) as db,db:
+        return bool(db.execute('UPDATE maintenance_issues SET deleted_at=?,deleted_by=?,revision=revision+1 WHERE id=? AND revision=?',(datetime.now(timezone.utc).isoformat() if deleted else None,actor['username'] if deleted else None,issue_id,values.get('revision'))).rowcount)
+
+def read_deleted_issues(database):
+    with closing(sqlite3.connect(database)) as db:
+        db.row_factory=sqlite3.Row
+        return [dict(row) for row in db.execute('SELECT id,unit,description,revision FROM maintenance_issues WHERE deleted_at IS NOT NULL')]

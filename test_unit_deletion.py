@@ -60,6 +60,12 @@ class UnitDeletionTests(unittest.TestCase):
                 self.assertEqual(restored['details'],before['details'])
                 self.assertEqual(restored['revision'],2)
                 self.assertEqual(request('/api/maintenance/units/deleted',cookie=owner)[1]['units'],[])
+                self.assertEqual(request('/api/maintenance/issues/1/delete',{'revision':0},staff)[0],403)
+                self.assertEqual(request('/api/maintenance/issues/1/delete',{'revision':0},owner)[0],200)
+                self.assertEqual(maintenance.read_units(server.database)[0]['issues'],[])
+                self.assertEqual(len(request('/api/maintenance/issues/deleted',cookie=owner)[1]['issues']),1)
+                self.assertEqual(request('/api/maintenance/issues/1/restore',{'revision':1},owner)[0],200)
+                self.assertEqual(len(maintenance.read_units(server.database)[0]['issues'][0]['attachments']),1)
                 with self.assertRaises(PermissionError):maintenance.set_unit_deleted(server.database,1,{'revision':2},True,{'is_admin':False})
             finally:server.shutdown();thread.join()
 

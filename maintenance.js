@@ -727,6 +727,7 @@ function renderRepairs(resolved) {
             button.type = 'button';
             button.addEventListener('click', () => openIssue(unit, issue));
             heading.append(button);
+            if(window.UnitAdmin?.admin())heading.append(UnitAdmin.issueDeleteButton(issue));
             content.append(heading, textElement('p', issue.description, 'repair-description'));
             if (issue.instructions) {
                 const instructions = textElement('div','','repair-instructions');

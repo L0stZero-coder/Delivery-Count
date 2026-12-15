@@ -96,3 +96,11 @@ test('private network URLs and URL credentials cannot be used as the hosted back
         const result=await gateway(request(),context,env({...config,DELIVERY_API_URL:url}));assert.equal(result.status,503);
     }
 });
+
+ test('LAN HTTP media uploads work without secure-context crypto.randomUUID',async()=>{
+ const vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');const calls=[];
+ const context={Headers,Response,Blob,Uint8Array,WeakMap,console,setTimeout,clearTimeout,crypto:{getRandomValues:array=>crypto.randomFillSync(array)},document:{documentElement:{dataset:{hosting:'netlify'}}},fetch:async(path,options)=>{calls.push({path,options});return Response.json({saved:true});}};
+ vm.runInNewContext(fs.readFileSync('api-client.js','utf8'),context);
+ for(const name of ['image.png','video.mp4'])await context.Api.read(await context.Api.fetch('/api/maintenance/issues/1/attachments?name='+name,{method:'POST',body:new Blob(['test'])}));
+ assert.equal(calls.length,2);for(const call of calls)assert.match(call.options.headers.get('Idempotency-Key'),/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+ });

@@ -1,6 +1,7 @@
 /* API failures must never display an HTML page as a JSON parser exception. */
 (function(root) {
     const signals=new WeakMap();
+    const uploadId=()=>{if(root.crypto?.randomUUID)return root.crypto.randomUUID();const bytes=new Uint8Array(16);root.crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const hex=[...bytes].map(value=>value.toString(16).padStart(2,'0')).join('');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);};
     let pendingRequests=0,retryNotBefore=0;
     const pause=(ms,signal)=>new Promise((resolve,reject)=>{
         if(signal?.aborted)return reject(new DOMException('Aborted','AbortError'));
@@ -46,7 +47,7 @@
         options={...options,headers:accept,credentials:options?.credentials || 'same-origin'};
         const native=root.document?.documentElement?.dataset.hosting==='netlify';
         if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|essentials\/|maintenance\/)/.test(String(input))) {
-            const file=options.body,requestId=root.crypto.randomUUID(),headers=new Headers(options.headers);
+            const file=options.body,requestId=uploadId(),headers=new Headers(options.headers);
             headers.set('Idempotency-Key',requestId);
             if(file.size>3*1024*1024){
                 const session=await read(await request('/api/uploads/start',{method:'POST',headers:{'Content-Type':'application/json'},signal:options.signal,body:JSON.stringify({target:String(input),size:file.size,request_id:requestId})}));

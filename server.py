@@ -482,6 +482,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(404, {"error": "Attachment not found."})
                 return
             self.serve_maintenance_attachment(attachment, parse_qs(url.query).get("preview") == ["1"])
+        elif url.path == '/api/maintenance/issues/deleted':
+            if not getattr(self,'app_user',{}).get('is_admin'):self.json(403,{'error':'Administrator access required.'})
+            else:self.json(200,{'issues':maintenance.read_deleted_issues(self.server.database)})
         elif url.path == '/api/maintenance/units/deleted':
             if not getattr(self,'app_user',{}).get('is_admin'):self.json(403,{'error':'Only an administrator can view deleted units.'})
             else:self.json(200,{'units':maintenance.read_deleted_units(self.server.database)})
@@ -971,7 +974,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as error:self.json(400,{'error':str(error)})
             except sqlite3.Error:self.json(503,{'error':'Could not save the product image.'})
             return
-        unit_removal=re.fullmatch(r'/api/maintenance/units/(\d+)/(delete|restore)',url.path)
+        unit_removal=re.fullmatch(r'/api/maintenance/(units|issues)/(\d+)/(delete|restore)',url.path)
         if unit_removal:
             actor=getattr(self,'app_user',None)
             if not actor or not actor.get('is_admin'):
@@ -981,7 +984,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get('Content-Type')!='application/json' or not 0<length<=4096:raise ValueError('Invalid unit request.')
                 values=json.loads(self.rfile.read(length))
                 if not isinstance(values,dict):raise ValueError('Invalid unit request.')
-                saved=maintenance.set_unit_deleted(self.server.database,int(unit_removal[1]),values,unit_removal[2]=='delete',actor)
+                action=maintenance.set_unit_deleted if unit_removal[1]=='units' else maintenance.set_issue_deleted
+                saved=action(self.server.database,int(unit_removal[2]),values,unit_removal[3]=='delete',actor)
                 self.json(200 if saved else 409,{'saved':True} if saved else {'error':'This unit changed. Refresh before deleting or restoring it.'})
             except (ValueError,UnicodeDecodeError) as error:self.json(400,{'error':str(error)})
             except sqlite3.Error:self.json(503,{'error':'Could not update this unit. Try again.'})

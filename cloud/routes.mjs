@@ -8,7 +8,7 @@ export function selection(state,ids,allowed=new Set(),requireCodes=true){
     const groups=new Map();
     for(const id of [...new Set(ids)].sort((a,b)=>a-b)){
         const issue=state.get('maintenance_issues',id),unit=issue?state.get('maintenance_units',issue.unit):null;
-        requireValue(unit && !unit.deleted_at && issue && (['open','postponed'].includes(issue.status) || issue.status==='solved' && allowed.has(id)),'Only existing open or postponed issues can be included.');
+        requireValue(unit && !unit.deleted_at && issue && !issue.deleted_at && (['open','postponed'].includes(issue.status) || issue.status==='solved' && allowed.has(id)),'Only existing open or postponed issues can be included.');
         const details=parseJSON(unit.details,{}),name=[details['Units number'],details['Unit name']].filter(Boolean).join(' · ') || 'Unit '+unit.id;
         if(!groups.has(unit.id))groups.set(unit.id,{unit_id:unit.id,name,postcode:requireCodes?postcode(details['Post code']):details['Post code'] || '',issues:[],unit_revision:unit.revision});
         groups.get(unit.id).issues.push({id,revision:issue.revision,description:issue.description,status:issue.status});
