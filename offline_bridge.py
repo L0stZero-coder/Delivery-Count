@@ -26,13 +26,26 @@ class OfflineBridge:
             if not executable: raise RuntimeError('Node.js is required for the local offline service.')
             with (folder/'local-service.log').open('ab') as log:
                 self.process=subprocess.Popen([executable,str(self.root/'cloud'/'offline-local.mjs'),self.origin,str(self.port_file)],cwd=self.root,stdin=subprocess.PIPE,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-            deadline=time.monotonic()+20
+            # Windows sign-in can briefly delay OneDrive-backed files and Node imports.
+            # Allow a cold start to finish before treating the child as failed.
+            deadline=time.monotonic()+90
             while time.monotonic()<deadline:
                 if self.process.poll() is not None: raise RuntimeError('Offline service failed to start. Check data/offline/local-service.log.')
                 if self.port_file.exists():
-                    self.port=json.loads(self.port_file.read_text(encoding='utf-8'))['port']; return
+                    try:
+                        port=json.loads(self.port_file.read_text(encoding='utf-8'))['port']
+                        if type(port) is int and 0<port<65536:
+                            self.port=port; return
+                    except (OSError,ValueError,KeyError):
+                        pass  # The child may still be writing its startup file.
                 time.sleep(.1)
-            self.process.terminate(); raise RuntimeError('Offline service startup timed out.')
+            self.process.terminate()
+            try:self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:self.process.kill(); self.process.wait(timeout=5)
+            self.process.stdin.close()
+            self.port_file.unlink(missing_ok=True)
+            self.port=None
+            raise RuntimeError('Offline service startup timed out after 90 seconds. Check data/offline/local-service.log.')
 
     @property
     def local_origin(self):
