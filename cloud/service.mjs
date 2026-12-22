@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {AppError,requireValue,text,uuid,now,parseJSON} from './core.mjs';
 import {PostgresStore,Files,collections} from './store.mjs';
 import * as deliveries from './deliveries.mjs';
+import * as mobilePhones from './mobile-phones.mjs';
 import * as essentials from './essentials.mjs';
 import * as maintenance from './maintenance.mjs';
 import * as dispatch from './dispatch.mjs';
@@ -64,6 +65,7 @@ export class Service {
                 else if(path==='/api/cloud/offline/snapshot')result=await this.store.read(snapshotCollections,state=>{const result=snapshot(state),routing=routingConfiguration(state);if(routing.openrouteservice_api_key){result.records=result.records.filter(row=>!(row.collection==='settings' && row.record_id==='routing'));result.records.push({collection:'settings',record_id:'routing',data:routing});}return result;});
                 else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})$/.exec(path))){const bytes=await this.files.get('files/'+match[1]);requireValue(bytes,'File not found.',404);return new Response(bytes,{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});}
                 else if(path==='/api/history')result=await this.store.read(deliveryCollections,state=>deliveries.history(state,query));
+                else if(path==='/api/mobile-phones')result=await this.store.read(['mobile_phone_entries','mobile_phone_catalog'],mobilePhones.read);
                 else if(path==='/api/essentials')result=await this.store.read(['products','product_images'],state=>({products:essentials.catalogue(state)}));
                 else if((match=/^\/api\/essentials\/([a-f0-9]{64})\/image$/.exec(path))){const file=await this.store.read(['product_images'],state=>state.get('product_images',match[1]));requireValue(file,'Product image not found.',404);return fileResponse(file,await this.files.get(file.blob_key),request,true);}
                 else if(path==='/api/deliveries')result=await this.store.read(deliveryCollections,deliveries.deliveryList);
@@ -106,6 +108,9 @@ export class Service {
                         if((match=/^\/api\/maintenance\/issues\/(\d+)\/(delete|restore)$/.exec(path)))return {saved:maintenance.setIssueDeleted(state,Number(match[1]),values,match[2]==='delete',context.appUser)};
                         if((match=/^\/api\/deliveries\/(\d+)\/(edit|status)$/.exec(path)))return match[2]==='edit'?deliveries.editDelivery(state,Number(match[1]),values):deliveries.changeDeliveryStatus(state,Number(match[1]),values);
                         if((match=/^\/api\/activity\/(\d+)\/undo$/.exec(path)))return deliveries.undoActivity(state,Number(match[1]));
+                        if(path==='/api/mobile-phones')return mobilePhones.add(state,values,context.appUser);
+                        if(path==='/api/mobile-phones/catalog')return mobilePhones.saveCatalog(state,values,context.appUser);
+                        if((match=/^\/api\/mobile-phones\/(\d{15})(\/remove)?$/.exec(path)))return mobilePhones.update(state,match[1],values,context.appUser,Boolean(match[2]));
                         if(path==='/api/maintenance/units')return {unit_id:maintenance.saveUnit(state,null,values)};
                         if((match=/^\/api\/maintenance\/units\/(\d+)\/(delete|restore)$/.exec(path)))return {saved:maintenance.setUnitDeleted(state,Number(match[1]),values,match[2]==='delete',context.appUser)};
                         if((match=/^\/api\/maintenance\/units\/(\d+)\/edit$/.exec(path)))return {saved:maintenance.saveUnit(state,Number(match[1]),values)};

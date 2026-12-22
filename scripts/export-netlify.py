@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TABLES = ['deliveries','products','product_images','delivery_lines','delivery_activity','delivery_activity_lines',
+TABLES = ['mobile_phone_entries','mobile_phone_catalog','deliveries','products','product_images','delivery_lines','delivery_activity','delivery_activity_lines',
           'maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments',
           'maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges',
           'maintenance_route_quotes','maintenance_route_trip_versions','maintenance_route_trip_saves',
@@ -30,6 +30,9 @@ def export(database, output, include_sqlite=False):
             for source in snapshot.execute(f'SELECT rowid AS _rowid, * FROM "{table}" ORDER BY rowid'):
                 row = dict(source)
                 rowid = row.pop('_rowid')
+                if table in ('mobile_phone_entries','mobile_phone_catalog'):
+                    records.append(dict(collection=table,record_id=str(row['id']),data=json.loads(row['payload'])))
+                    continue
                 if table == 'site_accounts':
                     records.append(dict(collection='accounts',record_id=str(row['id']),data=json.loads(row['payload'])))
                     continue

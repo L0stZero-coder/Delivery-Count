@@ -6,6 +6,7 @@ export const publicUser=user=>({username:user.username,display_name:user.display
 export function pageSections(path){if(['/essentials','/essentials.html','/mobile-phones','/mobile-phones.html'].includes(path))return ['delivery_tracker'];if(['/','/index.html'].includes(path))return ['delivery_tracker'];if(['/delivery','/delivery.html'].includes(path))return ['delivery_tracker','edit_deliveries'];if(['/maintenance','/maintenance.html','/trip-print','/trip-print.html'].includes(path))return ['unit_maintenance'];if(['/dispatch','/dispatch.html'].includes(path))return ['dispatch_tasks'];if(['/edit','/edit.html'].includes(path))return ['edit_deliveries'];if(['/cloud-settings','/cloud-settings.html'].includes(path))return ['cloud_settings'];if(['/admin-settings','/admin-settings.html'].includes(path))return ['admin_settings'];return [];}
 export function apiSections(path,method='GET'){
     if(path==='/api/maintenance/issues/deleted' || /^\/api\/maintenance\/issues\/\d+\/(delete|restore)$/.test(path) || path==='/api/maintenance/units/deleted' || /^\/api\/maintenance\/units\/\d+\/(delete|restore)$/.test(path))return ['admin_settings'];
+    if(path==='/api/mobile-phones' || path.startsWith('/api/mobile-phones/'))return ['delivery_tracker'];
     if(path==='/api/essentials' || path.startsWith('/api/essentials/'))return ['delivery_tracker'];
     if(path.startsWith('/api/admin/'))return ['admin_settings'];
     if(path.startsWith('/api/cloud/'))return ['cloud_settings'];

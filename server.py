@@ -20,6 +20,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
 
 import maintenance
+import mobile_phones
 import essentials
 import travel
 import route_planner
@@ -402,6 +403,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path=='/healthz':
             self.json(200,{'status':'ok'})
             return
+        if url.path=='/api/mobile-phones':
+            self.json(200,mobile_phones.read(self.server.database));return
         if url.path=='/api/essentials':
             self.json(200,{'products':essentials.catalogue(self.server.database,normalize_model)})
             return
@@ -974,6 +977,17 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as error:self.json(400,{'error':str(error)})
             except sqlite3.Error:self.json(503,{'error':'Could not save the product image.'})
             return
+        if re.fullmatch(r'/api/mobile-phones(?:/catalog|/\d{15}(?:/remove)?)?',url.path):
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if not 0<length<=100000 or not self.headers.get('Content-Type','').startswith('application/json'):raise ValueError('Invalid phone request.')
+                values=json.loads(self.rfile.read(length))
+                if not isinstance(values,dict):raise ValueError('Invalid phone details.')
+                self.json(200,mobile_phones.save(self.server.database,url.path,values,self.app_user))
+            except mobile_phones.Conflict as error:self.json(409,{'error':str(error)})
+            except (ValueError,UnicodeDecodeError) as error:self.json(400,{'error':str(error)})
+            except sqlite3.Error:self.json(503,{'error':'Could not save phone records.'})
+            return
         unit_removal=re.fullmatch(r'/api/maintenance/(units|issues)/(\d+)/(delete|restore)',url.path)
         if unit_removal:
             actor=getattr(self,'app_user',None)
@@ -1177,6 +1191,7 @@ def main():
         """)
         maintenance.initialize(db)
         essentials.initialize(db)
+        mobile_phones.initialize(db)
         account_access.initialize(db)
         db.commit()  # Finish contact seeding before the delivery migration transaction.
         db.execute("BEGIN IMMEDIATE")

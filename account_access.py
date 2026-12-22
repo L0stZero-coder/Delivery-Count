@@ -34,6 +34,7 @@ def page_sections(path):
 def api_sections(path,method='GET'):
     if path=='/api/maintenance/issues/deleted' or re.fullmatch(r'/api/maintenance/issues/\d+/(delete|restore)',path):return ['admin_settings']
     if path=='/api/maintenance/units/deleted' or re.fullmatch(r'/api/maintenance/units/\d+/(delete|restore)',path):return ['admin_settings']
+    if path=='/api/mobile-phones' or path.startswith('/api/mobile-phones/'):return ['delivery_tracker']
     if path=='/api/essentials' or path.startswith('/api/essentials/'):return ['delivery_tracker']
     if path.startswith('/api/admin/'):return ['admin_settings']
     if path.startswith('/api/cloud/'):return ['cloud_settings']
