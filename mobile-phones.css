@@ -2,3 +2,5 @@ body{background:#f2f3fa;color:#202840}body>header{background:#171b35}.phone-page
 
 #phone-form { display:block; } .phone-workspace > * { min-width:0; }
 
+
+.phone-export input[type="checkbox"] {width:17px;height:17px;margin:0;accent-color:#5a468c;cursor:pointer;}
