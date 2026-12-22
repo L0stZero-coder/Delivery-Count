@@ -136,3 +136,5 @@ Record an issue supports multiple existing units in one wider popup. Add Unit ap
 Planned repairs open in Priority: Urgent to Low order. Unit groups use their highest outstanding priority, and issues within each group follow the same priority order.
 
 Admins can delete individual planned repairs beside Update issue and restore them from Deleted repairs. This hides the repair from active queues while retaining its attachments and trip charge history. Media uploads on LAN HTTP addresses use secure random IDs without requiring the HTTPS-only randomUUID browser API.
+
+Mobile phones entry appears before Essential items and uses Delivery tracker permissions. Upload a CSV with a Name column, select a phone, enter or scan IMEIs and five prices, then download the original 112-column product-import format. Each IMEI fills sku and barcode_1; all remaining non-entry values retain the supplied template defaults. Names and the export queue stay in the browser for the current page session; download before leaving. The blank template download includes all headers and one default row.

@@ -441,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(photo["content"])
             return
-        assets = {"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+        assets = {"/mobile-names.js": ("mobile-names.js", "text/javascript"),"/mobile-phones": ("mobile-phones.html", "text/html"), "/mobile-phones.html": ("mobile-phones.html", "text/html"), "/mobile-phones.js": ("mobile-phones.js", "text/javascript"), "/mobile-core.js": ("mobile-core.js", "text/javascript"), "/mobile-phones.css": ("mobile-phones.css", "text/css"),"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                   "/unit-admin.js": ("unit-admin.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
                   "/essentials": ("essentials.html", "text/html"),

@@ -25,7 +25,7 @@ def public_user(user):
     return dict(username=user['username'],display_name=user.get('display_name') or user['username'],is_admin=bool(user.get('is_admin')),permissions=permissions,pages=pages,landing_path=pages[0]['path'] if pages else '/login')
 
 def page_sections(path):
-    if path in ('/essentials','/essentials.html'):return ['delivery_tracker']
+    if path in ('/essentials','/essentials.html','/mobile-phones','/mobile-phones.html'):return ['delivery_tracker']
     if path in ('/','/index.html'):return ['delivery_tracker']
     for names,sections in [(['/','/index.html','/delivery','/delivery.html'],['delivery_tracker','edit_deliveries']),(['/maintenance','/maintenance.html','/trip-print','/trip-print.html'],['unit_maintenance']),(['/dispatch','/dispatch.html'],['dispatch_tasks']),(['/edit','/edit.html'],['edit_deliveries']),(['/cloud-settings','/cloud-settings.html'],['cloud_settings']),(['/admin-settings','/admin-settings.html'],['admin_settings'])]:
         if path in names:return sections
