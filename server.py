@@ -977,10 +977,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as error:self.json(400,{'error':str(error)})
             except sqlite3.Error:self.json(503,{'error':'Could not save the product image.'})
             return
-        if re.fullmatch(r'/api/mobile-phones(?:/catalog|/\d{15}(?:/remove)?)?',url.path):
+        if re.fullmatch(r'/api/mobile-phones(?:/catalog|/clear|/\d{15}(?:/remove)?)?',url.path):
             try:
                 length=int(self.headers.get('Content-Length','0'))
-                if not 0<length<=100000 or not self.headers.get('Content-Type','').startswith('application/json'):raise ValueError('Invalid phone request.')
+                if not 0<length<=1000000 or not self.headers.get('Content-Type','').startswith('application/json'):raise ValueError('Invalid phone request.')
                 values=json.loads(self.rfile.read(length))
                 if not isinstance(values,dict):raise ValueError('Invalid phone details.')
                 self.json(200,mobile_phones.save(self.server.database,url.path,values,self.app_user))

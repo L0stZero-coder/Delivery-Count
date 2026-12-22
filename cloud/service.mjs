@@ -102,13 +102,14 @@ export class Service {
                 else if(path==='/api/cloud/migrate'){const bytes=await this.bytes(request,4*1024*1024),blobKey='migration-uploads/'+crypto.randomUUID();await this.files.set(blobKey,bytes);const id=await this.jobs.create('migration',{blob_key:blobKey},context);return json(202,{job_id:id,poll_url:'/api/jobs/'+id,auto_wait:true});}
                 else if(path==='/api/cloud/backup')result=await backupNow(this.store,this.files,true);
                 else {
-                    const values=await this.body(request);
+                    const values=await this.body(request,path.startsWith('/api/mobile-phones')?1000000:100000);
                     result=await this.store.write(path,state=>{
                         let match;
                         if((match=/^\/api\/maintenance\/issues\/(\d+)\/(delete|restore)$/.exec(path)))return {saved:maintenance.setIssueDeleted(state,Number(match[1]),values,match[2]==='delete',context.appUser)};
                         if((match=/^\/api\/deliveries\/(\d+)\/(edit|status)$/.exec(path)))return match[2]==='edit'?deliveries.editDelivery(state,Number(match[1]),values):deliveries.changeDeliveryStatus(state,Number(match[1]),values);
                         if((match=/^\/api\/activity\/(\d+)\/undo$/.exec(path)))return deliveries.undoActivity(state,Number(match[1]));
                         if(path==='/api/mobile-phones')return mobilePhones.add(state,values,context.appUser);
+                        if(path==='/api/mobile-phones/clear')return mobilePhones.clearQueue(state,values,context.appUser);
                         if(path==='/api/mobile-phones/catalog')return mobilePhones.saveCatalog(state,values,context.appUser);
                         if((match=/^\/api\/mobile-phones\/(\d{15})(\/remove)?$/.exec(path)))return mobilePhones.update(state,match[1],values,context.appUser,Boolean(match[2]));
                         if(path==='/api/maintenance/units')return {unit_id:maintenance.saveUnit(state,null,values)};

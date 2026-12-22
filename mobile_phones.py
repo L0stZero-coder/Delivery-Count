@@ -36,7 +36,17 @@ def save(database,path,values,actor):
             if index is None:items.append(item)
             else:items[index]=item
             put('mobile_phone_catalog','main',dict(items=items,revision=(old['revision'] if old else 0)+1,**stamp))
-        if ident=='catalog':
+        if ident=='clear':
+            entries=values.get('entries')
+            if not isinstance(entries,list) or len(entries)>10000:raise ValueError('Invalid queue selection.')
+            seen=set()
+            for entry in entries:
+                if not isinstance(entry,dict) or not re.fullmatch(r'\d{15}',str(entry.get('imei',''))) or entry['imei'] in seen:raise ValueError('Invalid queue selection.')
+                seen.add(entry['imei']);old=get(table,entry['imei'])
+                if not old or old.get('deleted') or type(entry.get('revision')) is not int or entry['revision']!=old['revision']:raise Conflict('The queue changed. Refresh before clearing.')
+            for entry in entries:
+                old=get(table,entry['imei']);put(table,entry['imei'],dict(old,**stamp,revision=old['revision']+1,deleted=True))
+        elif ident=='catalog':
             old=get('mobile_phone_catalog','main');items=values.get('items')
             if values.get('revision')!=(old['revision'] if old else 0):raise Conflict('Phone data changed. Refresh first.')
             if not isinstance(items,list) or not 0<len(items)<=10000:raise ValueError('Choose valid phone data.')
