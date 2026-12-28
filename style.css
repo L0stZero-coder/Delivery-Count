@@ -199,3 +199,7 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 
 /* Keep the hosting badge clear of the application's fixed action buttons. */
 #nl-badge-frame { display:none !important; visibility:hidden !important; pointer-events:none !important; }
+
+#duplicate-delivery-dialog {width:min(560px,calc(100vw - 2rem));border:1px solid #ced8df;border-radius:12px;padding:1.5rem;max-height:80vh;overflow:auto;}
+#duplicate-delivery-dialog::backdrop {background:#12313b80;}
+#duplicate-delivery-dialog p,#duplicate-delivery-dialog li {line-height:1.6;}

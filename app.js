@@ -452,6 +452,8 @@ async function showDeliverySchedule() {
     }
 }
 
+function showDuplicateDelivery(matches){let dialog=byId('duplicate-delivery-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='duplicate-delivery-dialog';dialog.setAttribute('aria-labelledby','duplicate-delivery-title');document.body.append(dialog);}dialog.replaceChildren();const title=document.createElement('h2');title.id='duplicate-delivery-title';title.textContent='Delivery already exists';const message=document.createElement('p');message.textContent='This spreadsheet contains the same products, models, colours and total quantities as an existing delivery. No new delivery was saved.';const list=document.createElement('ul');for(const match of matches.slice(0,10)){const row=document.createElement('li');row.textContent='Delivery #'+match.id+' · '+date.format(new Date(match.arrival))+' · '+number.format(match.boxes)+' boxes';list.append(row);}const close=document.createElement('button');close.type='button';close.textContent='Close';close.onclick=()=>dialog.close();dialog.append(title,message,list,close);if(!dialog.open)dialog.showModal();}
+
 byId('upload').addEventListener('submit', async (event) => {
     event.preventDefault();
     const file = byId('workbook').files[0];
@@ -480,6 +482,7 @@ byId('upload').addEventListener('submit', async (event) => {
         });
         const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
+        if(result.duplicate){status.className='error';status.textContent='This delivery already exists in the data. No duplicate was saved.';showDuplicateDelivery(result.matches || []);return;}
         byId('workbook').value = '';
         byId('boxes').value = '';
         status.className = 'success';

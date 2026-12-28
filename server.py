@@ -289,6 +289,19 @@ def grouped_history(rows):
     return sorted(groups.values(), key=model_sort_key)
 
 
+def duplicate_deliveries(db,items):
+    def signature(rows):
+        totals={}
+        for name,model,colour,qty in rows:
+            identity=(key(name),key(normalize_model(model)),key(colour));totals[identity]=totals.get(identity,0)+qty
+        return sorted(totals.items())
+    incoming=signature(items.values());groups={}
+    for delivery,name,model,colour,qty in db.execute('SELECT l.delivery,p.name,p.model,p.colour,l.qty FROM delivery_lines l JOIN products p ON p.id=l.product'):
+        groups.setdefault(delivery,[]).append((name,model,colour,qty))
+    matching={ident for ident,rows in groups.items() if signature(rows)==incoming}
+    return [dict(id=ident,arrival=arrival,boxes=boxes) for ident,arrival,boxes in db.execute('SELECT id,arrival,boxes FROM deliveries ORDER BY arrival DESC,id DESC') if ident in matching]
+
+
 def delivery_box_numbers(db, delivery):
     return [row[0] for row in db.execute(
         "SELECT DISTINCT box_number FROM delivery_lines WHERE delivery=? AND box_number<>'' ORDER BY rowid",
@@ -1082,7 +1095,12 @@ class Handler(BaseHTTPRequestHandler):
             if len(data) != length:
                 raise ValueError("The workbook upload was incomplete.")
             items = read_workbook(data, extension)
-            with sqlite3.connect(self.server.database) as db:
+            with closing(sqlite3.connect(self.server.database)) as db, db:
+                db.execute('BEGIN IMMEDIATE')
+                if not replacement:
+                    matches=duplicate_deliveries(db,items)
+                    if matches:
+                        self.json(200,{'duplicate':True,'matches':matches});return
                 if replacement:
                     delivery = int(replacement[1])
                     revision = int(options.get("revision", ["-1"])[0])
@@ -1118,7 +1136,7 @@ class Handler(BaseHTTPRequestHandler):
                     """, (delivery, qty, box, barcode, details, *product))
             result = {"items": len(items), "qty": sum(item[3] for item in items.values())}
             if replacement:
-                with sqlite3.connect(self.server.database) as db:
+                with closing(sqlite3.connect(self.server.database)) as db, db:
                     declared = db.execute("SELECT boxes FROM deliveries WHERE id=?", (delivery,)).fetchone()[0]
                     result["box_count"] = delivery_box_count(db, delivery, declared)
                 result.update(revision=revision + 1, box_numbers=list(dict.fromkeys(
