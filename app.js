@@ -452,7 +452,7 @@ async function showDeliverySchedule() {
     }
 }
 
-function showDuplicateDelivery(matches){let dialog=byId('duplicate-delivery-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='duplicate-delivery-dialog';dialog.setAttribute('aria-labelledby','duplicate-delivery-title');document.body.append(dialog);}dialog.replaceChildren();const title=document.createElement('h2');title.id='duplicate-delivery-title';title.textContent='Delivery already exists';const message=document.createElement('p');message.textContent='This spreadsheet contains the same products, models, colours and total quantities as an existing delivery. No new delivery was saved.';const list=document.createElement('ul');for(const match of matches.slice(0,10)){const row=document.createElement('li');row.textContent='Delivery #'+match.id+' · '+date.format(new Date(match.arrival))+' · '+number.format(match.boxes)+' boxes';list.append(row);}const close=document.createElement('button');close.type='button';close.textContent='Close';close.onclick=()=>dialog.close();dialog.append(title,message,list,close);if(!dialog.open)dialog.showModal();}
+function showDuplicateDelivery(matches){return new Promise(resolve=>{let dialog=byId('duplicate-delivery-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='duplicate-delivery-dialog';dialog.setAttribute('aria-labelledby','duplicate-delivery-title');document.body.append(dialog);}dialog.replaceChildren();const title=document.createElement('h2');title.id='duplicate-delivery-title';title.textContent='Delivery already exists';const message=document.createElement('p');message.textContent='This spreadsheet contains the same products, models, colours and total quantities as an existing delivery. If this is a separate new delivery, choose Upload anyway to save another record.';const list=document.createElement('ul');for(const match of matches.slice(0,10)){const row=document.createElement('li');row.textContent='Delivery #'+match.id+' · '+date.format(new Date(match.arrival))+' · '+number.format(match.boxes)+' boxes';list.append(row);}const actions=document.createElement('div');actions.className='duplicate-delivery-actions';const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='Cancel';close.onclick=()=>dialog.close();const upload=document.createElement('button');upload.type='button';upload.textContent='Upload anyway';upload.onclick=()=>{resolve(true);dialog.close();};dialog.onclose=()=>resolve(false);actions.append(close,upload);dialog.append(title,message,list,actions);dialog.showModal();});}
 
 byId('upload').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -475,14 +475,16 @@ byId('upload').addEventListener('submit', async (event) => {
     status.className = '';
     status.textContent = 'Saving delivery…';
     try {
-        const response = await Api.fetch('/api/deliveries?' + query, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream' },
-            body: file,
-        });
-        const result = await Api.read(response);
-        if (!response.ok) throw new Error(result.error);
-        if(result.duplicate){status.className='error';status.textContent='This delivery already exists in the data. No duplicate was saved.';showDuplicateDelivery(result.matches || []);return;}
+        let result;
+        for(;;){
+            const response=await Api.fetch('/api/deliveries?'+query,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+            result=await Api.read(response);
+            if(!response.ok)throw new Error(result.error);
+            if(!result.duplicate)break;
+            status.className='error';status.textContent='Matching delivery found. Review it before saving another delivery.';
+            if(!await showDuplicateDelivery(result.matches || [])){status.textContent='Upload cancelled. No duplicate was saved.';return;}
+            query.set('allow_duplicate','1');status.className='';status.textContent='Saving as a new delivery…';
+        }
         byId('workbook').value = '';
         byId('boxes').value = '';
         status.className = 'success';

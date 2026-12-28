@@ -1099,7 +1099,7 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute('BEGIN IMMEDIATE')
                 if not replacement:
                     matches=duplicate_deliveries(db,items)
-                    if matches:
+                    if matches and options.get('allow_duplicate',[''])[0]!='1':
                         self.json(200,{'duplicate':True,'matches':matches});return
                 if replacement:
                     delivery = int(replacement[1])

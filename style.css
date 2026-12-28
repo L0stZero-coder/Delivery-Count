@@ -203,3 +203,5 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 #duplicate-delivery-dialog {width:min(560px,calc(100vw - 2rem));border:1px solid #ced8df;border-radius:12px;padding:1.5rem;max-height:80vh;overflow:auto;}
 #duplicate-delivery-dialog::backdrop {background:#12313b80;}
 #duplicate-delivery-dialog p,#duplicate-delivery-dialog li {line-height:1.6;}
+
+.duplicate-delivery-actions {display:flex;justify-content:flex-end;gap:.6rem;margin-top:1.3rem;}
