@@ -81,7 +81,7 @@
 <div class="report-actions">
 <button id="export" type="button">Download CSV</button>
 <button id="clear-selection" type="button" class="secondary" hidden>Clear selection</button>
-<span id="selection-status" role="status">No selection · CSV includes all deliveries</span>
+<span id="selection-status" role="status">No selection · CSV includes all matching deliveries</span>
 </div>
 <p id="report-status" role="status"></p>
 <p id="history-status" role="status">Loading delivery history…</p>
@@ -104,7 +104,7 @@
 <tfoot><tr><th colspan="4" scope="row">Total quantity</th><td id="stock-template-total" class="num">—</td><td></td></tr></tfoot>
 </table>
 </div>
-<p class="note">Quantities and product box counts combine the deliveries matching your filters. A carton shared by different products can appear in each product's count. The CSV uses the selected view. With no selection, it includes all deliveries.</p>
+<p class="note">Quantities and product box counts combine the deliveries matching your filters. A carton shared by different products can appear in each product's count. The CSV uses the selected view. With no selection, it includes all deliveries matching the active filters. Selected rows are also limited to those filters.</p>
 </div>
 <button id="load-more" type="button" class="secondary" hidden>Show next 100 rows</button>
 </section>

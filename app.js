@@ -39,8 +39,8 @@ function makeCsv(rows, selection) {
 
 function updateSelection() {
     byId('selection-status').textContent = selected.size
-        ? number.format(selected.size) + ' selected · CSV includes selected rows'
-        : 'No selection · CSV includes all deliveries';
+        ? number.format(selected.size) + ' selected · CSV includes selected matching rows'
+        : 'No selection · CSV includes all matching deliveries';
     byId('clear-selection').hidden = selected.size === 0;
     for (const checkbox of byId('rows').querySelectorAll('input[data-history-key]')) checkbox.checked = selected.has(checkbox.dataset.historyKey);
     for (const checkbox of byId('stock-template-rows').querySelectorAll('input[data-stock-index]')) {
@@ -53,15 +53,28 @@ byId('clear-selection').addEventListener('click', () => {
     updateSelection();
 });
 
+function historyQuery() {
+    const query = new URLSearchParams({
+        q: byId('name-filter').value,
+        date_from: byId('date-from').value,
+        date_to: byId('date-to').value,
+    });
+    for (const [id,param] of [['colour-filter','colours'],['boxes-filter','boxes'],['status-filter','status']]) {
+        for (const value of MultiFilters.values(id)) query.append(param,value);
+    }
+    return query;
+}
+
 byId('export').addEventListener('click', async () => {
     const button = byId('export');
     const status = byId('report-status');
     const selection = new Set(selected);
     const view = historyView;
+    const query = historyQuery();
     button.disabled = true;
     status.textContent = '';
     try {
-        const response = await Api.fetch('/api/history');
+        const response = await Api.fetch('/api/history?' + query);
         if (!response.ok) throw new Error();
         const { rows } = await Api.read(response);
         const report = selection.size ? rows.filter((row) => selection.has(rowKey(row))) : rows;
@@ -230,14 +243,7 @@ async function showHistory() {
     byId('load-more').hidden = true;
     const search = new AbortController();
     currentSearch = search;
-    const query = new URLSearchParams({
-        q: byId('name-filter').value,
-        date_from: byId('date-from').value,
-        date_to: byId('date-to').value,
-    });
-    for (const [id,param] of [['colour-filter','colours'],['boxes-filter','boxes'],['status-filter','status']]) {
-        for (const value of MultiFilters.values(id)) query.append(param,value);
-    }
+    const query = historyQuery();
     const status = byId('history-status');
     try {
         const response = await Api.fetch('/api/history?' + query, { signal: search.signal });

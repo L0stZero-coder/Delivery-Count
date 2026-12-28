@@ -4,7 +4,7 @@
 
 A shared delivery log for a local network. Import an Excel workbook, enter the arrival date and the total boxes, then search delivery history by any combination of product name, model and colour. History combines matching product names, models and colours within each delivery, listing distinct box numbers and barcodes with the summed quantity. The bottom row shows the quantity across the matching lines.
 
-Tick the rows you want and choose Download CSV. With nothing selected, the CSV includes all deliveries, even if the table is filtered. Selection stays active while you search.
+Tick the rows you want and choose Download CSV. CSV downloads follow the current search, colour, box count, arrival status and date-range filters. With nothing selected, all matching deliveries are exported, including rows below the first 100. With a selection, only selected rows matching those filters are exported. Selection stays active while you search.
 
 Delivery history has **Delivery records** and **Stock template** tabs. The template groups product names and models, then lists each colour, combined quantity and boxes containing that product. Both tabs use the same filters and selections; matching names, models and colours combine without case differences creating new groups. Template CSV exports use Product Name, Product Model, Colour, QTY and Boxes Containing Product. Product box counts can share cartons across products and retain incomplete-data indicators. Prices remain excluded. Open `/#stock-template` for the template view after signing in.
 
