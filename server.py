@@ -266,7 +266,7 @@ def grouped_history(rows):
         if identity not in groups:
             groups[identity] = {
                 field: row[field] for field in ("id", "product_id", "arrival", "status", "boxes", "name", "model", "colour")
-            } | {"qty": 0, "box_number": {}, "barcode": {}, "details": {}, "recorded_box_labels": []}
+            } | {"early_shipment": bool(row["early_shipment"]) if "early_shipment" in row.keys() else False, "qty": 0, "box_number": {}, "barcode": {}, "details": {}, "recorded_box_labels": []}
         group = groups[identity]
         group["qty"] += row["qty"]
         box = row["box_number"]
@@ -537,8 +537,9 @@ class Handler(BaseHTTPRequestHandler):
             with closing(sqlite3.connect(self.server.database)) as db, db:
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")
-                rows = db.execute("""
-                    SELECT d.id, d.arrival, d.status, d.boxes, p.id AS product_id,
+                early_column='d.early_shipment' if 'early_shipment' in {column[1] for column in db.execute('PRAGMA table_info(deliveries)')} else 'NULL'
+                rows = db.execute(f"""
+                    SELECT d.id, d.arrival, d.status, d.boxes, {early_column} AS early_shipment, p.id AS product_id,
                            p.name_key || ' ' || p.model_key || ' ' || p.colour_key AS search_text,
                            p.name, p.model, p.colour, i.qty, i.box_number, i.barcode, i.details
                     FROM delivery_lines i JOIN deliveries d ON d.id = i.delivery
@@ -1097,6 +1098,7 @@ class Handler(BaseHTTPRequestHandler):
             items = read_workbook(data, extension)
             with closing(sqlite3.connect(self.server.database)) as db, db:
                 db.execute('BEGIN IMMEDIATE')
+                if 'early_shipment' not in {column[1] for column in db.execute('PRAGMA table_info(deliveries)')}:db.execute('ALTER TABLE deliveries ADD COLUMN early_shipment INTEGER')
                 if not replacement:
                     matches=duplicate_deliveries(db,items)
                     if matches and options.get('allow_duplicate',[''])[0]!='1':
@@ -1122,8 +1124,8 @@ class Handler(BaseHTTPRequestHandler):
                     """, (activity, delivery))
                     db.execute("DELETE FROM delivery_lines WHERE delivery=?", (delivery,))
                 else:
-                    delivery = db.execute("INSERT INTO deliveries(arrival, boxes, status) VALUES (?, ?, ?)",
-                                          (arrival, boxes, "arrived" if arrival <= date.today().isoformat() else "expected")).lastrowid
+                    delivery = db.execute("INSERT INTO deliveries(arrival, boxes, status, early_shipment) VALUES (?, ?, ?, ?)",
+                                          (arrival, boxes, "arrived" if arrival <= date.today().isoformat() else "expected", int(arrival <= "2026-08-27"))).lastrowid
                 for identity, (name, model, colour, qty) in items.items():
                     *product, box, barcode, details = identity
                     db.execute("""
@@ -1216,6 +1218,8 @@ def main():
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='items'").fetchone():
             db.execute("INSERT INTO delivery_lines(delivery, product, qty) SELECT delivery, product, qty FROM items")
             db.execute("DROP TABLE items")
+        if "early_shipment" not in {column[1] for column in db.execute("PRAGMA table_info(deliveries)")}:
+            db.execute("ALTER TABLE deliveries ADD COLUMN early_shipment INTEGER")
         if "revision" not in {column[1] for column in db.execute("PRAGMA table_info(deliveries)")}:
             db.execute("ALTER TABLE deliveries ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
         if "status" not in {column[1] for column in db.execute("PRAGMA table_info(deliveries)")}:

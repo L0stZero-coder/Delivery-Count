@@ -208,7 +208,7 @@ function showMoreRows() {
                 } else {
                     cell.textContent = value === '' ? '—' : value;
                 }
-                if (index === 0) cell.append(' ', deliveryTag(row.status));
+                if (index === 0) {cell.append(' ', deliveryTag(row.status));if(row.early_shipment)cell.append(' ',earlyShipmentTag());}
                 if (index === 1 || index === 5 || index === 8) cell.className = 'num';
                 if (index === 8) cell.title = row.product_box_count.issues.join('; ');
             });
@@ -299,6 +299,8 @@ byId('clear').addEventListener('click', () => {
     showHistory();
 });
 
+function earlyShipmentTag(){const tag=document.createElement('span');tag.className='delivery-tag tag-early-shipment';tag.textContent='Early shipment';return tag;}
+
 function deliveryTag(status) {
     const tag = document.createElement('span');
     tag.className = 'delivery-tag tag-' + status;
@@ -322,6 +324,7 @@ function renderScheduleList(id, deliveries, emptyMessage) {
         arrival.textContent = date.format(new Date(delivery.arrival));
         const boxes = document.createElement('strong');
         boxes.textContent = number.format(delivery.boxes) + (delivery.boxes === 1 ? ' box' : ' boxes');
+        if(delivery.early_shipment)arrival.append(' ',earlyShipmentTag());
         item.append(arrival, boxes, deliveryTag(delivery.status));
         if (delivery.status !== 'arrived' && delivery.arrival <= rangeIso(new Date())) {
             const check = document.createElement('button');
@@ -489,7 +492,7 @@ byId('upload').addEventListener('submit', async (event) => {
         byId('boxes').value = '';
         status.className = 'success';
         status.textContent = 'Delivery saved. ' + number.format(result.qty) + ' units across '
-            + number.format(result.items) + (result.items === 1 ? ' product line.' : ' product lines.');
+            + number.format(result.items) + (result.items === 1 ? ' product line.' : ' product lines.')+(result.delivery?.early_shipment?' Marked as Early shipment.':'');
         await Promise.all([showHistory(), showDeliverySchedule()]);
     } catch (error) {
         status.className = 'error';

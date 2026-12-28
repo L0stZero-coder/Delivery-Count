@@ -17,7 +17,7 @@ async function loadDelivery() {
         document.title = 'Delivery #' + delivery.id + ' · Packing list';
         document.getElementById('title').textContent = 'Delivery #' + delivery.id;
         const arrival = new Intl.DateTimeFormat('en-GB', {dateStyle:'long', timeZone:'UTC'}).format(new Date(delivery.arrival));
-        document.getElementById('summary').textContent = arrival + ' · ' + formatNumber.format(delivery.boxes) + ' delivery boxes · ' + formatNumber.format(total) + ' units';
+        document.getElementById('summary').textContent = arrival + ' · ' + formatNumber.format(delivery.boxes) + ' delivery boxes · ' + formatNumber.format(total) + ' units'+(delivery.early_shipment?' · Early shipment':'');
         document.getElementById('box-summary').textContent = deliveryBoxText(delivery.box_count, delivery.boxes);
         const report = rows.map((row) => [
             row.arrival, row.boxes, row.model, row.name, row.colour, row.qty, row.barcode,

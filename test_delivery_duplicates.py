@@ -27,5 +27,7 @@ class DeliveryDuplicateTests(unittest.TestCase):
     self.assertEqual(upload(original,'2027-01-01',99,True)[0],201)
     with closing(sqlite3.connect(server.database)) as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM deliveries').fetchone()[0],2);self.assertEqual(db.execute('SELECT arrival,boxes FROM deliveries WHERE id=2').fetchone(),('2027-01-01',99))
     self.assertEqual(upload([['Case','s24','Black',101,'A1']])[0],201)
+    for arrival in ('2026-08-26','2026-08-27','2026-08-28'):self.assertEqual(upload(original,arrival,1,True)[0],201)
+    with closing(sqlite3.connect(server.database)) as db:self.assertEqual(db.execute('SELECT early_shipment FROM deliveries WHERE id>=4 ORDER BY id').fetchall(),[(1,),(1,),(0,)])
    finally:server.shutdown();worker.join()
 if __name__=='__main__':unittest.main()

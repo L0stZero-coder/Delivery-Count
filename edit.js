@@ -82,7 +82,7 @@ async function loadActivity() {
             const link = document.createElement('a');
             link.href = '/delivery?id=' + entry.delivery;
             link.textContent = 'Delivery #' + entry.delivery;
-            title.append(link);
+            title.append(link);if(delivery.early_shipment){const tag=document.createElement('span');tag.className='delivery-tag tag-early-shipment';tag.textContent='Early shipment';title.append(' ',tag);}
             const summary = document.createElement('p');
             summary.textContent = describeActivity(entry);
             const time = document.createElement('time');
@@ -160,7 +160,7 @@ async function loadDeliveries() {
             const link = document.createElement('a');
             link.href = '/delivery?id=' + delivery.id;
             link.textContent = 'Delivery #' + delivery.id;
-            title.append(link);
+            title.append(link);if(delivery.early_shipment){const tag=document.createElement('span');tag.className='delivery-tag tag-early-shipment';tag.textContent='Early shipment';title.append(' ',tag);}
             const boxList = document.createElement('p');
             updateBoxList(boxList, delivery.box_numbers);
             const boxSummary = document.createElement('p');

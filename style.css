@@ -205,3 +205,5 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 #duplicate-delivery-dialog p,#duplicate-delivery-dialog li {line-height:1.6;}
 
 .duplicate-delivery-actions {display:flex;justify-content:flex-end;gap:.6rem;margin-top:1.3rem;}
+
+.tag-early-shipment {background:#ebe8fa;color:#57458a;border:1px solid #d9d1f0;}

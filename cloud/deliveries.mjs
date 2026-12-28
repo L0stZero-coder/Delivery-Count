@@ -36,7 +36,7 @@ export function deliveryList(state){
 export function groupedHistory(rows){
     const groups=new Map();
     for(const row of rows){const identity=row.id+':'+row.product_id;let group=groups.get(identity);
-        if(!group){group=Object.fromEntries(['id','product_id','arrival','status','boxes','name','model','colour'].map(field=>[field,row[field]]));Object.assign(group,{qty:0,boxesMap:new Map(),barcodes:new Set(),detailMap:new Map(),labels:[]});groups.set(identity,group);}
+        if(!group){group=Object.fromEntries(['id','product_id','arrival','status','boxes','name','model','colour'].map(field=>[field,row[field]]));Object.assign(group,{early_shipment:Boolean(row.early_shipment),qty:0,boxesMap:new Map(),barcodes:new Set(),detailMap:new Map(),labels:[]});groups.set(identity,group);}
         group.qty+=row.qty;group.labels.push(row.box_number);
         if(row.box_number)group.boxesMap.set(row.box_number,(group.boxesMap.get(row.box_number) || 0)+row.qty);
         if(row.barcode)group.barcodes.add(row.barcode);
@@ -86,7 +86,7 @@ export function saveDelivery(state,items,query,replaceId=null){
         const old=state.rows('delivery_lines').filter(line=>line.delivery===replaceId),record=activity(state,replaceId,'replace',{old_qty:old.reduce((sum,line)=>sum+line.qty,0),new_qty:items.reduce((sum,item)=>sum+item.qty,0)});
         for(const line of old){state.insert('delivery_activity_lines',{...clone(line),activity:record.id},state.next('delivery_activity_lines'));state.remove('delivery_lines',line.id);}
         delivery.revision++;
-    }else{const arrival=validDate(query.get('arrival'),true);delivery=state.insert('deliveries',{arrival,boxes:positiveInt(query.get('boxes'),'Boxes'),status:arrival>today()?'expected':'arrived',revision:0});}
+    }else{const arrival=validDate(query.get('arrival'),true);delivery=state.insert('deliveries',{arrival,boxes:positiveInt(query.get('boxes'),'Boxes'),status:arrival>today()?'expected':'arrived',early_shipment:arrival<='2026-08-27',revision:0});}
     let lineId=state.next('delivery_lines');
     const lookup=new Map(state.rows('products').map(product=>[[product.name_key,product.model_key,product.colour_key].join('\0'),product]));
     for(const item of items){const identity=[key(item.name),key(item.model),key(item.colour)].join('\0');let product=lookup.get(identity);
