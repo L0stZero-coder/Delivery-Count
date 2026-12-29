@@ -31,7 +31,8 @@ export function deliverySummary(state,delivery){const lines=state.rows('delivery
 export function deliveryList(state){
     const deliveries=state.rows('deliveries').sort((a,b)=>b.arrival.localeCompare(a.arrival) || b.id-a.id).map(delivery=>deliverySummary(state,delivery));
     const month=today().slice(0,7),arrived=new Set(deliveries.filter(row=>row.status==='arrived' && row.arrival.slice(0,7)===month).map(row=>row.id));
-    return {deliveries,monthly_arrived_units:state.rows('delivery_lines').filter(line=>arrived.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),backup_path:'Netlify Blobs / delivery-files / backups'};
+    const year=today().slice(0,4),yearly=deliveries.filter(row=>row.status==='arrived' && row.arrival.slice(0,4)===year),yearlyIds=new Set(yearly.map(row=>row.id));
+    return {deliveries,yearly_arrived_boxes:yearly.reduce((sum,row)=>sum+row.boxes,0),yearly_arrived_units:state.rows('delivery_lines').filter(line=>yearlyIds.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),monthly_arrived_units:state.rows('delivery_lines').filter(line=>arrived.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),backup_path:'Netlify Blobs / delivery-files / backups'};
 }
 export function groupedHistory(rows){
     const groups=new Map();

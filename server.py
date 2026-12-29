@@ -515,11 +515,14 @@ class Handler(BaseHTTPRequestHandler):
                     JOIN deliveries d ON d.id=i.delivery
                     WHERE d.status='arrived' AND substr(d.arrival, 1, 7)=?
                 """, (date.today().isoformat()[:7],)).fetchone()[0]
+                year=date.today().isoformat()[:4]
+                yearly_boxes=db.execute("SELECT COALESCE(SUM(boxes),0) FROM deliveries WHERE status='arrived' AND substr(arrival,1,4)=?",(year,)).fetchone()[0]
+                yearly_units=db.execute("SELECT COALESCE(SUM(i.qty),0) FROM delivery_lines i JOIN deliveries d ON d.id=i.delivery WHERE d.status='arrived' AND substr(d.arrival,1,4)=?",(year,)).fetchone()[0]
                 deliveries = []
                 for row in db.execute("SELECT * FROM deliveries ORDER BY arrival DESC, id DESC"):
                     deliveries.append(dict(row) | {"box_numbers": delivery_box_numbers(db, row["id"]),
                         "box_count": delivery_box_count(db, row["id"], row["boxes"])})
-            self.json(200, {"deliveries": deliveries, "backup_path": str(BACKUPS), "monthly_arrived_units": monthly_units})
+            self.json(200, {"deliveries": deliveries, "backup_path": str(BACKUPS), "monthly_arrived_units": monthly_units, "yearly_arrived_boxes":yearly_boxes,"yearly_arrived_units":yearly_units})
         elif url.path == "/api/activity":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
