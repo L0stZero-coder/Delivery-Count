@@ -3,3 +3,5 @@
 #status-form{display:block;width:100%;margin:0}#status-form .dialog-actions{display:flex;justify-content:flex-end;margin-top:20px}#status-form .tracker-parcel>div,#status-form .tracker-parcel>label{min-width:0}#status-form .tracker-link{overflow-wrap:anywhere}#status-form .tracker-dialog-heading{align-items:flex-start}#status-form p{margin:12px 0}
 
 .tracker-filters .multi-filter-toggle{background:white!important;color:#28445f!important;border:1px solid #b9cbdc}.tracker-filters .multi-filter-toggle.has-selection{background:#e5effa!important}
+
+.unit-tracker button.tracker-status{background:#edf1f6;color:#526378;min-height:0;border:0;padding:5px 8px;font-size:inherit}.unit-tracker button.tracker-status.delivered{background:#dcf3e5;color:#1c693f}.unit-tracker button.tracker-status.pending{background:#fff1d4;color:#85600d}.unit-tracker button.tracker-status.problem{background:#fde4e4;color:#a33232}.unit-tracker button.tracker-status:hover{text-decoration:underline}

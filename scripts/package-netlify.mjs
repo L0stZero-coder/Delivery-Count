@@ -13,7 +13,7 @@ try {
     await rm(output,{recursive:true});
 } catch(error) {if(error.code!=='ENOENT')throw error;}
 await mkdir(output,{recursive:true});
-for(const file of [...webFiles,'access-policy.json','netlify.toml','package.json','package-lock.json','NETLIFY.md'])await copyFile(join(root,file),join(output,file));
+for(const file of [...webFiles,'access-policy.json','netlify.toml','package.json','package-lock.json','NETLIFY.md']){await mkdir(dirname(join(output,file)),{recursive:true});await copyFile(join(root,file),join(output,file));}
 for(const folder of ['vendor','netlify','cloud','scripts','dist'])await cp(join(root,folder),join(output,folder),{recursive:true});
 // The Python gateway is retained only for regression tests of older deployments.
 await rm(join(output,'netlify','legacy-gateway'),{recursive:true,force:true});

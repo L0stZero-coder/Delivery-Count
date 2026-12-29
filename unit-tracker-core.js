@@ -3,7 +3,7 @@
     const text = value => String(value ?? '').normalize('NFKC').trim();
     const key = value => text(value).toLowerCase().replace(/[_\s]+/g, ' ');
     const statuses = ['Not checked','In transit','Out for delivery','Delivered','Delayed','Delivery attempted','Exception','Returned','Cancelled','Not found'];
-    const columns = ['Date','Reference','From Store','To Store','net transfer value','Note (Only for external Stock)','Status','Stock Type','Approved by','Unit Check','Deliver Status','courier service','Tracking number'];
+    const columns = ['Date','Reference','From Store','To Store','net transfer value','Note (Only for external Stock)','Status','Stock Type','Manager','GM','Unit Check','Deliver Status','courier service','Tracking number','No. of boxes'];
     function parseTracking(value, courier = '') {
         const input = text(value), parcels = [], seen = new Set();
         if (!input) return parcels;
@@ -34,9 +34,9 @@
     function reportValues(row) {
         const parcels = row.parcels || [];
         return [row.date,row.reference,row.from_store,row.to_store,row.net_transfer_value,
-            key(row.stock_type) === 'external stock' ? row.note : '',row.status,row.stock_type,row.approved_by,
+            key(row.stock_type) === 'external stock' ? row.note : '',row.status,row.stock_type,row.manager || '',row.gm || '',
             row.unit_check || (key(row.status) === 'dispatched' ? 'UNKOWN' : ''),
-            deliveryStatus(row),[...new Set(parcels.map(parcel => parcel.courier).filter(Boolean))].join(', '),parcels.map(parcel => parcel.number).join(', ')];
+            deliveryStatus(row),[...new Set(parcels.map(parcel => parcel.courier).filter(Boolean))].join(', '),parcels.map(parcel => parcel.number).join(', '),new Set(parcels.map(parcel=>parcel.number)).size];
     }
     function csvCell(value) {
         let output = String(value ?? '');
@@ -44,7 +44,14 @@
         return '"' + output.replaceAll('"','""') + '"';
     }
     function csv(rows) { return [columns,...rows.map(reportValues)].map(fields => fields.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
-    const api = {text,key,statuses,columns,parseTracking,trackingUrl,deliveryStatus,reportValues,csv};
+    function assignUnits(rows,units){
+        const numberKey=value=>text(value).replace(/^unit\s*/i,'').replace(/^0+(?=\d)/,'');
+        return rows.map(row=>{
+            const destination=numberKey(row.to_store),exact=units.filter(unit=>numberKey(unit.number)===destination),named=units.filter(unit=>key(unit.name)===key(row.to_store)),unit=exact.length===1?exact[0]:!exact.length && named.length===1?named[0]:null;
+            return {...row,manager:unit?.manager || '',gm:unit?.gm || '',unit_matched:Boolean(unit)};
+        });
+    }
+    const api = {text,key,statuses,columns,parseTracking,trackingUrl,deliveryStatus,reportValues,csv,assignUnits};
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.UnitTracker = api;
 })(typeof window !== 'undefined' ? window : globalThis);

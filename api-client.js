@@ -46,7 +46,7 @@
         if(root.document?.documentElement?.dataset.localEpoch)accept.set('X-Local-Epoch',root.document.documentElement.dataset.localEpoch);
         options={...options,headers:accept,credentials:options?.credentials || 'same-origin'};
         const native=root.document?.documentElement?.dataset.hosting==='netlify';
-        if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|unit-tracker\/import|maintenance\/)/.test(String(input))) {
+        if(native && options?.method==='POST' && typeof Blob!=='undefined' && options.body instanceof Blob && /^\/api\/(deliveries|maintenance\/)/.test(String(input))) {
             const file=options.body,requestId=uploadId(),headers=new Headers(options.headers);
             headers.set('Idempotency-Key',requestId);
             if(file.size>3*1024*1024){

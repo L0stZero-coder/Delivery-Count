@@ -1,5 +1,5 @@
 import {removeUnusedProductImages} from './files.mjs';
-import {validateOrder} from './unit-tracker.mjs';
+import {purgeStored} from './unit-tracker.mjs';
 import {clean as cleanPhone} from './mobile-phones.mjs';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
@@ -9,7 +9,7 @@ import {can} from './permissions.mjs';
 import {assignedToDispatch} from './maintenance.mjs';
 
 export const writable=collections.filter(name=>!['accounts','settings','jobs','backups','maintenance_staff','maintenance_route_quotes'].includes(name));
-export const snapshotCollections=collections.filter(name=>!['jobs','backups'].includes(name));
+export const snapshotCollections=collections.filter(name=>!['jobs','backups','unit_transfer_orders'].includes(name));
 const identity=row=>row.collection+':'+row.record_id;
 export const version=value=>createHash('sha256').update(canonical(value)).digest('hex');
 function canonical(value){return value===undefined?'null':value===null || typeof value!=='object'?JSON.stringify(value):Array.isArray(value)?'['+value.map(canonical).join(',')+']':'{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonical(value[key])).join(',')+'}';}
@@ -45,13 +45,13 @@ function permitted(state,change,owner){
     requireValue(user && can(user,actor.section,true),'An offline author no longer has permission. Keep these changes locally for administrator review.',409);
     const section=actor.section,c=change.collection;
     requireValue(user.is_admin || (['delivery_tracker','edit_deliveries'].includes(section) && ['unit_transfer_orders','mobile_phone_entries','mobile_phone_catalog','deliveries','products','product_images','delivery_lines','delivery_activity','delivery_activity_lines','imports'].includes(c)) || section==='unit_maintenance' && (c.startsWith('maintenance_') || c==='dispatch_contacts') || section==='dispatch_tasks' && ['dispatch_tasks','maintenance_issues'].includes(c),'The offline author cannot change this section.',403);
-    if(c==='unit_transfer_orders')requireValue(user.is_admin || section==='delivery_tracker','The offline author cannot change Unit Tracker.',403);
+    if(c==='unit_transfer_orders')requireValue(user.is_admin && change.after===null,'Unit Tracker reports are temporary and cannot be saved.',403);
+    if(c==='imports' && change.record_id==='delivery:temporary-unit-tracker')requireValue(user.is_admin,'Administrator access required.',403);
     if(c==='imports' && change.record_id==='delivery:removed-essentials-images' || c==='product_images' && change.after===null)requireValue(user.is_admin,'Only an administrator can remove Essentials images.',403);
     if(['maintenance_units','maintenance_issues'].includes(c) && (change.after===null || (change.before?.deleted_at || null)!==(change.after?.deleted_at || null) || (change.before?.deleted_by || null)!==(change.after?.deleted_by || null)))requireValue(user.is_admin,'Only an administrator can delete or restore units.',403);
     if(!user.is_admin && section==='dispatch_tasks' && c==='maintenance_issues')requireValue(assignedToDispatch(state,change.after || change.before),'This issue is no longer assigned to Dispatch.',409);
 }
 function validate(state){
-    for(const row of state.rows('unit_transfer_orders'))validateOrder(row);
     for(const row of state.rows('mobile_phone_entries'))cleanPhone(row);
     for(const [table,relations] of Object.entries({delivery_lines:{delivery:'deliveries',product:'products'},delivery_activity:{delivery:'deliveries'},delivery_activity_lines:{activity:'delivery_activity',product:'products'},maintenance_issues:{unit:'maintenance_units'},maintenance_attachments:{issue:'maintenance_issues'},maintenance_unit_photos:{unit:'maintenance_units'},maintenance_route_charges:{trip:'maintenance_route_trips',issue:'maintenance_issues',unit:'maintenance_units'},maintenance_route_trip_versions:{trip:'maintenance_route_trips'},maintenance_route_trip_saves:{trip:'maintenance_route_trips'}}))for(const row of state.rows(table))for(const [field,target] of Object.entries(relations))requireValue(row[field]==null || state.get(target,row[field]),'Linked offline records need review before syncing.',409);
     for(const [table,fields] of [['maintenance_units',['unit_key']],['maintenance_contacts',['role','name_key']],['products',['name_key','model_key','colour_key']]]){const seen=new Set();for(const row of state.rows(table)){const key=fields.map(field=>row[field]).join('\0');requireValue(!seen.has(key),'A matching '+table.replaceAll('_',' ')+' record already exists. Review it before syncing.',409);seen.add(key);}}
@@ -84,6 +84,7 @@ export async function applyChanges(store,files,input,owner){
         }
         if(conflicts.length)return {saved:false,conflicts};
         for(const change of input.changes){if(skip.has(identity(change)))continue;const after=transform(change.collection,change.after,mapping),before=transform(change.collection,change.before,mapping),id=recordId(change.collection,change.record_id,after || before,mapping);if(after){const current=state.get(change.collection,id);if(same(current,after))continue;if((change.before!==null || replaceDuplicate.has(identity(change))) && current?.revision!=null && !same(current,change.before))after.revision=Math.max(current.revision,after.revision || 0)+1;state.set(change.collection,id,after);}else state.remove(change.collection,id);}
+        if(state.get('imports','delivery:temporary-unit-tracker')?.enabled)purgeStored(state);
         validate(state);
         const result={saved:true,changes:input.changes.length,mapping};state.set('imports','offline-sync:'+input.id,{id:input.id,hash,result,created_at:now()});return result;
     });
