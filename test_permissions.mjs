@@ -86,3 +86,16 @@ test('Essentials cleanup removes only image records and unshared files, and is r
  assert.equal((await f.request('/api/essentials',undefined,f.owner)).status,404);
  assert.equal((await f.request('/api/essentials/remove-images',{},f.owner)).data.removed_images,2);
 });
+
+
+test('Unit Tracker shares delivery permissions and forbids status edits for a viewer',async()=>{
+ const f=await fixture(),viewer=await f.create('transfers-viewer',{delivery_tracker:'view'}),editor=await f.create('transfers-editor',{delivery_tracker:'edit'}),maintenance=await f.create('transfers-other',{unit_maintenance:'edit'});
+ const {importOrders}=await import('./cloud/unit-tracker.mjs');
+ await f.store.write('seed-transfer',state=>importOrders(state,[{date:'2026-12-29',reference:'TR_1',from_store:'Warehouse',to_store:'172',net_transfer_value:'1',note:'',status:'Dispatched',stock_type:'Internal Stock',approved_by:'Manager',unit_check:'',parcels:[{courier:'FedEx',number:'123456789012',status:'Not checked',checked_at:''}]}],'test'));
+ const read=await f.request('/api/unit-tracker',undefined,viewer.cookie);assert.equal(read.status,200);assert.equal(read.data.orders.length,1);
+ assert.equal((await f.request('/api/unit-tracker',undefined,maintenance.cookie)).status,403);
+ const order=read.data.orders[0],values={revision:order.revision,parcels:order.parcels.map(p=>({...p,status:'Delivered'}))};
+ assert.equal((await f.request('/api/unit-tracker/'+order.id+'/status',values,viewer.cookie)).status,403);
+ assert.equal((await f.request('/api/unit-tracker/'+order.id+'/status',values,editor.cookie)).status,200);
+ assert.equal((await f.request('/api/unit-tracker',undefined,viewer.cookie)).data.orders[0].parcels[0].status,'Delivered');
+});

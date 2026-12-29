@@ -1,0 +1,54 @@
+(async function() {
+    const $=id=>document.getElementById(id),Core=window.UnitTracker,selected=new Set();
+    let orders=[],matching=[],limit=100,editing=null;
+    const number=new Intl.NumberFormat('en-GB'),money=new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const message=(id,value,error=false)=>{const node=$(id);node.textContent=value;node.className=error?'error':'success';};
+    const delivered=row=>row.parcels.length>0 && row.parcels.every(parcel=>parcel.status==='Delivered');
+    const category=row=>!row.parcels.length?'untracked':delivered(row)?'delivered':row.parcels.every(parcel=>parcel.status==='Not checked')?'unchecked':'pending';
+    function cell(tr,value,className=''){const td=tr.insertCell();td.textContent=value ?? '';td.className=className;return td;}
+    function parcelLink(parcel){const url=Core.trackingUrl(parcel),node=document.createElement(url?'a':'span');node.textContent=(parcel.courier || 'Choose courier')+' · '+parcel.number;node.className='tracker-link';if(url){node.href=url;node.target='_blank';node.rel='noopener noreferrer';node.title='Open official courier tracking';}return node;}
+    function selection(){
+        const count=matching.filter(row=>selected.has(row.id)).length;
+        $('selection-count').textContent=count?number.format(count)+' selected · CSV includes selected matching orders':'No selection · CSV includes all matching orders';
+        $('clear-selected').hidden=selected.size===0;$('select-all').checked=matching.length>0 && count===matching.length;$('select-all').indeterminate=count>0 && count<matching.length;
+    }
+    function render(){
+        const q=Core.key($('search').value),filters=MultiFilters.values('delivery-filter'),couriers=MultiFilters.values('courier-filter'),stocks=MultiFilters.values('stock-filter').map(Core.key);
+        matching=orders.filter(row=>(!q || Core.key([row.reference,row.from_store,row.to_store,...row.parcels.map(p=>p.number)].join(' ')).includes(q)) && (!filters.length || filters.some(filter=>filter==='pending'?row.parcels.length>0 && !delivered(row):category(row)===filter)) && (!couriers.length || row.parcels.some(p=>couriers.includes(p.courier))) && (!stocks.length || stocks.includes(Core.key(row.stock_type))));
+        const ids=new Set(matching.map(row=>row.id));for(const id of selected)if(!ids.has(id))selected.delete(id);
+        const fragment=document.createDocumentFragment();
+        for(const row of matching.slice(0,limit)){
+            const tr=document.createElement('tr'),box=document.createElement('input');box.type='checkbox';box.checked=selected.has(row.id);box.setAttribute('aria-label','Select '+row.reference);box.onchange=()=>{box.checked?selected.add(row.id):selected.delete(row.id);selection();};cell(tr,'').append(box);
+            cell(tr,row.date);cell(tr,row.reference,'tracker-reference');cell(tr,row.from_store);cell(tr,row.to_store);
+            const amount=Number(row.net_transfer_value.replace(/[£,]/g,''));cell(tr,row.net_transfer_value!=='' && Number.isFinite(amount)?money.format(amount):row.net_transfer_value,'num');
+            cell(tr,Core.key(row.stock_type)==='external stock'?row.note:'');cell(tr,row.status);cell(tr,row.stock_type);cell(tr,row.approved_by);cell(tr,Core.reportValues(row)[9]);
+            const status=document.createElement('span');status.textContent=Core.deliveryStatus(row);status.className='tracker-status '+(delivered(row)?'delivered':row.parcels.some(p=>['Exception','Delayed','Returned','Delivery attempted'].includes(p.status))?'problem':category(row)==='pending'?'pending':'');cell(tr,'').append(status);
+            const links=cell(tr,'');for(const parcel of row.parcels){links.append(parcelLink(parcel));const checked=document.createElement('small');checked.className='tracker-checked';checked.textContent=parcel.checked_at?parcel.status+' · Recorded '+new Date(parcel.checked_at).toLocaleString('en-GB'):parcel.status;links.append(checked);}
+            const action=cell(tr,'');if(row.parcels.length && Api.can('delivery_tracker',true)){const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Update status';button.onclick=()=>openStatus(row);action.append(button);}
+            fragment.append(tr);
+        }
+        $('transfer-rows').replaceChildren(fragment);$('empty-state').hidden=matching.length>0;$('load-more').hidden=matching.length<=limit;
+        $('result-count').textContent=number.format(Math.min(limit,matching.length))+' of '+number.format(matching.length)+' matching orders';
+        $('count-orders').textContent=number.format(orders.length);$('count-delivered').textContent=number.format(orders.filter(delivered).length);$('count-pending').textContent=number.format(orders.filter(row=>row.parcels.length && !delivered(row)).length);$('count-unchecked').textContent=number.format(orders.filter(row=>category(row)==='unchecked').length);$('count-untracked').textContent=number.format(orders.filter(row=>!row.parcels.length).length);selection();
+    }
+    async function load(){const data=await Api.read(await Api.fetch('/api/unit-tracker'));orders=data.orders;render();}
+    function openStatus(row){
+        editing=row;$('status-order').textContent=row.reference+' · '+row.from_store+' → '+row.to_store;$('status-message').textContent='';
+        const fragment=document.createDocumentFragment();row.parcels.forEach((parcel,index)=>{
+            const group=document.createElement('section');group.className='tracker-parcel';const summary=document.createElement('div'),label=document.createElement('strong');label.textContent='Parcel '+(index+1);summary.append(label,parcelLink(parcel));group.append(summary);
+            for(const [field,title,options] of [['courier','Courier',['','FedEx','DPD']],['status','Delivery status',Core.statuses]]){
+                const label=document.createElement('label');label.textContent=title;const select=document.createElement('select');select.dataset.parcel=index;select.dataset.field=field;
+                for(const value of options){const option=document.createElement('option');option.value=value;option.textContent=value || 'Choose courier';select.append(option);}select.value=parcel[field] || '';label.append(select);group.append(label);
+            }
+            const note=document.createElement('small');note.className='tracker-checked';note.textContent=parcel.checked_at?'Last recorded '+new Date(parcel.checked_at).toLocaleString('en-GB')+(parcel.checked_by?' by '+parcel.checked_by:''):'Not yet checked on the courier website.';group.append(note);fragment.append(group);
+        });$('parcel-fields').replaceChildren(fragment);$('status-dialog').showModal();
+    }
+    $('status-form').onsubmit=async event=>{event.preventDefault();const current=editing,parcels=structuredClone(current.parcels);for(const field of $('parcel-fields').querySelectorAll('select'))parcels[Number(field.dataset.parcel)][field.dataset.field]=field.value;$('save-status').disabled=true;try{await Api.read(await Api.fetch('/api/unit-tracker/'+current.id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:current.revision,parcels})}));$('status-dialog').close();await load();message('tracker-message','Statuses saved.');}catch(error){message('status-message',error.message,true);}finally{$('save-status').disabled=false;}};
+    $('close-status').onclick=()=>$('status-dialog').close();
+    $('import-form').onsubmit=async event=>{event.preventDefault();const file=$('transfer-file').files[0];if(!file)return;if(file.size>100*1024*1024){message('import-message','Choose a file up to 100 MB.',true);return;}$('import-button').disabled=true;message('import-message','Importing transfers…');try{const query=new URLSearchParams({extension:'.'+file.name.split('.').pop().toLowerCase(),name:file.name});const result=await Api.read(await Api.fetch('/api/unit-tracker/import?'+query,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file}));await load();message('import-message',result.added+' added · '+result.updated+' updated · '+result.unchanged+' unchanged.');$('import-form').reset();}catch(error){message('import-message',error.message,true);}finally{$('import-button').disabled=false;}};
+    $('download-csv').onclick=()=>{const rows=selected.size?matching.filter(row=>selected.has(row.id)):matching;const url=URL.createObjectURL(new Blob(['\uFEFF',Core.csv(rows)],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download='unit-tracker-'+new Date().toISOString().slice(0,10)+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message('tracker-message',number.format(rows.length)+' orders exported.');};
+    for(const id of ['search','delivery-filter','courier-filter','stock-filter'])$(id).addEventListener(id==='search'?'input':'change',()=>{limit=100;render();});
+    $('clear-filters').onclick=()=>{$('search').value='';for(const id of ['delivery-filter','courier-filter','stock-filter'])MultiFilters.clear(id);limit=100;render();};
+    $('clear-selected').onclick=()=>{selected.clear();render();};$('select-all').onchange=()=>{if($('select-all').checked)for(const row of matching)selected.add(row.id);else selected.clear();render();};$('load-more').onclick=()=>{limit+=100;render();};
+    try{await Api.ready;$('import-section').hidden=!Api.can('delivery_tracker',true);await load();}catch(error){message('tracker-message',error.message,true);}
+})();
