@@ -69,6 +69,19 @@ class SharedCloudTests(unittest.TestCase):
             return response.status, result, dict(response.getheaders())
         finally: connection.close()
 
+    def test_browser_tracking_stays_on_pc_even_when_cloud_is_online(self):
+        from types import SimpleNamespace
+        class LocalBrowser(BaseHTTPRequestHandler):
+            def log_message(self,*_):pass
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get('Content-Length','0')))
+                self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{"local_browser":true}')
+        runner=self.start(LocalBrowser)
+        self.local.cloud_gateway.offline=SimpleNamespace(local_origin='http://127.0.0.1:'+str(runner.server_port),status=lambda:{'ready':True,'mode':'online','epoch':'test'})
+        status,result,_=self.request('/api/unit-tracker/browser-agent/start','{}')
+        self.assertEqual(status,200);self.assertEqual(result,{'local_browser':True})
+        self.assertEqual(self.seen,[])
+
     def test_local_reads_and_writes_use_cloud_records_and_cloud_account_permissions(self):
         status, _, headers = self.request('/api/auth/login', json.dumps({'username':'viewer'}))
         self.assertEqual(status, 200)

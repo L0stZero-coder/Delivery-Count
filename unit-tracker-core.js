@@ -2,7 +2,7 @@
 (function(root) {
     const text = value => String(value ?? '').normalize('NFKC').trim();
     const key = value => text(value).toLowerCase().replace(/[_\s]+/g, ' ');
-    const statuses = ['Not checked','In transit','Out for delivery','Delivered','Delayed','Delivery attempted','Exception','Returned','Cancelled','Not found'];
+    const statuses = ['Not checked','In transit','Out for delivery','Delivered','Delayed','Delivery attempted','Exception','Returned','Cancelled','Not found','Available for pickup','Label created','Needs manual check'];
     const columns = ['Date','Reference','From Store','To Store','net transfer value','Note (Only for external Stock)','Status','Stock Type','Manager','GM','Unit Check','Deliver Status','courier service','Tracking number','No. of boxes'];
     function parseTracking(value, courier = '') {
         const input = text(value), parcels = [], seen = new Set();
@@ -44,6 +44,19 @@
         return '"' + output.replaceAll('"','""') + '"';
     }
     function csv(rows) { return [columns,...rows.map(reportValues)].map(fields => fields.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
+    function mergeTrackingResults(rows,results){
+        const byParcel=new Map(results.map(result=>[result.courier+':'+result.number,result]));
+        for(const row of rows)for(const parcel of row.parcels){
+            const result=byParcel.get(parcel.courier+':'+parcel.number);if(!result)continue;
+            if(result.verified && statuses.includes(result.status) && !['Not checked','Needs manual check'].includes(result.status)){
+                Object.assign(parcel,{status:result.status,checked_at:result.checked_at,checked_by:'Browser agent',check_error:''});
+            }else{
+                if(['Not checked','Needs manual check'].includes(parcel.status))parcel.status='Needs manual check';
+                parcel.check_error=result.reason || 'The courier status needs manual checking.';
+            }
+        }
+        return rows;
+    }
     function assignUnits(rows,units){
         const numberKey=value=>text(value).replace(/^unit\s*/i,'').replace(/^0+(?=\d)/,'');
         return rows.map(row=>{
@@ -51,7 +64,7 @@
             return {...row,manager:unit?.manager || '',gm:unit?.gm || '',unit_matched:Boolean(unit)};
         });
     }
-    const api = {text,key,statuses,columns,parseTracking,trackingUrl,deliveryStatus,reportValues,csv,assignUnits};
+    const api = {text,key,statuses,columns,parseTracking,trackingUrl,deliveryStatus,reportValues,csv,assignUnits,mergeTrackingResults};
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.UnitTracker = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -59,9 +59,9 @@ class CloudGateway:
         connection = None
         started = False
         state = self.offline.status() if self.offline else {}
-        if self.offline and state.get('ready') and handler.command=='POST' and not target.path.startswith(('/api/auth/','/api/local-state')) and handler.headers.get('X-Local-Epoch')!=state.get('epoch'):
+        if self.offline and state.get('ready') and handler.command=='POST' and not target.path.startswith(('/api/auth/','/api/local-state','/api/unit-tracker/browser-agent')) and handler.headers.get('X-Local-Epoch')!=state.get('epoch'):
             handler.json(409,{'error':'The offline changes have been synchronised. Refresh this page before saving again; any open form entries are still visible.','code':'LOCAL_REFRESH_REQUIRED'}); return
-        local = self.offline and (force_local or target.path.startswith('/api/local-state') or state.get('ready') and state.get('mode')!='online' and not (state.get('mode')=='syncing' and not state.get('pending')))
+        local = self.offline and (force_local or target.path.startswith(('/api/local-state','/api/unit-tracker/browser-agent')) or state.get('ready') and state.get('mode')!='online' and not (state.get('mode')=='syncing' and not state.get('pending')))
         destination = urlsplit(self.offline.local_origin) if local else self.target
         origin = self.offline.local_origin if local else self.origin
         try:

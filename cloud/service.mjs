@@ -67,6 +67,7 @@ export class Service {
                 else if(path==='/api/cloud/offline/snapshot')result=await this.store.read(snapshotCollections,state=>{const result=snapshot(state),routing=routingConfiguration(state);if(routing.openrouteservice_api_key){result.records=result.records.filter(row=>!(row.collection==='settings' && row.record_id==='routing'));result.records.push({collection:'settings',record_id:'routing',data:routing});}return result;});
                 else if((match=/^\/api\/cloud\/offline\/files\/([a-f0-9]{64})$/.exec(path))){const bytes=await this.files.get('files/'+match[1]);requireValue(bytes,'File not found.',404);return new Response(bytes,{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});}
                 else if(path==='/api/history')result=await this.store.read(deliveryCollections,state=>deliveries.history(state,query));
+                else if(path==='/api/unit-tracker/browser-agent/status')result={available:false,message:'Browser tracking runs on the local server PC. Open the local application to run checks.'};
                 else if(path==='/api/unit-tracker')result={orders:[],temporary:true};
                 else if(path==='/api/unit-tracker/units')result=await this.store.read(['maintenance_units'],state=>({units:unitTracker.unitDirectory(state)}));
                 else if(path==='/api/mobile-phones')result=await this.store.read(['mobile_phone_entries','mobile_phone_catalog'],mobilePhones.read);
