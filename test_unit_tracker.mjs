@@ -20,7 +20,7 @@ test('temporary CSV and XLSX reports preserve identifiers, box counts and report
   assert.equal(rows.length,3);assert.equal(rows[0].parcels.length,2);assert.equal(rows[1].parcels[0].number,'00123456789012');
   const report=rows.map(Core.reportValues);
   assert.equal(Core.columns.length,15);assert.ok(!Core.columns.includes('Approved by'));assert.deepEqual(Core.columns.slice(8,10),['Manager','GM']);
-  assert.equal(report[0][5],'');assert.equal(report[1][5],'External note');assert.equal(report[0][10],'UNKOWN');assert.equal(report[2][10],'');
+  assert.equal(report[0][5],'');assert.equal(report[1][5],'External note');assert.equal(report[0][10],'UNKNOWN');assert.equal(report[2][10],'');
   assert.deepEqual(report[2].slice(11),['','','',0]);assert.deepEqual(report.map(row=>row[14]),[2,1,0]);
   const csv=XLSX.read(Buffer.from(Core.csv(rows)),{type:'buffer',raw:true}),saved=XLSX.utils.sheet_to_json(csv.Sheets[csv.SheetNames[0]],{header:1,raw:true});
   assert.deepEqual(saved[0],Core.columns);assert.equal(saved[2][13],'00123456789012');assert.equal(saved.length,4);

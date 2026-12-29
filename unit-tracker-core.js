@@ -35,7 +35,7 @@
         const parcels = row.parcels || [];
         return [row.date,row.reference,row.from_store,row.to_store,row.net_transfer_value,
             key(row.stock_type) === 'external stock' ? row.note : '',row.status,row.stock_type,row.manager || '',row.gm || '',
-            row.unit_check || (key(row.status) === 'dispatched' ? 'UNKOWN' : ''),
+            key(row.unit_check) === 'unkown' ? 'UNKNOWN' : row.unit_check || (key(row.status) === 'dispatched' ? 'UNKNOWN' : ''),
             deliveryStatus(row),[...new Set(parcels.map(parcel => parcel.courier).filter(Boolean))].join(', '),parcels.map(parcel => parcel.number).join(', '),new Set(parcels.map(parcel=>parcel.number)).size];
     }
     function csvCell(value) {
