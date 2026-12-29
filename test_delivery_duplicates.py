@@ -3,7 +3,7 @@ from contextlib import closing
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 from openpyxl import Workbook
-from server import Handler
+from server import Handler,read_rows
 class DeliveryDuplicateTests(unittest.TestCase):
  def test_upload_flags_existing_contents_and_keeps_database_unchanged(self):
   with tempfile.TemporaryDirectory() as folder,ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
@@ -30,4 +30,7 @@ class DeliveryDuplicateTests(unittest.TestCase):
     for arrival in ('2026-08-26','2026-08-27','2026-08-28'):self.assertEqual(upload(original,arrival,1,True)[0],201)
     with closing(sqlite3.connect(server.database)) as db:self.assertEqual(db.execute('SELECT early_shipment FROM deliveries WHERE id>=4 ORDER BY id').fetchall(),[(1,),(1,),(0,)])
    finally:server.shutdown();worker.join()
+ def test_wholesale_cost_falls_back_to_purchase_cost(self):
+  items=read_rows(iter([['Product Name','Model','Colour','QTY','WH','Purchase Cost','Price'],['A','S24','Black',2,'1.25','9','99'],['B','S24','Black',3,'','2.50','99'],['C','S24','Black',1,'0','5','99']]))
+  self.assertEqual([json.loads(identity[-1])['__wholesale_unit_pence'] for identity in items],[125,250,0])
 if __name__=='__main__':unittest.main()

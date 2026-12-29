@@ -409,7 +409,7 @@ byId('confirm-delayed').addEventListener('click', () => {
     if (input.reportValidity()) saveDeliveryStatus('delayed', input.value);
 });
 
-function showDeliverySummary(deliveries, monthlyUnits, yearlyBoxes, yearlyUnits) {
+function showDeliverySummary(deliveries, monthlyUnits, yearlyBoxes, yearlyUnits, yearlyDeliveries, monthlyValue, yearlyValue) {
     const today = new Date();
     const start = rangeIso(today);
     const endDate = new Date(today);
@@ -425,12 +425,15 @@ function showDeliverySummary(deliveries, monthlyUnits, yearlyBoxes, yearlyUnits)
         arrived: monthlyArrivals.length,
         boxes: monthlyArrivals.reduce((total, delivery) => total + delivery.boxes, 0),
         units: monthlyUnits,
+        'yearly-deliveries':yearlyDeliveries,
         'yearly-boxes':yearlyBoxes,
         'yearly-units':yearlyUnits,
     };
     for (const [name, value] of Object.entries(values)) {
         byId('summary-' + name).textContent = number.format(value);
     }
+    const currency=new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'});
+    for(const [id,value] of [['monthly-value',monthlyValue],['yearly-value',yearlyValue]]){const target=byId('summary-'+id);target.textContent=value?.value_pence!=null?currency.format(value.value_pence/100):'Incomplete';let note=byId(target.id+'-note');if(!note){note=document.createElement('small');note.id=target.id+'-note';note.className='summary-value-note';target.parentElement.append(note);}note.hidden=!value?.unpriced_lines;note.textContent=value?.unpriced_lines?'Known: '+currency.format(value.known_value_pence/100)+' · '+number.format(value.unpriced_lines)+' lines need costs':'';target.title=value?.unpriced_lines?value.unpriced_lines+' product lines are missing wholesale and purchase costs. Known value: '+currency.format(value.known_value_pence/100):'Wholesale cost × quantity; purchase cost used when wholesale is missing · arrived deliveries only';}
     document.querySelector('.delivery-summary').setAttribute('aria-busy', 'false');
 }
 
@@ -443,9 +446,9 @@ async function showDeliverySchedule() {
     try {
         const response = await Api.fetch('/api/deliveries', { signal: request.signal });
         if (!response.ok) throw new Error();
-        const { deliveries, monthly_arrived_units, yearly_arrived_boxes, yearly_arrived_units } = await Api.read(response);
+        const { deliveries, monthly_arrived_units, yearly_arrived_boxes, yearly_arrived_units, yearly_arrived_deliveries, monthly_stock_value, yearly_stock_value } = await Api.read(response);
         if (request.signal.aborted) return;
-        showDeliverySummary(deliveries, monthly_arrived_units, yearly_arrived_boxes, yearly_arrived_units);
+        showDeliverySummary(deliveries, monthly_arrived_units, yearly_arrived_boxes, yearly_arrived_units, yearly_arrived_deliveries, monthly_stock_value, yearly_stock_value);
         const arrived = deliveries.filter((delivery) => delivery.status === 'arrived').slice(0, 8);
         const expected = deliveries.filter((delivery) => delivery.status !== 'arrived')
             .sort((a, b) => a.arrival.localeCompare(b.arrival) || a.id - b.id).slice(0, 8);
@@ -455,7 +458,7 @@ async function showDeliverySchedule() {
     } catch {
         if (!request.signal.aborted) {
             status.textContent = 'Could not refresh the summary and schedule. Retrying automatically.';
-            for (const name of ['upcoming', 'overdue', 'delayed', 'arrived', 'boxes', 'units','yearly-boxes','yearly-units']) {
+            for (const name of ['upcoming', 'overdue', 'delayed', 'arrived', 'boxes', 'units','yearly-deliveries','yearly-boxes','yearly-units','monthly-value','yearly-value']) {
                 byId('summary-' + name).textContent = '—';
             }
             document.querySelector('.delivery-summary').setAttribute('aria-busy', 'false');

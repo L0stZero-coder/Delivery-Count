@@ -1,3 +1,4 @@
+from decimal import Decimal,InvalidOperation
 import argparse
 import os
 import hmac
@@ -37,7 +38,8 @@ ROOT = Path(__file__).resolve().parent
 LIMIT = 100 * 1024 * 1024
 HEADERS = ("product name", "product model", "qty", "colour")
 OPTIONAL_HEADERS = ("box number", "barcode")
-IGNORED_HEADERS = {"product image", "w price", "price", "retail price", "wholesale price"}
+COST_HEADERS=("wholesale price","wholesale_price","wholesale cost","wholesale_cost","wh price","wh cost","wh","w price","purchase cost","purchase_cost","purchase price","purchase_price","cost")
+IGNORED_HEADERS = set(COST_HEADERS) | {"product image", "w price", "price", "retail price", "wholesale price", "wholesale_price"}
 EXTENSIONS = (".xlsx", ".xls", ".xl", ".ods")
 ODS_NS = {
     "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
@@ -146,6 +148,7 @@ def read_rows(rows):
     optional = {header: headers.index(header) for header in OPTIONAL_HEADERS if header in headers}
     extras = [(i, labels[i]) for i, header in enumerate(headers)
               if header and header not in (*HEADERS, *OPTIONAL_HEADERS) and header not in IGNORED_HEADERS]
+    price_indices=[headers.index(name) for name in COST_HEADERS if name in headers]
     items = {}
     for row_number, row in enumerate(rows, 2):
         if row_number > 50_001:
@@ -161,7 +164,12 @@ def read_rows(rows):
             return spreadsheet_text(row[index]) if 0 <= index < len(row) else ""
 
         box, barcode = (value_at(optional.get(header, -1)) for header in OPTIONAL_HEADERS)
-        details = json.dumps({heading: value_at(index) for index, heading in extras})
+        detail_values={heading: value_at(index) for index, heading in extras}
+        for price_index in price_indices:
+            raw_price=re.sub(r'^(?:£|GBP)\s*','',value_at(price_index).strip().replace(',',''),flags=re.I)
+            if re.fullmatch(r'\d+(?:\.\d{1,2})?',raw_price):
+                detail_values['__wholesale_unit_pence']=int(Decimal(raw_price)*100);break
+        details = json.dumps(detail_values)
         identity = (*map(key, names), box, barcode, details)
         previous = items.get(identity)
         items[identity] = (*previous[:3], previous[3] + quantity) if previous else (*names, quantity)
@@ -276,6 +284,7 @@ def grouped_history(rows):
         if row["barcode"]:
             group["barcode"][row["barcode"]] = None
         for heading, value in json.loads(row["details"]).items():
+            if heading=="__wholesale_unit_pence":continue
             values = group["details"].setdefault(heading, {})
             if value:
                 values[value] = None
@@ -287,6 +296,20 @@ def grouped_history(rows):
             group[field] = ", ".join(group[field])
         group["details"] = {heading: ", ".join(values) for heading, values in group["details"].items()}
     return sorted(groups.values(), key=model_sort_key)
+
+
+def stock_value(db,period):
+    total=0;missing=0
+    for qty,details in db.execute("SELECT i.qty,i.details FROM delivery_lines i JOIN deliveries d ON d.id=i.delivery WHERE d.status='arrived' AND substr(d.arrival,1,?)=?",(len(period),period)):
+        values=json.loads(details or '{}');price=values.get('__wholesale_unit_pence')
+        if price is None:
+            for name in COST_HEADERS:
+                raw=next((str(value) for key_name,value in values.items() if key(key_name)==name),'')
+                raw=re.sub(r'^(?:£|GBP)\s*','',raw.strip().replace(',',''),flags=re.I)
+                if re.fullmatch(r'\d+(?:\.\d{1,2})?',raw):price=int(Decimal(raw)*100);break
+        if not isinstance(price,int) or price<0:missing+=1
+        else:total+=qty*price
+    return dict(value_pence=None if missing else total,known_value_pence=total,unpriced_lines=missing)
 
 
 def duplicate_deliveries(db,items):
@@ -516,13 +539,15 @@ class Handler(BaseHTTPRequestHandler):
                     WHERE d.status='arrived' AND substr(d.arrival, 1, 7)=?
                 """, (date.today().isoformat()[:7],)).fetchone()[0]
                 year=date.today().isoformat()[:4]
+                monthly_value=stock_value(db,date.today().isoformat()[:7]);yearly_value=stock_value(db,year)
+                yearly_deliveries=db.execute("SELECT COUNT(*) FROM deliveries WHERE status='arrived' AND substr(arrival,1,4)=?",(year,)).fetchone()[0]
                 yearly_boxes=db.execute("SELECT COALESCE(SUM(boxes),0) FROM deliveries WHERE status='arrived' AND substr(arrival,1,4)=?",(year,)).fetchone()[0]
                 yearly_units=db.execute("SELECT COALESCE(SUM(i.qty),0) FROM delivery_lines i JOIN deliveries d ON d.id=i.delivery WHERE d.status='arrived' AND substr(d.arrival,1,4)=?",(year,)).fetchone()[0]
                 deliveries = []
                 for row in db.execute("SELECT * FROM deliveries ORDER BY arrival DESC, id DESC"):
                     deliveries.append(dict(row) | {"box_numbers": delivery_box_numbers(db, row["id"]),
                         "box_count": delivery_box_count(db, row["id"], row["boxes"])})
-            self.json(200, {"deliveries": deliveries, "backup_path": str(BACKUPS), "monthly_arrived_units": monthly_units, "yearly_arrived_boxes":yearly_boxes,"yearly_arrived_units":yearly_units})
+            self.json(200, {"deliveries": deliveries, "backup_path": str(BACKUPS), "monthly_arrived_units": monthly_units, "monthly_stock_value":monthly_value,"yearly_stock_value":yearly_value, "yearly_arrived_deliveries":yearly_deliveries,"yearly_arrived_boxes":yearly_boxes,"yearly_arrived_units":yearly_units})
         elif url.path == "/api/activity":
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row

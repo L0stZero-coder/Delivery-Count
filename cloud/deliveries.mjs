@@ -1,4 +1,4 @@
-import {requireValue,label,key,positiveInt,validDate,today,now,parseJSON,ascending,checkRevision,clone} from './core.mjs';
+import {requireValue,label,key,positiveInt,moneyPence,validDate,today,now,parseJSON,ascending,checkRevision,clone} from './core.mjs';
 
 export function normalizeModel(value){
     let model=label(value).replace(/\b(?:ip|iphone)(?=\b|\d)/gi,'iPhone').replace(/\b(?:pad|ipad)\b/gi,'iPad').replace(/^iPhone\s*/,'iPhone ');
@@ -28,11 +28,14 @@ export function countBoxes(labels,declared=null){
     return {count:boxes.size,complete:!issues.size,issues:[...issues].sort(),difference:!issues.size && declared!=null?boxes.size-declared:null};
 }
 export function deliverySummary(state,delivery){const lines=state.rows('delivery_lines').filter(row=>row.delivery===delivery.id);return {...delivery,box_numbers:[...new Set(lines.map(row=>row.box_number).filter(Boolean))],box_count:countBoxes(lines.map(row=>row.box_number),delivery.boxes)};}
+const costHeaders=['wholesale price','wholesale_price','wholesale cost','wholesale_cost','wh price','wh cost','wh','w price','purchase cost','purchase_cost','purchase price','purchase_price','cost'];
+function detailCost(details){for(const name of costHeaders){const entry=Object.entries(details).find(([k])=>key(k)===name);if(entry)try{const amount=moneyPence(label(entry[1]).replace(/^£\s*|^GBP\s*/i,'').replace(/,/g,''));if(amount!=null)return amount;}catch{}}return null;}
+export function stockValue(lines){let total=0,missing=0;for(const line of lines){const details=parseJSON(line.details,{}),unit=line.wholesale_unit_price_pence ?? details.__wholesale_unit_pence ?? detailCost(details);const value=line.wholesale_value_pence ?? (unit!=null?unit*line.qty:null);if(!Number.isSafeInteger(value) || value<0){missing++;continue;}total+=value;}return {value_pence:missing || !Number.isSafeInteger(total)?null:total,known_value_pence:total,unpriced_lines:missing};}
 export function deliveryList(state){
     const deliveries=state.rows('deliveries').sort((a,b)=>b.arrival.localeCompare(a.arrival) || b.id-a.id).map(delivery=>deliverySummary(state,delivery));
     const month=today().slice(0,7),arrived=new Set(deliveries.filter(row=>row.status==='arrived' && row.arrival.slice(0,7)===month).map(row=>row.id));
     const year=today().slice(0,4),yearly=deliveries.filter(row=>row.status==='arrived' && row.arrival.slice(0,4)===year),yearlyIds=new Set(yearly.map(row=>row.id));
-    return {deliveries,yearly_arrived_boxes:yearly.reduce((sum,row)=>sum+row.boxes,0),yearly_arrived_units:state.rows('delivery_lines').filter(line=>yearlyIds.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),monthly_arrived_units:state.rows('delivery_lines').filter(line=>arrived.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),backup_path:'Netlify Blobs / delivery-files / backups'};
+    return {deliveries,monthly_stock_value:stockValue(state.rows('delivery_lines').filter(line=>arrived.has(line.delivery))),yearly_stock_value:stockValue(state.rows('delivery_lines').filter(line=>yearlyIds.has(line.delivery))),yearly_arrived_deliveries:yearly.length,yearly_arrived_boxes:yearly.reduce((sum,row)=>sum+row.boxes,0),yearly_arrived_units:state.rows('delivery_lines').filter(line=>yearlyIds.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),monthly_arrived_units:state.rows('delivery_lines').filter(line=>arrived.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),backup_path:'Netlify Blobs / delivery-files / backups'};
 }
 export function groupedHistory(rows){
     const groups=new Map();
@@ -41,7 +44,7 @@ export function groupedHistory(rows){
         group.qty+=row.qty;group.labels.push(row.box_number);
         if(row.box_number)group.boxesMap.set(row.box_number,(group.boxesMap.get(row.box_number) || 0)+row.qty);
         if(row.barcode)group.barcodes.add(row.barcode);
-        for(const [name,value] of Object.entries(parseJSON(row.details,{}))){if(!group.detailMap.has(name))group.detailMap.set(name,new Set());if(value)group.detailMap.get(name).add(value);}
+        for(const [name,value] of Object.entries(parseJSON(row.details,{}))){if(name==='__wholesale_unit_pence')continue;if(!group.detailMap.has(name))group.detailMap.set(name,new Set());if(value)group.detailMap.get(name).add(value);}
     }
     return [...groups.values()].map(group=>{
         const {boxesMap,barcodes,detailMap,labels,...row}=group;
@@ -92,7 +95,7 @@ export function saveDelivery(state,items,query,replaceId=null){
     const lookup=new Map(state.rows('products').map(product=>[[product.name_key,product.model_key,product.colour_key].join('\0'),product]));
     for(const item of items){const identity=[key(item.name),key(item.model),key(item.colour)].join('\0');let product=lookup.get(identity);
         if(!product){product=state.insert('products',{name:item.name,model:item.model,colour:item.colour,name_key:key(item.name),model_key:key(item.model),colour_key:key(item.colour)});lookup.set(identity,product);}
-        state.insert('delivery_lines',{delivery:delivery.id,product:product.id,qty:item.qty,box_number:item.box_number,barcode:item.barcode,details:item.details},lineId++);
+        state.insert('delivery_lines',{delivery:delivery.id,product:product.id,qty:item.qty,box_number:item.box_number,barcode:item.barcode,details:item.details,wholesale_unit_price_pence:item.wholesale_unit_price_pence ?? null},lineId++);
     }
     const summary=deliverySummary(state,delivery);return {delivery_id:delivery.id,items:items.length,qty:items.reduce((sum,item)=>sum+item.qty,0),delivery:summary,revision:delivery.revision,box_count:summary.box_count,box_numbers:summary.box_numbers};
 }
@@ -104,3 +107,5 @@ export function undoActivity(state,id){
     else {delivery.arrival=row.old_arrival;delivery.status=row.old_status ?? delivery.status;if(row.kind==='edit')delivery.boxes=row.old_boxes;}
     state.get('delivery_activity',id).undone_at=now();return {delivery:deliverySummary(state,delivery),kind:row.kind};
 }
+
+export function recoverWholesale(state,id,items){const products=new Map(state.rows('products').map(row=>[row.id,row])),lines=state.rows('delivery_lines').filter(line=>line.delivery===id),current=lines.map(line=>({...products.get(line.product),qty:line.qty}));requireValue(state.get('deliveries',id) && contentSignature(current)===contentSignature(items),'The saved workbook does not match this delivery. Prices were not changed.',409);const bucketKey=item=>JSON.stringify([key(item.name),key(normalizeModel(item.model)),key(item.colour),String(item.box_number || ''),String(item.barcode || ''),Object.entries(parseJSON(item.details,{})).filter(([k])=>k!=='__wholesale_unit_pence' && !costHeaders.includes(key(k))).sort(([a],[b])=>a.localeCompare(b))]);const buckets=new Map();for(const item of items){const k=bucketKey(item);if(!buckets.has(k))buckets.set(k,{qty:0,value:0,missing:false});const b=buckets.get(k);b.qty+=item.qty;if(item.wholesale_unit_price_pence==null)b.missing=true;else b.value+=item.qty*item.wholesale_unit_price_pence;}const counts=new Map();for(const line of lines){const k=bucketKey({...products.get(line.product),...line});counts.set(k,(counts.get(k)||0)+1);}let recovered=0;for(const line of lines){if(line.wholesale_unit_price_pence!=null || line.wholesale_value_pence!=null || parseJSON(line.details,{}).__wholesale_unit_pence!=null)continue;const k=bucketKey({...products.get(line.product),...line}),b=buckets.get(k);if(b && !b.missing && b.qty===line.qty && counts.get(k)===1 && Number.isSafeInteger(b.value)){line.wholesale_value_pence=b.value;recovered++;}}return {saved:true,recovered_lines:recovered,unpriced_lines:stockValue(lines).unpriced_lines};}
