@@ -65,13 +65,13 @@ function historyQuery() {
     return query;
 }
 
-byId('export').addEventListener('click', async () => {
-    const button = byId('export');
+async function downloadHistoryCsv(view = historyView) {
+    const buttons = [byId('export'), byId('export-stock')];
+    if (buttons.some(button => button.disabled)) return;
     const status = byId('report-status');
     const selection = new Set(selected);
-    const view = historyView;
     const query = historyQuery();
-    button.disabled = true;
+    buttons.forEach(button => { button.disabled = true; });
     status.textContent = '';
     try {
         const response = await Api.fetch('/api/history?' + query);
@@ -95,9 +95,11 @@ byId('export').addEventListener('click', async () => {
         status.className = 'error';
         status.textContent = 'Could not download the report. Try again.';
     } finally {
-        button.disabled = false;
+        buttons.forEach(button => { button.disabled = false; });
     }
-});
+}
+byId('export').addEventListener('click', () => downloadHistoryCsv());
+byId('export-stock').addEventListener('click', () => downloadHistoryCsv('stock'));
 
 function historyCount() {
     const stock = historyView === 'stock';
