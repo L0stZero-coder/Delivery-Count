@@ -25,6 +25,7 @@
             const status=document.createElement(row.parcels.length && Api.can('delivery_tracker',true)?'button':'span');if(status.tagName==='BUTTON'){status.type='button';status.title='Click to update delivery status';status.setAttribute('aria-label','Update delivery status for '+row.reference);status.onclick=()=>openStatus(row);}status.textContent=Core.deliveryStatus(row);status.className='tracker-status '+(delivered(row)?'delivered':row.parcels.some(p=>['Exception','Delayed','Returned','Delivery attempted'].includes(p.status))?'problem':category(row)==='pending'?'pending':'');cell(tr,'').append(status);
             const links=cell(tr,'');for(const parcel of row.parcels){links.append(parcelLink(parcel));const checked=document.createElement('small');checked.className='tracker-checked';checked.textContent=parcel.checked_at?parcel.status+' · Recorded '+new Date(parcel.checked_at).toLocaleString('en-GB'):parcel.status;links.append(checked);}
             cell(tr,Core.reportValues(row)[14],'num');
+            const action=cell(tr,'');if(row.parcels.length && Api.can('delivery_tracker',true)){const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Update status';button.onclick=()=>openStatus(row);action.append(button);}
             fragment.append(tr);
         }
         $('transfer-rows').replaceChildren(fragment);$('empty-state').hidden=matching.length>0;$('load-more').hidden=matching.length<=limit;
