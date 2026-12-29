@@ -1,3 +1,4 @@
+import {removeUnusedProductImages} from './files.mjs';
 import {clean as cleanPhone} from './mobile-phones.mjs';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
@@ -43,6 +44,7 @@ function permitted(state,change,owner){
     requireValue(user && can(user,actor.section,true),'An offline author no longer has permission. Keep these changes locally for administrator review.',409);
     const section=actor.section,c=change.collection;
     requireValue(user.is_admin || (['delivery_tracker','edit_deliveries'].includes(section) && ['mobile_phone_entries','mobile_phone_catalog','deliveries','products','product_images','delivery_lines','delivery_activity','delivery_activity_lines','imports'].includes(c)) || section==='unit_maintenance' && (c.startsWith('maintenance_') || c==='dispatch_contacts') || section==='dispatch_tasks' && ['dispatch_tasks','maintenance_issues'].includes(c),'The offline author cannot change this section.',403);
+    if(c==='imports' && change.record_id==='delivery:removed-essentials-images' || c==='product_images' && change.after===null)requireValue(user.is_admin,'Only an administrator can remove Essentials images.',403);
     if(['maintenance_units','maintenance_issues'].includes(c) && (change.after===null || (change.before?.deleted_at || null)!==(change.after?.deleted_at || null) || (change.before?.deleted_by || null)!==(change.after?.deleted_by || null)))requireValue(user.is_admin,'Only an administrator can delete or restore units.',403);
     if(!user.is_admin && section==='dispatch_tasks' && c==='maintenance_issues')requireValue(assignedToDispatch(state,change.after || change.before),'This issue is no longer assigned to Dispatch.',409);
 }
@@ -58,7 +60,7 @@ export async function applyChanges(store,files,input,owner){
     const hash=version(input),seen=new Set();
     for(const change of input.changes){requireValue(writable.includes(change.collection) && typeof change.record_id==='string' && change.record_id.length<=200 && (change.collection!=='imports' || change.record_id.startsWith('delivery:')) && !seen.has(identity(change)),'Invalid or duplicate offline record.');seen.add(identity(change));for(const value of [change.before,change.after]){requireValue(value==null || typeof value==='object' && !Array.isArray(value) && !('content' in value),'Invalid offline record contents.');if(value && numeric.has(change.collection))requireValue(Number.isSafeInteger(value.id) && value.id>0 && String(value.id)===change.record_id,'Invalid offline numeric identity.');}
         if(['maintenance_attachments','maintenance_unit_photos','product_images'].includes(change.collection) && change.after){const row=change.after;requireValue(/^[a-f0-9]{64}$/.test(row.digest) && row.blob_key==='files/'+row.digest,'Invalid offline file reference.');const content=await files.get(row.blob_key);requireValue(content && createHash('sha256').update(content).digest('hex')===row.digest,'An offline attachment has not finished uploading.',409);}}
-    return store.write('offline-sync',state=>{
+    const outcome=await store.write('offline-sync',state=>{
         const receipt=state.get('imports','offline-sync:'+input.id);if(receipt){requireValue(receipt.hash===hash,'This sync identifier was already used.',409);return receipt.result;}
         const conflicts=[],mapping={},skip=new Set(),replaceDuplicate=new Set();
         for(const change of input.changes){permitted(state,change,owner);const current=state.get(change.collection,change.record_id) ?? null;
@@ -82,4 +84,6 @@ export async function applyChanges(store,files,input,owner){
         validate(state);
         const result={saved:true,changes:input.changes.length,mapping};state.set('imports','offline-sync:'+input.id,{id:input.id,hash,result,created_at:now()});return result;
     });
+    if(outcome.saved){const receipt=await store.read(['imports'],state=>state.get('imports','delivery:removed-essentials-images'));if(receipt?.keys)await removeUnusedProductImages(store,files,receipt.keys);}
+    return outcome;
 }

@@ -22,7 +22,6 @@ from openpyxl.utils.cell import range_boundaries
 
 import maintenance
 import mobile_phones
-import essentials
 import travel
 import route_planner
 import dispatch_tasks
@@ -322,7 +321,7 @@ def duplicate_deliveries(db,items):
     for delivery,name,model,colour,qty in db.execute('SELECT l.delivery,p.name,p.model,p.colour,l.qty FROM delivery_lines l JOIN products p ON p.id=l.product'):
         groups.setdefault(delivery,[]).append((name,model,colour,qty))
     matching={ident for ident,rows in groups.items() if signature(rows)==incoming}
-    return [dict(id=ident,arrival=arrival,boxes=boxes) for ident,arrival,boxes in db.execute('SELECT id,arrival,boxes FROM deliveries ORDER BY arrival DESC,id DESC') if ident in matching]
+    return [dict(id=ident,arrival=arrival,boxes=boxes) for ident,arrival,boxes in db.execute("SELECT id,arrival,boxes FROM deliveries WHERE status<>'deleted' ORDER BY arrival DESC,id DESC") if ident in matching]
 
 
 def delivery_box_numbers(db, delivery):
@@ -441,15 +440,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path=='/api/mobile-phones':
             self.json(200,mobile_phones.read(self.server.database));return
-        if url.path=='/api/essentials':
-            self.json(200,{'products':essentials.catalogue(self.server.database,normalize_model)})
-            return
-        product_image=re.fullmatch(r'/api/essentials/([a-f0-9]{64})/image',url.path)
-        if product_image:
-            image=essentials.read_image(self.server.database,product_image[1])
-            if image:self.serve_maintenance_attachment(image,True)
-            else:self.json(404,{'error':'Product image not found.'})
-            return
+        if url.path.startswith('/api/essentials'):
+            self.json(404,{'error':'Essential items has been removed.'});return
         if url.path in ('/api/dispatch','/api/dispatch/summary'):
             self.json(200,dispatch_tasks.summary(self.server.database) if url.path.endswith('/summary') else dispatch_tasks.read(self.server.database))
             return
@@ -483,10 +475,6 @@ class Handler(BaseHTTPRequestHandler):
         assets = {"/mobile-names.js": ("mobile-names.js", "text/javascript"),"/mobile-phones": ("mobile-phones.html", "text/html"), "/mobile-phones.html": ("mobile-phones.html", "text/html"), "/mobile-phones.js": ("mobile-phones.js", "text/javascript"), "/mobile-core.js": ("mobile-core.js", "text/javascript"), "/mobile-phones.css": ("mobile-phones.css", "text/css"),"/maintenance": ("maintenance.html", "text/html"), "/maintenance.js": ("maintenance.js", "text/javascript"), "/maintenance.css": ("maintenance.css", "text/css"), "/delivery": ("delivery.html", "text/html"), "/delivery.js": ("delivery.js", "text/javascript"), "/report.js": ("report.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                   "/unit-admin.js": ("unit-admin.js", "text/javascript"),
                   "/style.css": ("style.css", "text/css"),
-                  "/essentials": ("essentials.html", "text/html"),
-                  "/essentials.html": ("essentials.html", "text/html"),
-                  "/essentials.js": ("essentials.js", "text/javascript"),
-                  "/essentials.css": ("essentials.css", "text/css"),
                   "/stock-template.js": ("stock-template.js", "text/javascript"),
                   "/date-range.js": ("date-range.js", "text/javascript"),
                   "/multi-filter.js": ("multi-filter.js", "text/javascript"),
@@ -544,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
                 yearly_boxes=db.execute("SELECT COALESCE(SUM(boxes),0) FROM deliveries WHERE status='arrived' AND substr(arrival,1,4)=?",(year,)).fetchone()[0]
                 yearly_units=db.execute("SELECT COALESCE(SUM(i.qty),0) FROM delivery_lines i JOIN deliveries d ON d.id=i.delivery WHERE d.status='arrived' AND substr(d.arrival,1,4)=?",(year,)).fetchone()[0]
                 deliveries = []
-                for row in db.execute("SELECT * FROM deliveries ORDER BY arrival DESC, id DESC"):
+                for row in db.execute("SELECT * FROM deliveries WHERE status<>'deleted' ORDER BY arrival DESC, id DESC"):
                     deliveries.append(dict(row) | {"box_numbers": delivery_box_numbers(db, row["id"]),
                         "box_count": delivery_box_count(db, row["id"], row["boxes"])})
             self.json(200, {"deliveries": deliveries, "backup_path": str(BACKUPS), "monthly_arrived_units": monthly_units, "monthly_stock_value":monthly_value,"yearly_stock_value":yearly_value, "yearly_arrived_deliveries":yearly_deliveries,"yearly_arrived_boxes":yearly_boxes,"yearly_arrived_units":yearly_units})
@@ -572,7 +560,7 @@ class Handler(BaseHTTPRequestHandler):
                            p.name, p.model, p.colour, i.qty, i.box_number, i.barcode, i.details
                     FROM delivery_lines i JOIN deliveries d ON d.id = i.delivery
                     JOIN products p ON p.id = i.product
-                    WHERE instr(p.name_key, ?) > 0 AND instr(p.colour_key, ?) > 0
+                    WHERE d.status<>'deleted' AND instr(p.name_key, ?) > 0 AND instr(p.colour_key, ?) > 0
                     ORDER BY d.arrival DESC, d.id DESC, p.name_key, p.model_key, p.colour_key, i.rowid
                 """, terms).fetchall()
                 delivery_counts = {
@@ -646,7 +634,7 @@ class Handler(BaseHTTPRequestHandler):
             with sqlite3.connect(self.server.database) as db:
                 db.execute("BEGIN IMMEDIATE")
                 previous = db.execute(
-                    "SELECT status FROM deliveries WHERE id=? AND arrival=? AND boxes=?",
+                    "SELECT status FROM deliveries WHERE status<>'deleted' AND id=? AND arrival=? AND boxes=?",
                     (delivery_id, previous_arrival, previous_boxes),
                 ).fetchone()
                 if previous is None:
@@ -692,7 +680,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.json(409, {"error": "Only the latest change for a delivery can be undone. Refresh the activity log."})
                     return
                 delivery = activity["delivery"]
-                if activity["kind"] == "status":
+                if activity["kind"] == "delete":
+                    db.execute("UPDATE deliveries SET status=?,revision=revision+1 WHERE id=?",(activity['old_status'],delivery))
+                elif activity["kind"] == "status":
                     db.execute("UPDATE deliveries SET arrival=?, status=? WHERE id=?",
                                (activity["old_arrival"], activity["old_status"], delivery))
                 elif activity["kind"] == "edit":
@@ -738,7 +728,7 @@ class Handler(BaseHTTPRequestHandler):
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN IMMEDIATE")
                 previous = db.execute("SELECT * FROM deliveries WHERE id=?", (delivery_id,)).fetchone()
-                if previous is None or previous["status"] == "arrived" or (
+                if previous is None or previous["status"] in ("arrived", "deleted") or (
                     previous["status"], previous["arrival"]
                 ) != (values.get("previous_status"), values.get("previous_arrival")):
                     self.json(409, {"error": "This delivery has changed. Close this window and refresh the schedule."})
@@ -1008,17 +998,8 @@ class Handler(BaseHTTPRequestHandler):
             except sqlite3.Error:
                 self.json(503,{'error':'Could not save this task. Try again.'})
             return
-        product_image=re.fullmatch(r'/api/essentials/([a-f0-9]{64})/image',url.path)
-        if product_image:
-            try:
-                length=int(self.headers.get('Content-Length','0'))
-                if not 0<length<=10*1024*1024:raise ValueError('Choose an image up to 10 MB.')
-                options=parse_qs(url.query)
-                saved=essentials.save_image(self.server.database,product_image[1],options.get('name',[''])[0],self.rfile.read(length),int(options.get('revision',[''])[0]),normalize_model)
-                self.json(200 if saved else 409,{'saved':True} if saved else {'error':'This product image changed. Refresh before replacing it.'})
-            except ValueError as error:self.json(400,{'error':str(error)})
-            except sqlite3.Error:self.json(503,{'error':'Could not save the product image.'})
-            return
+        if url.path.startswith('/api/essentials'):
+            self.json(404,{'error':'Essential items has been removed.'});return
         if re.fullmatch(r'/api/mobile-phones(?:/catalog|/clear|/\d{15}(?:/remove)?)?',url.path):
             try:
                 length=int(self.headers.get('Content-Length','0'))
@@ -1088,6 +1069,24 @@ class Handler(BaseHTTPRequestHandler):
         if undo:
             self.undo_activity(int(undo[1]))
             return
+        removal=re.fullmatch(r'/api/deliveries/(\d+)/delete',url.path)
+        if removal:
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if not 0<length<=4096:raise ValueError('Invalid delivery request.')
+                values=json.loads(self.rfile.read(length))
+                if not isinstance(values,dict):raise ValueError('Invalid delivery request.')
+                ident=int(removal[1])
+                with closing(sqlite3.connect(self.server.database)) as db,db:
+                    db.row_factory=sqlite3.Row;db.execute('BEGIN IMMEDIATE');row=db.execute('SELECT * FROM deliveries WHERE id=?',(ident,)).fetchone()
+                    if not row or row['status']=='deleted' or type(values.get('revision')) is not int or values['revision']!=row['revision'] or values.get('previous_arrival')!=row['arrival'] or str(values.get('previous_boxes'))!=str(row['boxes']) or values.get('previous_status')!=row['status']:
+                        self.json(409,{'error':'This delivery changed. Refresh before deleting.'});return
+                    db.execute("INSERT INTO delivery_activity(delivery,kind,old_status,new_status) VALUES(?,'delete',?,'deleted')",(ident,row['status']))
+                    db.execute("UPDATE deliveries SET status='deleted',revision=revision+1 WHERE id=?",(ident,))
+                self.json(200,{'saved':True})
+            except ValueError as error:self.json(400,{'error':str(error)})
+            except sqlite3.Error:self.json(503,{'error':'Could not delete this delivery.'})
+            return
         status_change = re.fullmatch(r"/api/deliveries/(\d+)/status", url.path)
         if status_change:
             self.change_delivery_status(int(status_change[1]))
@@ -1135,7 +1134,7 @@ class Handler(BaseHTTPRequestHandler):
                     delivery = int(replacement[1])
                     revision = int(options.get("revision", ["-1"])[0])
                     updated = db.execute(
-                        "UPDATE deliveries SET revision=revision+1 WHERE id=? AND revision=?",
+                        "UPDATE deliveries SET revision=revision+1 WHERE status<>'deleted' AND id=? AND revision=?",
                         (delivery, revision),
                     ).rowcount
                     if not updated:
@@ -1238,7 +1237,6 @@ def main():
             CREATE INDEX IF NOT EXISTS delivery_activity_snapshot ON delivery_activity_lines(activity);
         """)
         maintenance.initialize(db)
-        essentials.initialize(db)
         mobile_phones.initialize(db)
         account_access.initialize(db)
         db.commit()  # Finish contact seeding before the delivery migration transaction.

@@ -1,6 +1,6 @@
 import {getDatabase} from '@netlify/database';
 import {getStore} from '@netlify/blobs';
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AppError,clone,now} from './core.mjs';
 
@@ -49,5 +49,6 @@ export class Files {
     constructor(localDirectory=process.env.DELIVERY_TEST_FILES){this.localDirectory=localDirectory;}
     store(){return getStore({name:'delivery-files',consistency:'strong'});}
     async set(key,content){if(this.localDirectory){await mkdir(this.localDirectory,{recursive:true});await writeFile(join(this.localDirectory,encodeURIComponent(key)),content);}else await this.store().set(key,content);}
+    async remove(key){if(this.localDirectory){try{await unlink(join(this.localDirectory,encodeURIComponent(key)));}catch(error){if(error.code!=='ENOENT')throw error;}}else await this.store().delete(key);}
     async get(key){if(this.localDirectory){try{return await readFile(join(this.localDirectory,encodeURIComponent(key)));}catch(error){if(error.code==='ENOENT')return null;throw error;}}const value=await this.store().get(key,{type:'arrayBuffer'});return value===null?null:Buffer.from(value);}
 }

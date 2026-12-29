@@ -32,7 +32,7 @@ const costHeaders=['wholesale price','wholesale_price','wholesale cost','wholesa
 function detailCost(details){for(const name of costHeaders){const entry=Object.entries(details).find(([k])=>key(k)===name);if(entry)try{const amount=moneyPence(label(entry[1]).replace(/^£\s*|^GBP\s*/i,'').replace(/,/g,''));if(amount!=null)return amount;}catch{}}return null;}
 export function stockValue(lines){let total=0,missing=0;for(const line of lines){const details=parseJSON(line.details,{}),unit=line.wholesale_unit_price_pence ?? details.__wholesale_unit_pence ?? detailCost(details);const value=line.wholesale_value_pence ?? (unit!=null?unit*line.qty:null);if(!Number.isSafeInteger(value) || value<0){missing++;continue;}total+=value;}return {value_pence:missing || !Number.isSafeInteger(total)?null:total,known_value_pence:total,unpriced_lines:missing};}
 export function deliveryList(state){
-    const deliveries=state.rows('deliveries').sort((a,b)=>b.arrival.localeCompare(a.arrival) || b.id-a.id).map(delivery=>deliverySummary(state,delivery));
+    const deliveries=state.rows('deliveries').filter(row=>row.status!=='deleted').sort((a,b)=>b.arrival.localeCompare(a.arrival) || b.id-a.id).map(delivery=>deliverySummary(state,delivery));
     const month=today().slice(0,7),arrived=new Set(deliveries.filter(row=>row.status==='arrived' && row.arrival.slice(0,7)===month).map(row=>row.id));
     const year=today().slice(0,4),yearly=deliveries.filter(row=>row.status==='arrived' && row.arrival.slice(0,4)===year),yearlyIds=new Set(yearly.map(row=>row.id));
     return {deliveries,monthly_stock_value:stockValue(state.rows('delivery_lines').filter(line=>arrived.has(line.delivery))),yearly_stock_value:stockValue(state.rows('delivery_lines').filter(line=>yearlyIds.has(line.delivery))),yearly_arrived_deliveries:yearly.length,yearly_arrived_boxes:yearly.reduce((sum,row)=>sum+row.boxes,0),yearly_arrived_units:state.rows('delivery_lines').filter(line=>yearlyIds.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),monthly_arrived_units:state.rows('delivery_lines').filter(line=>arrived.has(line.delivery)).reduce((sum,line)=>sum+line.qty,0),backup_path:'Netlify Blobs / delivery-files / backups'};
@@ -52,7 +52,7 @@ export function groupedHistory(rows){
     }).sort((a,b)=>ascending(a.model,b.model));
 }
 export function history(state,query){
-    const products=new Map(state.rows('products').map(row=>[row.id,row])),deliveries=new Map(state.rows('deliveries').map(row=>[row.id,row]));
+    const products=new Map(state.rows('products').map(row=>[row.id,row])),deliveries=new Map(state.rows('deliveries').filter(row=>row.status!=='deleted').map(row=>[row.id,row]));
     const start=validDate(query.get('date_from') || ''),end=validDate(query.get('date_to') || '');requireValue(!start || !end || start<=end,'Choose valid arrival dates with From on or before To.');
     let rows=state.rows('delivery_lines').map(line=>{
         const product=products.get(line.product),delivery=deliveries.get(line.delivery);if(!product || !delivery)return null;
@@ -70,7 +70,7 @@ export function history(state,query){
 }
 function activity(state,delivery,kind,values={}){return state.insert('delivery_activity',{delivery,kind,created_at:now(),undone_at:null,old_arrival:null,new_arrival:null,old_boxes:null,new_boxes:null,old_qty:null,new_qty:null,old_status:null,new_status:null,...values});}
 export function editDelivery(state,id,values){
-    const row=state.get('deliveries',id);requireValue(row && row.arrival===values.previous_arrival && row.boxes===Number(values.previous_boxes),'This delivery has changed. Reload it before editing.',409);
+    const row=state.get('deliveries',id);requireValue(row && row.status!=='deleted' && row.arrival===values.previous_arrival && row.boxes===Number(values.previous_boxes),'This delivery has changed. Reload it before editing.',409);
     const arrival=validDate(values.arrival,true),boxes=positiveInt(values.boxes,'Delivery boxes'),status=arrival!==row.arrival && arrival>today()?'expected':row.status;
     if(arrival!==row.arrival || boxes!==row.boxes){activity(state,id,'edit',{old_arrival:row.arrival,old_boxes:row.boxes,old_status:row.status,new_arrival:arrival,new_boxes:boxes,new_status:status});Object.assign(row,{arrival,boxes,status});}
     return {arrival,boxes,status,box_count:deliverySummary(state,row).box_count};
@@ -78,15 +78,15 @@ export function editDelivery(state,id,values){
 export function changeDeliveryStatus(state,id,values){
     const row=state.get('deliveries',id),arrival=validDate(values.arrival,true),status=values.status;
     requireValue(['arrived','delayed'].includes(status) && (status==='delayed'?arrival>today():arrival<=today()),'Choose a valid date. Delayed deliveries need a future expected date.');
-    requireValue(row && row.status!=='arrived' && row.status===values.previous_status && row.arrival===values.previous_arrival,'This delivery has changed. Refresh the schedule.',409);
+    requireValue(row && row.status!=='deleted' && row.status!=='arrived' && row.status===values.previous_status && row.arrival===values.previous_arrival,'This delivery has changed. Refresh the schedule.',409);
     activity(state,id,'status',{old_arrival:row.arrival,new_arrival:arrival,old_status:row.status,new_status:status});Object.assign(row,{arrival,status});return {arrival,status};
 }
 function contentSignature(items){const totals=new Map();for(const item of items){const identity=JSON.stringify([key(item.name),key(normalizeModel(item.model)),key(item.colour)]);totals.set(identity,(totals.get(identity) || 0)+item.qty);}return JSON.stringify([...totals].sort(([a],[b])=>a<b?-1:a>b?1:0));}
-export function duplicateDeliveries(state,items){const signature=contentSignature(items),products=new Map(state.rows('products').map(row=>[row.id,row])),groups=new Map();for(const line of state.rows('delivery_lines')){const product=products.get(line.product);if(!product)continue;if(!groups.has(line.delivery))groups.set(line.delivery,[]);groups.get(line.delivery).push({...product,qty:line.qty});}return state.rows('deliveries').filter(row=>groups.has(row.id) && contentSignature(groups.get(row.id))===signature).map(({id,arrival,boxes})=>({id,arrival,boxes})).sort((a,b)=>b.arrival.localeCompare(a.arrival) || b.id-a.id);}
+export function duplicateDeliveries(state,items){const signature=contentSignature(items),products=new Map(state.rows('products').map(row=>[row.id,row])),groups=new Map();for(const line of state.rows('delivery_lines')){const product=products.get(line.product);if(!product)continue;if(!groups.has(line.delivery))groups.set(line.delivery,[]);groups.get(line.delivery).push({...product,qty:line.qty});}return state.rows('deliveries').filter(row=>row.status!=='deleted' && groups.has(row.id) && contentSignature(groups.get(row.id))===signature).map(({id,arrival,boxes})=>({id,arrival,boxes})).sort((a,b)=>b.arrival.localeCompare(a.arrival) || b.id-a.id);}
 export function saveDelivery(state,items,query,replaceId=null){
     if(replaceId==null){validDate(query.get('arrival'),true);positiveInt(query.get('boxes'),'Boxes');const matches=duplicateDeliveries(state,items);if(matches.length && query.get('allow_duplicate')!=='1')return {duplicate:true,matches};}
     let delivery;
-    if(replaceId!=null){delivery=state.get('deliveries',replaceId);checkRevision(delivery,Number(query.get('revision')));
+    if(replaceId!=null){delivery=state.get('deliveries',replaceId);checkRevision(delivery,Number(query.get('revision')));requireValue(delivery.status!=='deleted','Restore this delivery before replacing its spreadsheet.',409);
         const old=state.rows('delivery_lines').filter(line=>line.delivery===replaceId),record=activity(state,replaceId,'replace',{old_qty:old.reduce((sum,line)=>sum+line.qty,0),new_qty:items.reduce((sum,item)=>sum+item.qty,0)});
         for(const line of old){state.insert('delivery_activity_lines',{...clone(line),activity:record.id},state.next('delivery_activity_lines'));state.remove('delivery_lines',line.id);}
         delivery.revision++;
@@ -104,8 +104,11 @@ export function undoActivity(state,id){
     const row=activities(state).activity.find(row=>row.id===id);requireValue(row?.can_undo,'Only the latest change for a delivery can be undone.',409);
     const delivery=state.get('deliveries',row.delivery);requireValue(delivery,'Delivery not found.',404);
     if(row.kind==='replace'){for(const line of state.rows('delivery_lines'))if(line.delivery===delivery.id)state.remove('delivery_lines',line.id);for(const line of state.rows('delivery_activity_lines').filter(line=>line.activity===id)){const {id:oldId,activity,...data}=line;state.insert('delivery_lines',{...data,delivery:delivery.id});}delivery.revision++;}
+    else if(row.kind==='delete'){delivery.status=row.old_status;delivery.revision++;}
     else {delivery.arrival=row.old_arrival;delivery.status=row.old_status ?? delivery.status;if(row.kind==='edit')delivery.boxes=row.old_boxes;}
     state.get('delivery_activity',id).undone_at=now();return {delivery:deliverySummary(state,delivery),kind:row.kind};
 }
 
 export function recoverWholesale(state,id,items){const products=new Map(state.rows('products').map(row=>[row.id,row])),lines=state.rows('delivery_lines').filter(line=>line.delivery===id),current=lines.map(line=>({...products.get(line.product),qty:line.qty}));requireValue(state.get('deliveries',id) && contentSignature(current)===contentSignature(items),'The saved workbook does not match this delivery. Prices were not changed.',409);const bucketKey=item=>JSON.stringify([key(item.name),key(normalizeModel(item.model)),key(item.colour),String(item.box_number || ''),String(item.barcode || ''),Object.entries(parseJSON(item.details,{})).filter(([k])=>k!=='__wholesale_unit_pence' && !costHeaders.includes(key(k))).sort(([a],[b])=>a.localeCompare(b))]);const buckets=new Map();for(const item of items){const k=bucketKey(item);if(!buckets.has(k))buckets.set(k,{qty:0,value:0,missing:false});const b=buckets.get(k);b.qty+=item.qty;if(item.wholesale_unit_price_pence==null)b.missing=true;else b.value+=item.qty*item.wholesale_unit_price_pence;}const counts=new Map();for(const line of lines){const k=bucketKey({...products.get(line.product),...line});counts.set(k,(counts.get(k)||0)+1);}let recovered=0;for(const line of lines){if(line.wholesale_unit_price_pence!=null || line.wholesale_value_pence!=null || parseJSON(line.details,{}).__wholesale_unit_pence!=null)continue;const k=bucketKey({...products.get(line.product),...line}),b=buckets.get(k);if(b && !b.missing && b.qty===line.qty && counts.get(k)===1 && Number.isSafeInteger(b.value)){line.wholesale_value_pence=b.value;recovered++;}}return {saved:true,recovered_lines:recovered,unpriced_lines:stockValue(lines).unpriced_lines};}
+
+export function deleteDelivery(state,id,values){const row=state.get('deliveries',id);checkRevision(row,values.revision);requireValue(row.status!=='deleted' && row.arrival===values.previous_arrival && row.boxes===Number(values.previous_boxes) && row.status===values.previous_status,'This delivery changed. Refresh before deleting.',409);activity(state,id,'delete',{old_status:row.status,new_status:'deleted'});row.status='deleted';row.revision++;return {saved:true};}

@@ -210,3 +210,5 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 .tag-early-shipment {background:#ebe8fa;color:#57458a;border:1px solid #d9d1f0;}
 
 .summary-value-note {display:block;font-size:.65rem;color:#806238;line-height:1.4;margin-top:.25rem;}
+
+.delete-delivery {float:right;color:#a13333!important;border-color:#e3bcbc!important;background:#fff7f6!important;}

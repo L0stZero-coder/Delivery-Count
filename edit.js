@@ -45,6 +45,7 @@ function updateBoxList(list, boxNumbers) {
 }
 
 function describeActivity(entry) {
+    if(entry.kind==='delete')return 'Delivery deleted · use Undo to restore its products and quantities.';
     if (entry.kind === 'status') {
         return 'Status ' + entry.old_status + ' → ' + entry.new_status
             + ' · Date ' + rangeDisplay(entry.old_arrival) + ' → ' + rangeDisplay(entry.new_arrival);
@@ -76,13 +77,13 @@ async function loadActivity() {
         const { activity } = await Api.read(response);
         if (request.signal.aborted) return;
         const fragment = document.createDocumentFragment();
-        for (const entry of activity) {
+        for (const entry of activity.sort((a,b)=>a.delivery-b.delivery || b.id-a.id)) {
             const item = document.createElement('li');
             const title = document.createElement('strong');
             const link = document.createElement('a');
             link.href = '/delivery?id=' + entry.delivery;
             link.textContent = 'Delivery #' + entry.delivery;
-            title.append(link);if(delivery.early_shipment){const tag=document.createElement('span');tag.className='delivery-tag tag-early-shipment';tag.textContent='Early shipment';title.append(' ',tag);}
+            title.append(link);
             const summary = document.createElement('p');
             summary.textContent = describeActivity(entry);
             const time = document.createElement('time');
@@ -122,6 +123,7 @@ async function undoActivity(entry, button) {
         });
         const result = await Api.read(response);
         if (!response.ok) throw new Error(result.error);
+        if(result.kind==='delete'){location.reload();return;}
         const current = deliveryCards.find(({ delivery }) => delivery.id === result.delivery.id);
         if (current) {
             Object.assign(current.delivery, result.delivery);
@@ -153,7 +155,7 @@ async function loadDeliveries() {
             document.getElementById("backup-path").textContent = backup_path;
             document.getElementById("backup-location").hidden = false;
         }
-        for (const delivery of deliveries) {
+        for (const delivery of deliveries.sort((a,b)=>a.id-b.id)) {
             const card = document.createElement('section');
             card.className = 'card';
             const title = document.createElement('h2');
@@ -276,6 +278,8 @@ async function loadDeliveries() {
                     replace.disabled = fileInput.disabled = false;
                 }
             });
+            const remove=document.createElement('button');remove.type='button';remove.textContent='Delete delivery';remove.className='secondary delete-delivery';remove.onclick=async()=>{if(remove.disabled || !confirm('Delete delivery #'+delivery.id+'? It will be removed from history, schedules and totals. You can restore it with Undo in the activity log.'))return;remove.disabled=true;try{await Api.read(await Api.fetch('/api/deliveries/'+delivery.id+'/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:delivery.revision,previous_arrival:delivery.arrival,previous_boxes:delivery.boxes,previous_status:delivery.status})}));card.remove();const index=deliveryCards.findIndex(item=>item.delivery.id===delivery.id);if(index>=0)deliveryCards.splice(index,1);filterDeliveries();await loadActivity();}catch(error){message.className='error';message.textContent=error.message;remove.disabled=false;}};
+            card.append(remove);
             card.append(title, boxList, boxSummary, form, message, explanation, replacementForm, replacementMessage);
             deliveryCards.push({ delivery, card, arrival, boxes, boxList, boxSummary });
             container.append(card);

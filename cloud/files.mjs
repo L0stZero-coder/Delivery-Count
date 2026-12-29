@@ -22,3 +22,5 @@ export function fileResponse(file,content,request,preview){
     if(inline){headers['Accept-Ranges']='bytes';if(range){const match=/^bytes=(\d*)-(\d*)$/.exec(range);if(match && (match[1] || match[2])){if(match[1]){start=Number(match[1]);end=match[2]?Math.min(Number(match[2]),size-1):size-1;}else start=Math.max(0,size-Number(match[2]));if(start>=size || end<start)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+size}});partial=true;}}}
     if(partial)headers['Content-Range']='bytes '+start+'-'+end+'/'+size;headers['Content-Length']=String(end-start+1);return new Response(content.subarray(start,end+1),{status:partial?206:200,headers});
 }
+
+export async function removeUnusedProductImages(store,files,keys){const referenced=await store.read(['product_images','maintenance_attachments','maintenance_unit_photos'],state=>new Set(['product_images','maintenance_attachments','maintenance_unit_photos'].flatMap(name=>state.rows(name).map(row=>row.blob_key))));for(const key of keys)if(/^files\/[a-f0-9]{64}$/.test(key) && !referenced.has(key))await files.remove(key);}

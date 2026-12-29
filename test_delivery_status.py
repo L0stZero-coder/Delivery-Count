@@ -108,6 +108,17 @@ class DeliveryStatusTests(unittest.TestCase):
                 undone = request(f"/api/activity/{activity['id']}/undo", {})[1]['delivery']
                 self.assertEqual((undone['status'], undone['arrival']), ('delayed', future))
 
+                current = next(d for d in request('/api/deliveries')[1]['deliveries'] if d['id'] == 2)
+                deletion = dict(revision=current['revision'], previous_arrival=current['arrival'], previous_boxes=current['boxes'], previous_status=current['status'])
+                self.assertEqual(request('/api/deliveries/2/delete', deletion)[0], 200)
+                self.assertEqual(request('/api/history')[1]['rows'], [])
+                self.assertNotIn(2, [d['id'] for d in request('/api/deliveries')[1]['deliveries']])
+                self.assertEqual(request('/api/deliveries/2/delete', deletion)[0], 409)
+                activity = request('/api/activity')[1]['activity'][0]
+                self.assertEqual(activity['kind'], 'delete')
+                self.assertEqual(request(f"/api/activity/{activity['id']}/undo", {})[0], 200)
+                self.assertEqual(request('/api/history')[1]['rows'][0]['qty'], 50)
+
                 edit.update(boxes=69, previous_arrival=today, previous_boxes=69)
                 self.assertEqual(request('/api/deliveries/1/edit', edit)[1]['status'], 'expected')
             finally:

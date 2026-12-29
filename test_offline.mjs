@@ -79,3 +79,20 @@ test('real offline service permits cached sign-in and edits, then synchronises t
         await app.reconcile(true);assert.equal(await store.read(['maintenance_issues'],s=>s.rows('maintenance_issues').length),1);
     }finally{app?.close();await new Promise(resolve=>server.close(resolve));await rm(directory,{recursive:true,force:true});}
 });
+
+
+test('Essentials image removal sync deletes cloud files after removing metadata and preserves business records',async()=>{
+ const key='files/'+'a'.repeat(64),image={collection:'product_images',record_id:'old',data:{blob_key:key}},delivery=row('deliveries',1,{arrival:today(),status:'arrived',boxes:1,revision:0});
+ const base=[image,delivery],current=[delivery,{collection:'imports',record_id:'delivery:removed-essentials-images',data:{id:'delivery:removed-essentials-images',keys:[key],count:1}}],removed=[];
+ const actors=Object.fromEntries([...base,...current].map(r=>[r.collection+':'+r.record_id,{username:'admin',section:'delivery_tracker'}]));
+ const input={format:'delivery-offline-changes-v1',id:randomUUID(),changes:changes(base,current,actors)},cloud=new MemoryStore(base);
+ const files={async get(){return null;},async remove(key){removed.push(key);}};
+ assert.equal((await applyChanges(cloud,files,input,'admin')).saved,true);
+ assert.deepEqual(removed,[key]);assert.equal(await cloud.read(['product_images'],s=>s.rows('product_images').length),0);
+ assert.equal(await cloud.read(['deliveries'],s=>s.rows('deliveries').length),1);
+ assert.equal((await applyChanges(cloud,files,input,'admin')).saved,true);
+ const staff=new MemoryStore([...base,row('accounts',2,{username:'staff',active:true,permissions:{delivery_tracker:'edit'}})]);
+ for(const change of input.changes)change.actor.username='staff';
+ await assert.rejects(applyChanges(staff,files,{...input,id:randomUUID()},'admin'),/administrator/);
+ assert.equal(await staff.read(['product_images'],s=>s.rows('product_images').length),1);
+});
