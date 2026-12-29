@@ -33,6 +33,14 @@ class BoxCountingTests(unittest.TestCase):
         self.assertEqual(count_boxes(["KE1-5"], 8)["difference"], -3)
         self.assertEqual(count_boxes(["KE1-5"], 5)["difference"], 0)
 
+    def test_history_orders_arrivals_before_models(self):
+        base = dict(status="arrived", id=1, product_id=1, boxes=1, name="Case", colour="Black", barcode="", details="{}", qty=1, box_number="A1")
+        rows = [dict(base, arrival="2026-05-09", model="iPhone 2"),
+                dict(base, id=2, arrival="2026-12-22", model="iPhone 13"),
+                dict(base, id=3, arrival="2026-12-22", model="iPhone 11"),
+                dict(base, id=4, arrival="2026-08-26", model="iPhone 3")]
+        self.assertEqual([row["id"] for row in grouped_history(rows)], [3, 2, 4, 1])
+
     def test_quantities_and_original_labels(self):
         base = dict(status="arrived", id=1, product_id=1, arrival="2026-11-14", boxes=6,
                     name="Holder", model="Y-H107", colour="Black", barcode="00123", details="{}")

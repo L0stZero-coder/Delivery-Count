@@ -49,7 +49,7 @@ export function groupedHistory(rows){
     return [...groups.values()].map(group=>{
         const {boxesMap,barcodes,detailMap,labels,...row}=group;
         return {...row,product_box_count:countBoxes(labels),box_quantities:[...boxesMap],box_number:[...boxesMap.keys()].join(', '),barcode:[...barcodes].join(', '),details:Object.fromEntries([...detailMap].map(([name,values])=>[name,[...values].join(', ')]))};
-    }).sort((a,b)=>ascending(a.model,b.model));
+    }).sort((a,b)=>b.arrival.localeCompare(a.arrival) || ascending(a.model,b.model));
 }
 export function history(state,query){
     const products=new Map(state.rows('products').map(row=>[row.id,row])),deliveries=new Map(state.rows('deliveries').filter(row=>row.status!=='deleted').map(row=>[row.id,row]));

@@ -294,7 +294,7 @@ def grouped_history(rows):
         for field in ("box_number", "barcode"):
             group[field] = ", ".join(group[field])
         group["details"] = {heading: ", ".join(values) for heading, values in group["details"].items()}
-    return sorted(groups.values(), key=model_sort_key)
+    return sorted(sorted(groups.values(), key=model_sort_key), key=lambda row: row["arrival"], reverse=True)
 
 
 def stock_value(db,period):
