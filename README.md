@@ -59,7 +59,7 @@ The public Netlify installation uses application-login access. A private Netlify
 
 ## Import format
 
-Place Product Name, Model (or Product Model), QTY and Colour in the first non-empty row of the worksheet named Sheet 1 or Sheet1. Column order and capitalisation can vary. Each item needs a name, model, colour and positive whole-number quantity. The app accepts .xlsx, .xls, .xl and .ods workbooks up to 50 MB and 50,000 rows.
+Place Product Name, Model (or Product Model), QTY and Colour in the first non-empty row of the worksheet named Sheet 1 or Sheet1. Column order and capitalisation can vary. Each item needs a name, model, colour and positive whole-number quantity. The app accepts .xlsx, .xls, .xl and .ods workbooks up to 100 MB and 50,000 rows.
 
 A .xl file must contain an Excel workbook in either .xlsx or .xls format.
 

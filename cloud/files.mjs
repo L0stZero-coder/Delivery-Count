@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {requireValue,now} from './core.mjs';
 export function inspectFile(content,name,imagesOnly=false){
-    requireValue(content.length>0 && content.length<=(imagesOnly?10:50)*1024*1024,imagesOnly?'Choose an image up to 10 MB.':'Choose a file up to 50 MB.');
+    requireValue(content.length>0 && content.length<=(imagesOnly?10:100)*1024*1024,imagesOnly?'Choose an image up to 10 MB.':'Choose a file up to 100 MB.');
     name=String(name || '').replace(/\\/g,'/').split('/').at(-1).trim();requireValue(name && name.length<=200 && !/[\x00-\x1f]/.test(name),'Choose a valid filename under 200 characters.');
     let mime;for(const [signature,type] of [[Buffer.from('%PDF-'),'application/pdf'],[Buffer.from([137,80,78,71,13,10,26,10]),'image/png'],[Buffer.from([255,216,255]),'image/jpeg'],[Buffer.from('GIF87a'),'image/gif'],[Buffer.from('GIF89a'),'image/gif']])if(content.subarray(0,signature.length).equals(signature))mime=type;
     if(content.subarray(0,4).toString()==='RIFF' && content.subarray(8,12).toString()==='WEBP')mime='image/webp';

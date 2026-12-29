@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from request_body import decode_chunked
 
-LIMIT = 50 * 1024 * 1024
+LIMIT = 100 * 1024 * 1024
 
 
 def configured_origin(root):
@@ -54,7 +54,7 @@ class CloudGateway:
                 raise ValueError()
         except ValueError:
             handler.close_connection = True
-            handler.json(413, {'error': 'Invalid upload size. Maximum file size is 50 MB.'})
+            handler.json(413, {'error': 'Invalid upload size. Maximum file size is 100 MB.'})
             return
         connection = None
         started = False

@@ -25,7 +25,7 @@ def decode_chunked(stream, limit):
                         body.seek(0)
                         return body,total
             if total+size>limit:
-                raise OverflowError('File is too large. Maximum file size is 50 MB.')
+                raise OverflowError('File is too large. Maximum file size is 100 MB.')
             remaining = size
             while remaining:
                 value = stream.read(min(65536,remaining))

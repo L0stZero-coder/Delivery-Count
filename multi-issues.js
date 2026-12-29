@@ -85,7 +85,7 @@
             if(!el('issue-description').value.replace(/^\s*\d+\.\s*/gm,'').trim()){el('issue-message').textContent='Enter an issue for Unit '+(index+1)+'.';el('issue-description').focus();return;}
             if(el('include-travel').checked && !travelQuote){el('issue-message').textContent='Complete or disable travel charges for Unit '+(index+1)+'.';return;}
             const parts=readPartRows();if(parts.some(part=>!part.name.trim() || part.unit_cost==='' || !Number.isInteger(part.quantity) || part.quantity<1)){el('issue-parts-shortcut').click();el('issue-message').textContent='Complete the parts and costs for Unit '+(index+1)+'.';return;}
-            const pending=[...el('issue-files').files,...el('invoice-files').files];if(pending.some(file=>!file.size || file.size>50*1024*1024)){el('issue-message').textContent='Unit '+(index+1)+': choose non-empty attachments up to 50 MB.';return;}
+            const pending=[...el('issue-files').files,...el('invoice-files').files];if(pending.some(file=>!file.size || file.size>100*1024*1024)){el('issue-message').textContent='Unit '+(index+1)+': choose non-empty attachments up to 100 MB.';return;}
             stash();
         }
         if(window.BatchJourney && !window.BatchJourney.valid())return;

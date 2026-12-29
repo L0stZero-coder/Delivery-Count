@@ -526,8 +526,8 @@ def save_unit(database, unit_id, values):
 
 
 def save_attachment(database, issue_id, name, kind, content):
-    if not content or len(content) > 50 * 1024 * 1024:
-        raise ValueError("Choose a file up to 50 MB.")
+    if not content or len(content) > 100 * 1024 * 1024:
+        raise ValueError("Choose a file up to 100 MB.")
     if kind not in ("photo", "document", "invoice", "completion"):
         raise ValueError("Choose an attachment category.")
     mime = None

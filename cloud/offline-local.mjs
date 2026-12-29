@@ -44,7 +44,7 @@ export async function startOffline({origin,directory,config,portFile,interval=60
     function soon(delay=1000,force=false){if(scheduled)return;scheduled=setTimeout(()=>{scheduled=null;reconcile(force);},delay);scheduled.unref?.();}
     const server=createServer(async(req,res)=>{
         let response;try{
-            const url=new URL(req.url,'http://127.0.0.1'),chunks=[];for await(const chunk of req){chunks.push(chunk);if(chunks.reduce((sum,item)=>sum+item.length,0)>51*1024*1024)throw new AppError('Upload too large.',413);}const body=Buffer.concat(chunks);
+            const url=new URL(req.url,'http://127.0.0.1'),chunks=[];for await(const chunk of req){chunks.push(chunk);if(chunks.reduce((sum,item)=>sum+item.length,0)>101*1024*1024)throw new AppError('Upload too large.',413);}const body=Buffer.concat(chunks);
             if(req.method!=='GET' && (req.headers['sec-fetch-site']==='cross-site' || req.headers.origin && req.headers.origin!=='http://'+req.headers.host))throw new AppError('Open this form on the local website before saving.',403);
             if(url.pathname.startsWith('/internal/')){
                 if(url.pathname==='/internal/status')response=json(200,status(false));

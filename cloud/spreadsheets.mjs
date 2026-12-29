@@ -13,7 +13,7 @@ export async function inspectArchive(buffer){
 }
 export async function readWorkbook(buffer,extension){
     requireValue(['.xlsx','.xls','.xl','.ods'].includes(extension),'Choose an .xlsx, .xls, .xl or .ods workbook.');
-    requireValue(buffer.length>0 && buffer.length<=50*1024*1024,'Choose a non-empty workbook up to 50 MB.');
+    requireValue(buffer.length>0 && buffer.length<=100*1024*1024,'Choose a non-empty workbook up to 100 MB.');
     if(buffer.length>=4)await inspectArchive(buffer);
     let workbook;try{workbook=XLSX.read(buffer,{type:'buffer',cellDates:false,cellNF:true,cellText:true,sheetRows:50002});}catch{throw Error('Could not read Sheet 1. Check this is a valid Excel workbook.');}
     const sheetName=workbook.SheetNames.find(name=>key(name).replace(/ /g,'')==='sheet1');requireValue(sheetName,'The workbook needs a worksheet named "Sheet 1" or "Sheet1".');

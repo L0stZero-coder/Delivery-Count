@@ -223,7 +223,7 @@ async function loadDeliveries() {
             const replacementForm = document.createElement('form');
             replacementForm.className = 'edit-form';
             const fileLabel = document.createElement('label');
-            fileLabel.textContent = 'Updated spreadsheet (up to 50 MB)';
+            fileLabel.textContent = 'Updated spreadsheet (up to 100 MB)';
             const fileInput = document.createElement('input');
             fileInput.type = 'file';
             fileInput.accept = '.xlsx,.xls,.xl,.ods';
@@ -241,9 +241,9 @@ async function loadDeliveries() {
                 const file = fileInput.files[0];
                 if (!file || replace.disabled) return;
                 replacementMessage.className = '';
-                if (!file.size || file.size > 50 * 1024 * 1024) {
+                if (!file.size || file.size > 100 * 1024 * 1024) {
                     replacementMessage.className = 'error';
-                    replacementMessage.textContent = 'Choose a non-empty workbook up to 50 MB.';
+                    replacementMessage.textContent = 'Choose a non-empty workbook up to 100 MB.';
                     return;
                 }
                 const query = new URLSearchParams({

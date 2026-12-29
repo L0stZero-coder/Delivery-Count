@@ -34,7 +34,7 @@ from backup import BACKUPS, start_backup_worker
 from box_counts import count_boxes
 
 ROOT = Path(__file__).resolve().parent
-LIMIT = 50 * 1024 * 1024
+LIMIT = 100 * 1024 * 1024
 HEADERS = ("product name", "product model", "qty", "colour")
 OPTIONAL_HEADERS = ("box number", "barcode")
 IGNORED_HEADERS = {"product image", "w price", "price", "retail price", "wholesale price"}
@@ -893,8 +893,8 @@ class Handler(BaseHTTPRequestHandler):
     def maintenance_attachment(self, issue_id, query):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 50 * 1024 * 1024:
-                raise ValueError("Choose a file up to 50 MB.")
+            if not 0 < length <= 100 * 1024 * 1024:
+                raise ValueError("Choose a file up to 100 MB.")
             options = parse_qs(query)
             maintenance.save_attachment(self.server.database, issue_id,
                 options.get("name", [""])[0], options.get("kind", ["document"])[0], self.rfile.read(length))
@@ -1091,7 +1091,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Choose an .xlsx, .xls, .xl or .ods workbook.")
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= LIMIT:
-                raise ValueError("Choose a non-empty workbook up to 50 MB.")
+                raise ValueError("Choose a non-empty workbook up to 100 MB.")
             data = self.rfile.read(length)
             if len(data) != length:
                 raise ValueError("The workbook upload was incomplete.")

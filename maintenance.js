@@ -449,8 +449,8 @@ el('issue-form').addEventListener('submit', async (event) => {
         return;
     }
     const pendingFiles = [...el('issue-files').files, ...el('invoice-files').files];
-    if (pendingFiles.some((file) => !file.size || file.size > 50 * 1024 * 1024)) {
-        el('issue-message').textContent = 'Choose non-empty files up to 50 MB each.';
+    if (pendingFiles.some((file) => !file.size || file.size > 100 * 1024 * 1024)) {
+        el('issue-message').textContent = 'Choose non-empty files up to 100 MB each.';
         return;
     }
     saving = true;
