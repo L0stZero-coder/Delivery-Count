@@ -7,6 +7,7 @@ import {gzipSync} from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {Service,json} from './service.mjs';
 import {BrowserTrackingAgent} from './browser-tracker.mjs';
+import {FedExSettings,FedExTracking} from './fedex-tracking.mjs';
 import {Authentication} from './auth.mjs';
 import {Records,Files} from './store.mjs';
 import {changes,writable,snapshotCollections} from './offline-sync.mjs';
@@ -24,9 +25,11 @@ export class OfflineStore {
     async accept(snapshot,changedIds=false){await this.persist({base:structuredClone(snapshot.records),rows:structuredClone(snapshot.records),actors:{},synced_at:snapshot.synced_at,batch_id:randomUUID(),epoch:changedIds?randomUUID():this.data.epoch || randomUUID(),resolutions:{}});}
 }
 
-export async function startOffline({origin,directory,config,portFile,interval=60000,trackingAgent}){
+export async function startOffline({origin,directory,config,portFile,interval=60000,trackingAgent,fedexSettings}){
     await mkdir(directory,{recursive:true});const store=await new OfflineStore(join(directory,'mirror.json')).load(),files=new Files(join(directory,'files')),auth=new Authentication({config}),service=new Service({local:true,store,files,auth});
-    const browserAgent=trackingAgent || new BrowserTrackingAgent();
+    const fedexConfig=fedexSettings || new FedExSettings(join(directory,'..','..','private-config','fedex-tracking.json'));
+    const fedex=new FedExTracking(fedexConfig);
+    const browserAgent=trackingAgent || new BrowserTrackingAgent({fedex});
     let mode='starting',lastError='',conflicts=[],syncing=false,active=0,lastPull=0,scheduled=null,failures=0,nextProbe=0,editingUntil=0;
     const status=admin=>({mode,ready:Boolean(store.data.synced_at),last_synced:store.data.synced_at,pending:store.pending().length,syncing,holding:store.frozen,epoch:store.data.epoch,error:lastError,conflicts:admin?conflicts:[],conflict_count:conflicts.length});
     const cookie=()=> 'delivery_session='+auth.session(config);
@@ -57,7 +60,19 @@ export async function startOffline({origin,directory,config,portFile,interval=60
                 const user=await auth.identity(config,req.headers.cookie,store);
                 if(!user)response=json(401,{error:'Sign in to use the tracking browser.',code:'LOGIN_REQUIRED'});
                 else if(!can(user,'delivery_tracker',req.method!=='GET'))response=json(403,{error:'You do not have permission to run tracking checks.'});
-                else if(req.method==='GET' && url.pathname==='/api/unit-tracker/browser-agent/status')response=json(200,{available:true,running:Boolean(browserAgent.running),message:'Checks run on this server PC. Tracking numbers and results are temporary.'});
+                else if(url.pathname==='/api/unit-tracker/browser-agent/fedex' || url.pathname==='/api/unit-tracker/browser-agent/fedex/test'){
+                    if(!user.is_admin)response=json(403,{error:'Administrator access required for FedEx settings.'});
+                    else if(req.method==='GET' && !url.pathname.endsWith('/test'))response=json(200,await fedexConfig.status());
+                    else if(req.method==='POST' && url.pathname.endsWith('/test'))response=json(200,await fedex.testConnection());
+                    else if(req.method==='POST'){
+                        if(body.length>4096)throw new AppError('FedEx settings are too large.',413);
+                        let values;try{values=JSON.parse(body.toString());}catch{throw new AppError('Invalid FedEx settings.');}
+                        response=json(200,await fedexConfig.save(values));
+                    }else response=json(405,{error:'Method not allowed.'});
+                }
+                else if(req.method==='GET' && url.pathname==='/api/unit-tracker/browser-agent/status'){
+                    const settings=await fedexConfig.status();response=json(200,{available:true,running:Boolean(browserAgent.running),fedex_configured:settings.configured,message:settings.configured?'FedEx uses the official API; DPD uses the local browser. Results remain temporary.':'FedEx needs production credentials in FedEx API settings. DPD uses the local browser.'});
+                }
                 else if(req.method==='POST' && url.pathname==='/api/unit-tracker/browser-agent/start'){
                     if(body.length>150000)throw new AppError('Select fewer parcels for one run.',413);
                     let values;try{values=JSON.parse(body.toString());}catch{throw new AppError('Invalid tracking request.');}

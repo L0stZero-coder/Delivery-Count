@@ -49,7 +49,7 @@
         for(const row of rows)for(const parcel of row.parcels){
             const result=byParcel.get(parcel.courier+':'+parcel.number);if(!result)continue;
             if(result.verified && statuses.includes(result.status) && !['Not checked','Needs manual check'].includes(result.status)){
-                Object.assign(parcel,{status:result.status,checked_at:result.checked_at,checked_by:'Browser agent',check_error:''});
+                Object.assign(parcel,{status:result.status,checked_at:result.checked_at,checked_by:result.source==='fedex_api'?'FedEx API':'Browser agent',check_error:''});
             }else{
                 if(['Not checked','Needs manual check'].includes(parcel.status))parcel.status='Needs manual check';
                 parcel.check_error=result.reason || 'The courier status needs manual checking.';

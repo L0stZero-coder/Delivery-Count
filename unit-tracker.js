@@ -1,6 +1,6 @@
 (async function() {
     const $=id=>document.getElementById(id),Core=window.UnitTracker,selected=new Set();
-    let orders=[],matching=[],limit=100,editing=null,units=[],agentAvailable=false,currentRun=null;
+    let orders=[],matching=[],limit=100,editing=null,units=[],agentAvailable=false,currentRun=null,fedexSettings=null;
     const number=new Intl.NumberFormat('en-GB'),money=new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
     const message=(id,value,error=false)=>{const node=$(id);node.textContent=value;node.className=error?'error':'success';};
     const delivered=row=>row.parcels.length>0 && row.parcels.every(parcel=>parcel.status==='Delivered');
@@ -23,7 +23,7 @@
             const amount=Number(row.net_transfer_value.replace(/[£,]/g,''));cell(tr,row.net_transfer_value!=='' && Number.isFinite(amount)?money.format(amount):row.net_transfer_value,'num');
             cell(tr,Core.key(row.stock_type)==='external stock'?row.note:'');cell(tr,row.status);cell(tr,row.stock_type);cell(tr,row.manager);cell(tr,row.gm);cell(tr,Core.reportValues(row)[10]);
             const status=document.createElement(row.parcels.length && Api.can('delivery_tracker',true)?'button':'span');if(status.tagName==='BUTTON'){status.type='button';status.title='Click to update delivery status';status.setAttribute('aria-label','Update delivery status for '+row.reference);status.onclick=()=>openStatus(row);status.disabled=Boolean(currentRun);}status.textContent=Core.deliveryStatus(row);status.className='tracker-status '+(delivered(row)?'delivered':row.parcels.some(p=>['Exception','Delayed','Returned','Delivery attempted','Needs manual check'].includes(p.status))?'problem':category(row)==='pending'?'pending':'');cell(tr,'').append(status);
-            const links=cell(tr,'');for(const parcel of row.parcels){links.append(parcelLink(parcel));const checked=document.createElement('small');checked.className='tracker-checked';checked.textContent=parcel.check_error || (parcel.checked_at?parcel.status+' · '+(parcel.checked_by==='Browser agent'?'Checked':'Recorded')+' '+new Date(parcel.checked_at).toLocaleString('en-GB'):parcel.status);links.append(checked);}
+            const links=cell(tr,'');for(const parcel of row.parcels){links.append(parcelLink(parcel));const checked=document.createElement('small');checked.className='tracker-checked';checked.textContent=parcel.check_error || (parcel.checked_at?parcel.status+' · '+(/^(?:Browser agent|FedEx API)$/.test(parcel.checked_by)?'Checked':'Recorded')+' '+new Date(parcel.checked_at).toLocaleString('en-GB'):parcel.status);links.append(checked);}
             cell(tr,Core.reportValues(row)[14],'num');
             const action=cell(tr,'');if(row.parcels.length && Api.can('delivery_tracker',true)){const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Update status';button.disabled=Boolean(currentRun);button.onclick=()=>openStatus(row);action.append(button);}
             fragment.append(tr);
@@ -39,6 +39,32 @@
     }
     async function cancelRun(run){if(!run?.id)return;try{await Api.read(await Api.fetch(agentPath+'/jobs/'+run.id+'/cancel',{method:'POST'}));}catch{/* The temporary run may already have expired. */}}
     async function stopTracking(quiet=false){const run=currentRun;if(!run)return;run.stopped=true;currentRun=null;await cancelRun(run);render();if(!quiet)$('agent-message').textContent='Stopped. Results already received remain in this temporary report.';}
+    function fedexState(settings){
+        fedexSettings=settings;
+        $('fedex-environment').value=settings.environment;
+        $('fedex-api-key').placeholder=settings.api_key_saved?'API Key saved — leave blank to keep it':'Paste the production API Key';
+        $('fedex-secret-key').placeholder=settings.secret_key_saved?'Secret Key saved — leave blank to keep it':'Paste the matching production Secret Key';
+        $('fedex-state').textContent=settings.configured?'Production credentials saved. Use Test connection to verify them.':settings.credentials_saved?'Test credentials saved. Production credentials are required for real tracking.':settings.api_key_saved?'API Key saved. Add its matching Secret Key.':'Add the production API Key and Secret Key.';
+    }
+    async function refreshAgent(){
+        const agent=await Api.read(await Api.fetch(agentPath+'/status'));agentAvailable=agent.available;$('agent-message').textContent=agent.message;
+        if(agentAvailable)$('tracker-mode').textContent=agent.fedex_configured?'FedEx API · DPD browser':'FedEx setup needed · DPD browser';
+        $('fedex-settings').hidden=!agentAvailable || !Api.user?.is_admin;
+        if(!$('fedex-settings').hidden)fedexState(await Api.read(await Api.fetch(agentPath+'/fedex')));
+        agentButtons();
+    }
+    $('fedex-form').onsubmit=async event=>{
+        event.preventDefault();$('save-fedex').disabled=true;
+        try{
+            const result=await Api.read(await Api.fetch(agentPath+'/fedex',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:fedexSettings?.revision || 0,environment:$('fedex-environment').value,api_key:$('fedex-api-key').value,secret_key:$('fedex-secret-key').value})}));
+            $('fedex-form').reset();fedexState(result);await refreshAgent();message('fedex-message',result.configured?'Production credentials saved privately. Test the connection next.':'Settings saved. Complete the production credentials to enable live tracking.');
+        }catch(error){message('fedex-message',error.message,true);}finally{$('save-fedex').disabled=false;}
+    };
+    $('test-fedex').onclick=async()=>{
+        $('test-fedex').disabled=true;message('fedex-message','Checking FedEx credentials…');
+        try{const result=await Api.read(await Api.fetch(agentPath+'/fedex/test',{method:'POST'}));message('fedex-message',result.real_tracking?'FedEx accepted the production credentials. You can check real shipments now.':'FedEx accepted the test credentials. Add production credentials for real shipments.');}
+        catch(error){message('fedex-message',error.message,true);}finally{$('test-fedex').disabled=false;}
+    };
     $('check-tracking').onclick=async()=>{
         if(currentRun || !agentAvailable)return;
         const rows=selected.size?matching.filter(row=>selected.has(row.id)):matching;
@@ -78,5 +104,5 @@
     for(const id of ['search','delivery-filter','courier-filter','stock-filter'])$(id).addEventListener(id==='search'?'input':'change',()=>{limit=100;render();});
     $('clear-filters').onclick=()=>{$('search').value='';for(const id of ['delivery-filter','courier-filter','stock-filter'])MultiFilters.clear(id);limit=100;render();};
     $('clear-selected').onclick=()=>{selected.clear();render();};$('select-all').onchange=()=>{if($('select-all').checked)for(const row of matching)selected.add(row.id);else selected.clear();render();};$('load-more').onclick=()=>{limit+=100;render();};
-    try{await Api.ready;const data=await Api.read(await Api.fetch('/api/unit-tracker/units'));units=data.units;orders=Core.assignUnits(orders,units);render();const agent=await Api.read(await Api.fetch(agentPath+'/status'));agentAvailable=agent.available;$('agent-message').textContent=agent.message;if(agentAvailable)$('tracker-mode').textContent='Local browser checks · temporary reports';agentButtons();}catch(error){message('tracker-message','Could not load the Units directory: '+error.message,true);}
+    try{await Api.ready;const data=await Api.read(await Api.fetch('/api/unit-tracker/units'));units=data.units;orders=Core.assignUnits(orders,units);render();await refreshAgent();}catch(error){message('tracker-message','Could not load the Units directory: '+error.message,true);}
 })();

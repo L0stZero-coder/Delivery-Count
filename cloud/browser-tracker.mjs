@@ -81,13 +81,13 @@ export async function readParcel(browser,parcel,{timeout=20000,signal}={}){
 }
 
 export class BrowserTrackingAgent {
-    constructor({launch=launchTrackingBrowser,check=readParcel,clock=()=>Date.now(),delay=1000,idleMs=180000,retentionMs=600000}={}){Object.assign(this,{launch,check,clock,delay,idleMs,retentionMs});this.jobs=new Map();this.running=null;this.timer=setInterval(()=>this.expire(),15000);this.timer.unref?.();}
+    constructor({fedex=null,launch=launchTrackingBrowser,check=readParcel,clock=()=>Date.now(),delay=1000,idleMs=180000,retentionMs=600000}={}){Object.assign(this,{fedex,launch,check,clock,delay,idleMs,retentionMs});this.jobs=new Map();this.running=null;this.timer=setInterval(()=>this.expire(),15000);this.timer.unref?.();}
     expire(){for(const [id,job] of this.jobs)if(this.clock()-job.touched>(['queued','running'].includes(job.state)?this.idleMs:this.retentionMs)){job.controller.abort();this.jobs.delete(id);}}
     start(owner,input){
         this.expire();requireValue(!this.running,'Another tracking check is running on this PC. Wait for it to finish or stop it.',409);
         const parcels=uniqueParcels(input.parcels);requireValue(input.show_browser==null || typeof input.show_browser==='boolean','Invalid browser option.');
         for(const [id,job] of this.jobs)if(job.owner===owner)this.jobs.delete(id);
-        const job={id:randomUUID(),owner,state:'queued',total:parcels.length,completed:0,results:[],message:'Starting the local browser…',touched:this.clock(),controller:new AbortController()};this.jobs.set(job.id,job);this.running=job.id;
+        const job={id:randomUUID(),owner,state:'queued',total:parcels.length,completed:0,results:[],message:'Preparing courier tracking…',touched:this.clock(),controller:new AbortController()};this.jobs.set(job.id,job);this.running=job.id;
         job.promise=this.run(job,parcels,Boolean(input.show_browser));return {job_id:job.id,total:job.total};
     }
     get(owner,id,admin=false){this.expire();const job=this.jobs.get(id);requireValue(job && (job.owner===owner || admin),'This temporary tracking run is no longer available.',404);job.touched=this.clock();return {id:job.id,state:job.state,total:job.total,completed:job.completed,results:job.results,message:job.message};}
@@ -95,14 +95,22 @@ export class BrowserTrackingAgent {
     async run(job,parcels,showBrowser){
         let browser;
         try{
-            browser=await this.launch(showBrowser);job.state='running';const blocked=new Set();
-            for(const parcel of parcels){
+            job.state='running';const blocked=new Set();
+            const record=result=>{job.results.push({...result,checked_at:new Date(this.clock()).toISOString()});job.completed++;};
+            const apiParcels=this.fedex?parcels.filter(parcel=>parcel.courier==='FedEx' && /^\d{8,30}$/.test(parcel.number)):[];
+            if(apiParcels.length){
+                job.message='Checking FedEx through the official API…';
+                try{await this.fedex.track(apiParcels.map(parcel=>parcel.number),{signal:job.controller.signal,onBatch:results=>{if(!job.controller.signal.aborted)for(const result of results)record({...result,courier:'FedEx'});}});}
+                catch(error){if(job.controller.signal.aborted)throw error;const checked=new Set(job.results.filter(result=>result.courier==='FedEx').map(result=>result.number));for(const parcel of apiParcels)if(!checked.has(parcel.number))record({...parcel,status:'Needs manual check',verified:false,source:'fedex_api',reason:error instanceof AppError?error.message:'The FedEx API could not finish this check.'});}
+            }
+            for(const parcel of parcels.filter(parcel=>!apiParcels.includes(parcel))){
                 if(job.controller.signal.aborted)break;
                 job.message='Checking '+parcel.courier+' '+parcel.number+'…';
+                if(!browser && parcel.courier && /^\d{8,30}$/.test(parcel.number))browser=await this.launch(showBrowser);
                 const result=blocked.has(parcel.courier)?{status:'Needs manual check',verified:false,reason:'This courier blocked automated access; further requests were skipped.',blocked:true}:await this.check(browser,parcel,{signal:job.controller.signal});
                 if(job.controller.signal.aborted)break;
                 if(result.blocked)blocked.add(parcel.courier);
-                job.results.push({...parcel,...result,checked_at:new Date(this.clock()).toISOString()});job.completed++;
+                record({...parcel,...result});
                 if(!blocked.has(parcel.courier) && job.completed<parcels.length && this.delay)await new Promise(resolve=>setTimeout(resolve,this.delay));
             }
             if(job.controller.signal.aborted){job.state='cancelled';job.message='Tracking check stopped.';}
