@@ -54,3 +54,11 @@ test('FedEx API-only jobs never launch a browser; DPD remains on the browser pat
   const second=agent.start('owner',{parcels:[{courier:'DPD',number:'00123456789012'}]});await agent.jobs.get(second.job_id).promise;assert.equal(launched,1);
  }finally{agent.close();}
 });
+
+test('FedEx On the way derived status is recognised for destination-facility scans',()=>{
+ const number='123456789012',payload=results([number],'FD');
+ payload.output.completeTrackResults[0].trackResults[0].latestStatusDetail={code:'FD',derivedCode:'OW',statusByLocale:'On the way',description:'At FedEx destination facility'};
+ const result=parseFedExResults(payload,[number])[0];
+ assert.equal(result.verified,true);assert.equal(result.status,'In transit');
+ assert.equal(parseFedExResults(results([number],'OW'),[number])[0].status,'In transit');
+});

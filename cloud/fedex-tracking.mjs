@@ -24,7 +24,7 @@ export class FedExSettings {
 const manual=reason=>({status:'Needs manual check',verified:false,reason,source:'fedex_api'});
 function mappedStatus(detail){
     const code=detail.derivedCode || detail.code;
-    const codes={DL:'Delivered',OD:'Out for delivery',IT:'In transit',PU:'In transit',IP:'In transit',AR:'In transit',DP:'In transit',AF:'In transit',PL:'In transit',OC:'Label created',CA:'Cancelled',DE:'Exception',SE:'Exception',RS:'Returned',HP:'Available for pickup',DD:'Delayed',CD:'Delayed',PD:'Delayed'};
+    const codes={DL:'Delivered',OD:'Out for delivery',IT:'In transit',OW:'In transit',PU:'In transit',IP:'In transit',AR:'In transit',DP:'In transit',AF:'In transit',PL:'In transit',OC:'Label created',CA:'Cancelled',DE:'Exception',SE:'Exception',RS:'Returned',HP:'Available for pickup',DD:'Delayed',CD:'Delayed',PD:'Delayed'};
     return codes[code] || null;
 }
 export function parseFedExResults(payload,numbers){
