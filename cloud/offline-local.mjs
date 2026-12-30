@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {Service,json} from './service.mjs';
 import {BrowserTrackingAgent} from './browser-tracker.mjs';
 import {FedExSettings,FedExTracking} from './fedex-tracking.mjs';
+import {DPDSettings} from './dpd-settings.mjs';
 import {Authentication} from './auth.mjs';
 import {Records,Files} from './store.mjs';
 import {changes,writable,snapshotCollections} from './offline-sync.mjs';
@@ -25,9 +26,10 @@ export class OfflineStore {
     async accept(snapshot,changedIds=false){await this.persist({base:structuredClone(snapshot.records),rows:structuredClone(snapshot.records),actors:{},synced_at:snapshot.synced_at,batch_id:randomUUID(),epoch:changedIds?randomUUID():this.data.epoch || randomUUID(),resolutions:{}});}
 }
 
-export async function startOffline({origin,directory,config,portFile,interval=60000,trackingAgent,fedexSettings}){
+export async function startOffline({origin,directory,config,portFile,interval=60000,trackingAgent,fedexSettings,dpdSettings}){
     await mkdir(directory,{recursive:true});const store=await new OfflineStore(join(directory,'mirror.json')).load(),files=new Files(join(directory,'files')),auth=new Authentication({config}),service=new Service({local:true,store,files,auth});
     const fedexConfig=fedexSettings || new FedExSettings(join(directory,'..','..','private-config','fedex-tracking.json'));
+    const dpdConfig=dpdSettings || new DPDSettings(join(directory,'..','..','private-config','dpd-tracking.json'));
     const fedex=new FedExTracking(fedexConfig);
     const browserAgent=trackingAgent || new BrowserTrackingAgent({fedex});
     let mode='starting',lastError='',conflicts=[],syncing=false,active=0,lastPull=0,scheduled=null,failures=0,nextProbe=0,editingUntil=0;
@@ -68,6 +70,15 @@ export async function startOffline({origin,directory,config,portFile,interval=60
                         if(body.length>4096)throw new AppError('FedEx settings are too large.',413);
                         let values;try{values=JSON.parse(body.toString());}catch{throw new AppError('Invalid FedEx settings.');}
                         response=json(200,await fedexConfig.save(values));
+                    }else response=json(405,{error:'Method not allowed.'});
+                }
+                else if(url.pathname==='/api/unit-tracker/browser-agent/dpd'){
+                    if(!user.is_admin)response=json(403,{error:'Administrator access required for DPD settings.'});
+                    else if(req.method==='GET')response=json(200,await dpdConfig.status());
+                    else if(req.method==='POST'){
+                        if(body.length>4096)throw new AppError('DPD settings are too large.',413);
+                        let values;try{values=JSON.parse(body.toString());}catch{throw new AppError('Invalid DPD settings.');}
+                        response=json(200,await dpdConfig.save(values));
                     }else response=json(405,{error:'Method not allowed.'});
                 }
                 else if(req.method==='GET' && url.pathname==='/api/unit-tracker/browser-agent/status'){

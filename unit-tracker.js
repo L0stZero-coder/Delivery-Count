@@ -1,6 +1,6 @@
 (async function() {
     const $=id=>document.getElementById(id),Core=window.UnitTracker,selected=new Set();
-    let orders=[],matching=[],limit=100,editing=null,units=[],agentAvailable=false,currentRun=null,fedexSettings=null;
+    let orders=[],matching=[],limit=100,editing=null,units=[],agentAvailable=false,currentRun=null,fedexSettings=null,dpdSettings=null;
     const number=new Intl.NumberFormat('en-GB'),money=new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
     const message=(id,value,error=false)=>{const node=$(id);node.textContent=value;node.className=error?'error':'success';};
     const delivered=row=>row.parcels.length>0 && row.parcels.every(parcel=>parcel.status==='Delivered');
@@ -46,11 +46,19 @@
         $('fedex-secret-key').placeholder=settings.secret_key_saved?'Secret Key saved — leave blank to keep it':'Paste the matching production Secret Key';
         $('fedex-state').textContent=settings.configured?'Production credentials saved. Use Test connection to verify them.':settings.credentials_saved?'Test credentials saved. Production credentials are required for real tracking.':settings.api_key_saved?'API Key saved. Add its matching Secret Key.':'Add the production API Key and Secret Key.';
     }
+    function dpdState(settings){
+        dpdSettings=settings;$('dpd-environment').value=settings.environment;
+        $('dpd-api-key').placeholder=settings.api_key_saved?'API Key saved — leave blank to keep it':'Paste the DPD Live Key';
+        $('dpd-secret-key').placeholder=settings.secret_key_saved?'Secret Key saved — leave blank to keep it':'Paste the matching DPD Secret';
+        $('dpd-state').textContent=settings.credentials_saved?'DPD '+(settings.environment==='production'?'Live':'Sandbox')+' credentials saved privately. API tracking is not connected yet.':settings.api_key_saved?'API Key saved. Add its matching Secret Key.':'Add your DPD Key and Secret when available.';
+    }
     async function refreshAgent(){
         const agent=await Api.read(await Api.fetch(agentPath+'/status'));agentAvailable=agent.available;$('agent-message').textContent=agent.message;
         if(agentAvailable)$('tracker-mode').textContent=agent.fedex_configured?'FedEx API · DPD browser':'FedEx setup needed · DPD browser';
         $('fedex-settings').hidden=!agentAvailable || !Api.user?.is_admin;
         if(!$('fedex-settings').hidden)fedexState(await Api.read(await Api.fetch(agentPath+'/fedex')));
+        $('dpd-settings').hidden=!agentAvailable || !Api.user?.is_admin;
+        if(!$('dpd-settings').hidden)dpdState(await Api.read(await Api.fetch(agentPath+'/dpd')));
         agentButtons();
     }
     $('fedex-form').onsubmit=async event=>{
@@ -64,6 +72,13 @@
         $('test-fedex').disabled=true;message('fedex-message','Checking FedEx credentials…');
         try{const result=await Api.read(await Api.fetch(agentPath+'/fedex/test',{method:'POST'}));message('fedex-message',result.real_tracking?'FedEx accepted the production credentials. You can check real shipments now.':'FedEx accepted the test credentials. Add production credentials for real shipments.');}
         catch(error){message('fedex-message',error.message,true);}finally{$('test-fedex').disabled=false;}
+    };
+    $('dpd-form').onsubmit=async event=>{
+        event.preventDefault();$('save-dpd').disabled=true;
+        try{
+            const result=await Api.read(await Api.fetch(agentPath+'/dpd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:dpdSettings?.revision || 0,environment:$('dpd-environment').value,api_key:$('dpd-api-key').value,secret_key:$('dpd-secret-key').value})}));
+            $('dpd-form').reset();dpdState(result);message('dpd-message','DPD settings saved privately on this PC. API tracking is not connected yet.');
+        }catch(error){message('dpd-message',error.message,true);}finally{$('save-dpd').disabled=false;}
     };
     $('check-tracking').onclick=async()=>{
         if(currentRun || !agentAvailable)return;
