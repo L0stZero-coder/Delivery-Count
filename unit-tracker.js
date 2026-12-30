@@ -48,9 +48,9 @@
     }
     function dpdState(settings){
         dpdSettings=settings;$('dpd-environment').value=settings.environment;
-        $('dpd-api-key').placeholder=settings.api_key_saved?'API Key saved — leave blank to keep it':'Paste the DPD Live Key';
-        $('dpd-secret-key').placeholder=settings.secret_key_saved?'Secret Key saved — leave blank to keep it':'Paste the matching DPD Secret';
-        $('dpd-state').textContent=settings.credentials_saved?'DPD '+(settings.environment==='production'?'Live':'Sandbox')+' credentials saved privately. API tracking is not connected yet.':settings.api_key_saved?'API Key saved. Add its matching Secret Key.':'Add your DPD Key and Secret when available.';
+        $('dpd-api-key').placeholder=settings.api_key_saved?'API Key saved — leave blank to keep it':'Paste the DPD Local Live Key';
+        $('dpd-secret-key').placeholder=settings.secret_key_saved?'Secret Key saved — leave blank to keep it':'Paste the matching DPD Local Secret';
+        $('dpd-state').textContent=settings.credentials_saved?'DPD Local '+(settings.environment==='production'?'Live':'Sandbox')+' credentials saved privately. API tracking is not connected yet.':settings.api_key_saved?'API Key saved. Add its matching Secret Key.':'Add your DPD Local Key and Secret when available.';
     }
     async function refreshAgent(){
         const agent=await Api.read(await Api.fetch(agentPath+'/status'));agentAvailable=agent.available;$('agent-message').textContent=agent.message;
@@ -77,7 +77,7 @@
         event.preventDefault();$('save-dpd').disabled=true;
         try{
             const result=await Api.read(await Api.fetch(agentPath+'/dpd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:dpdSettings?.revision || 0,environment:$('dpd-environment').value,api_key:$('dpd-api-key').value,secret_key:$('dpd-secret-key').value})}));
-            $('dpd-form').reset();dpdState(result);message('dpd-message','DPD settings saved privately on this PC. API tracking is not connected yet.');
+            $('dpd-form').reset();dpdState(result);message('dpd-message','DPD Local settings saved privately on this PC. API tracking is not connected yet.');
         }catch(error){message('dpd-message',error.message,true);}finally{$('save-dpd').disabled=false;}
     };
     $('check-tracking').onclick=async()=>{
