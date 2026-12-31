@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {AppError,requireValue,text,uuid,now,parseJSON} from './core.mjs';
 import {PostgresStore,Files,collections} from './store.mjs';
 import * as deliveries from './deliveries.mjs';
+import {wholesaleSources,planWholesaleMatches,applyWholesaleMatches} from './wholesale-recovery.mjs';
 import * as mobilePhones from './mobile-phones.mjs';
 import * as unitTracker from './unit-tracker.mjs';
 import * as maintenance from './maintenance.mjs';
@@ -100,6 +101,13 @@ export class Service {
                 }else if(path==='/api/deliveries' || /^\/api\/deliveries\/\d+\/replace$/.test(path)){
                     const bytes=await this.bytes(request),id=crypto.randomUUID(),blobKey='workbooks/'+id;await this.files.set(blobKey,bytes);const replace=/^\/api\/deliveries\/(\d+)\/replace$/.exec(path),job=await this.jobs.create('delivery-import',{blob_key:blobKey,query:url.search,extension:query.get('extension')?.toLowerCase(),replaceId:replace?Number(replace[1]):null},context,query.get('request_id') || request.headers.get('Idempotency-Key'));return json(202,{job_id:job,poll_url:'/api/jobs/'+job,auto_wait:true});
                 }else if(/^\/api\/maintenance\/(issues\/\d+\/attachments|units\/\d+\/photo)$/.test(path))result=await this.binary(path,query,await this.bytes(request));
+                else if(path==='/api/deliveries/wholesale/match'){
+                    requireValue(context.appUser?.is_admin,'Administrator access required.',403);const values=await this.body(request);
+                    requireValue(values.apply==null || typeof values.apply==='boolean','Choose preview or apply.');
+                    const sourceState=await this.store.read([...deliveryCollections,'jobs'],state=>state);
+                    const sources=await wholesaleSources(sourceState,async job=>readWorkbook(await this.source(job.input),job.input.extension));
+                    result=values.apply?await this.store.write('match-missing-wholesale',state=>applyWholesaleMatches(state,planWholesaleMatches(state,sources),values.signature)):await this.store.read(deliveryCollections,state=>planWholesaleMatches(state,sources));
+                }
                 else if((match=/^\/api\/deliveries\/(\d+)\/wholesale\/source$/.exec(path))){requireValue(context.appUser?.is_admin,'Administrator access required.',403);const items=await readWorkbook(await this.bytes(request),query.get('extension'));result=await this.store.write('recover-wholesale-source',state=>deliveries.recoverWholesale(state,Number(match[1]),items));}
                 else if((match=/^\/api\/deliveries\/(\d+)\/wholesale\/recover$/.exec(path))){requireValue(context.appUser?.is_admin,'Administrator access required.',403);const id=Number(match[1]),values=await this.body(request),job=await this.store.read(['jobs'],state=>state.rows('jobs').filter(job=>job.kind==='delivery-import' && job.state==='ready' && job.result?.delivery_id===id).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0]);requireValue(job && job.id===values.job_id,'Choose the latest saved upload for this delivery.',409);const items=await readWorkbook(await this.source(job.input),job.input.extension);result=await this.store.write('recover-wholesale',state=>deliveries.recoverWholesale(state,id,items));}
                 else if(path==='/api/maintenance/routes/plan'){const values=await this.body(request),prepared=await this.store.read(maintenanceCollections,state=>routes.prepareRoute(state,values)),id=await this.jobs.create('route',prepared,context);return json(202,{job_id:id});}

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node scripts/build-netlify.mjs",
     "package:netlify": "node scripts/package-netlify.mjs",
-    "test:native": "node --test test_dpd_settings.mjs test_fedex_tracking.mjs test_browser_tracker.mjs test_unit_tracker.mjs test_auth.mjs test_permissions.mjs test_offline.mjs test_routing_settings.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs test_stock_template.cjs"
+    "test:native": "node --test test_wholesale_recovery.mjs test_dpd_settings.mjs test_fedex_tracking.mjs test_browser_tracker.mjs test_unit_tracker.mjs test_auth.mjs test_permissions.mjs test_offline.mjs test_routing_settings.mjs test_native.mjs test_netlify.cjs test_trip_links.cjs test_trip_stops.cjs test_stock_template.cjs"
   },
   "dependencies": {
     "@netlify/blobs": "11.1.12",
