@@ -16,3 +16,17 @@ test('wholesale matching endpoint is admin-only, checks preview signature and pe
  assert.equal((await(await request({},true)).json()).matched_lines,0);
  assert.equal(await store.read(['delivery_lines'],s=>s.get('delivery_lines',1).wholesale_unit_price_pence),150);
 });
+
+test('name/model matching ignores colour only when explicitly selected and uses newest delivery across colours',()=>{
+ const s=fixture();s.get('delivery_lines',1).product=3;
+ assert.equal(planWholesaleMatches(s).matched_lines,0);
+ const p=planWholesaleMatches(s,undefined,{match_colour:false});assert.equal(p.matched_lines,1);assert.equal(p.updates[0].unit_price_pence,150);assert.equal(p.updates[0].source_colour,'black');
+ applyWholesaleMatches(s,p,p.signature);assert.equal(s.get('delivery_lines',1).wholesale_price_source.method,'latest-name-model-upload');assert.equal(s.get('delivery_lines',1).wholesale_price_source.match_colour,false);
+ assert.equal(s.get('delivery_lines',2).wholesale_unit_price_pence,150);
+});
+test('colour-independent matching still requires the same model and leaves conflicting newest prices unresolved',()=>{
+ const s=fixture();s.get('products',1).model='iPhone 17';assert.equal(planWholesaleMatches(s,undefined,{match_colour:false}).matched_lines,0);
+ s.get('products',1).model='iPhone 18';s.insert('delivery_lines',{delivery:2,product:3,qty:1,wholesale_unit_price_pence:200},3);
+ const p=planWholesaleMatches(s,undefined,{match_colour:false});assert.equal(p.matched_lines,0);assert.equal(p.ambiguous_lines,1);
+ assert.throws(()=>planWholesaleMatches(s,undefined,{match_colour:'false'}),/match colour/);
+});
