@@ -72,7 +72,7 @@ export class Service {
                 else if(path==='/api/unit-tracker')result={orders:[],temporary:true};
                 else if(path==='/api/unit-tracker/units')result=await this.store.read(['maintenance_units'],state=>({units:unitTracker.unitDirectory(state)}));
                 else if(path==='/api/mobile-phones')result=await this.store.read(['mobile_phone_entries','mobile_phone_catalog'],mobilePhones.read);
-                else if(path==='/api/deliveries')result=await this.store.read(deliveryCollections,deliveries.deliveryList);
+                else if(path==='/api/deliveries')result=await this.store.read(deliveryCollections,state=>deliveries.deliveryList(state,query));
                 else if(path==='/api/activity')result=await this.store.read(deliveryCollections,deliveries.activities);
                 else if(path==='/api/maintenance')result=await this.store.read(maintenanceCollections,state=>({units:maintenance.readUnits(state),contacts:maintenance.readContacts(state),unit_fields:maintenance.unitFields,fuel_settings:fuelSettings(state),travel_settings:settings(state)}));
                 else if(path==='/api/dispatch')result=await this.store.read(dispatchCollections,dispatch.dispatchRead);

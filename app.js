@@ -3,6 +3,15 @@ const number = new Intl.NumberFormat('en-GB');
 const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
 let currentSearch;
 let searchTimer;
+let reportingPeriod = null;
+function populatePeriodYears(deliveries=[]) {
+    const current=new Date().getFullYear(),select=byId('period-year'),chosen=select.value || String(current);
+    const years=[...new Set([current,current-1,current+1,Number(chosen),...deliveries.map(d=>Number(d.arrival.slice(0,4)))])].filter(y=>Number.isInteger(y)&&y>=1000&&y<=9999).sort((a,b)=>b-a);
+    select.replaceChildren(...years.map(year=>{const option=document.createElement('option');option.value=String(year);option.textContent=String(year);return option;}));select.value=chosen;
+}
+function resetReportingPeriod(){reportingPeriod=null;populatePeriodYears();byId('period-year').value=String(new Date().getFullYear());byId('period-month').value=String(new Date().getMonth()+1).padStart(2,'0');byId('period-status').textContent='History · last 7 days';}
+function summaryPeriodQuery(){const today=rangeIso(new Date()),year=reportingPeriod?.year || today.slice(0,4),month=reportingPeriod?.month || today.slice(5,7);return new URLSearchParams({summary_year:year,summary_month:year+'-'+month});}
+
 
 const selected = new Set();
 let historyView = location.hash === '#stock-template' ? 'stock' : 'records';
@@ -288,6 +297,17 @@ async function showHistory() {
 
 byId('arrival').value = new Date().toLocaleDateString('sv-SE');
 resetDateRange();
+for(let month=1;month<=12;month++){const option=document.createElement('option');option.value=String(month).padStart(2,'0');option.textContent=new Date(2024,month-1,1).toLocaleDateString('en-GB',{month:'long'});byId('period-month').append(option);}
+resetReportingPeriod();
+byId('period-apply').addEventListener('click',()=>{
+    const year=byId('period-year').value,month=byId('period-month').value;
+    reportingPeriod={year,month};
+    byId('date-from').value=year+'-'+(month || '01')+'-01';
+    byId('date-to').value=month?year+'-'+month+'-'+new Date(Number(year),Number(month),0).getDate():year+'-12-31';
+    updateDateRangeLabel();closeRange();
+    byId('period-status').textContent='History · '+(month?new Date(Number(year),Number(month)-1,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'}):year);
+    clearTimeout(searchTimer);showHistory();showDeliverySchedule();
+});
 
 for (const id of ['name-filter']) {
     byId(id).addEventListener('input', () => {
@@ -297,14 +317,16 @@ for (const id of ['name-filter']) {
 }
 
 for (const id of ['colour-filter','boxes-filter','status-filter']) byId(id).addEventListener('change',showHistory);
-document.addEventListener('arrival-range-change', showHistory);
+document.addEventListener('arrival-range-change',()=>{byId('period-status').textContent='History · custom date range';showHistory();});
 
 byId('clear').addEventListener('click', () => {
     byId('name-filter').value = '';
     for (const id of ['colour-filter','boxes-filter','status-filter']) MultiFilters.clear(id);
     resetDateRange();
+    resetReportingPeriod();
     clearTimeout(searchTimer);
     showHistory();
+    showDeliverySchedule();
 });
 
 function earlyShipmentTag(){const tag=document.createElement('span');tag.className='delivery-tag tag-early-shipment';tag.textContent='Early shipment';return tag;}
@@ -417,7 +439,10 @@ function showDeliverySummary(deliveries, monthlyUnits, yearlyBoxes, yearlyUnits,
     const endDate = new Date(today);
     endDate.setDate(endDate.getDate() + 6);
     const end = rangeIso(endDate);
-    const month = start.slice(0, 7);
+    const period=summaryPeriodQuery(),month=period.get('summary_month'),year=period.get('summary_year');
+    const monthLabel=new Date(Number(year),Number(month.slice(5))-1,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+    for(const [id,label] of [['arrived','Arrived'],['boxes','Boxes arrived'],['units','Units arrived'],['monthly-value','Stock value']]){const card=byId('summary-'+id).parentElement;card.classList.toggle('summary-period-hidden',reportingPeriod?.month==='');card.querySelector('span').textContent=label+' · '+monthLabel;}
+    for(const [id,label] of [['yearly-deliveries','Deliveries arrived'],['yearly-boxes','Boxes arrived'],['yearly-units','Units arrived'],['yearly-value','Stock value']])byId('summary-'+id).parentElement.querySelector('span').textContent=label+' · '+year;
     const pending = deliveries.filter((delivery) => delivery.status !== 'arrived');
     const monthlyArrivals = deliveries.filter((delivery) => delivery.status === 'arrived' && delivery.arrival.startsWith(month));
     const values = {
@@ -446,10 +471,11 @@ async function showDeliverySchedule() {
     scheduleRequest = request;
     const status = byId('schedule-status');
     try {
-        const response = await Api.fetch('/api/deliveries', { signal: request.signal });
+        const response = await Api.fetch('/api/deliveries?' + summaryPeriodQuery(), { signal: request.signal });
         if (!response.ok) throw new Error();
         const { deliveries, monthly_arrived_units, yearly_arrived_boxes, yearly_arrived_units, yearly_arrived_deliveries, monthly_stock_value, yearly_stock_value } = await Api.read(response);
         if (request.signal.aborted) return;
+        populatePeriodYears(deliveries);
         showDeliverySummary(deliveries, monthly_arrived_units, yearly_arrived_boxes, yearly_arrived_units, yearly_arrived_deliveries, monthly_stock_value, yearly_stock_value);
         const arrived = deliveries.filter((delivery) => delivery.status === 'arrived').slice(0, 8);
         const expected = deliveries.filter((delivery) => delivery.status !== 'arrived')

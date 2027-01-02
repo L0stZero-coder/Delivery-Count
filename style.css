@@ -212,3 +212,5 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 .summary-value-note {display:block;font-size:.65rem;color:#806238;line-height:1.4;margin-top:.25rem;}
 
 .delete-delivery {float:right;color:#a13333!important;border-color:#e3bcbc!important;background:#fff7f6!important;}
+
+.delivery-period-bar{display:flex;align-items:end;flex-wrap:wrap;gap:.8rem;margin-bottom:.8rem;padding:1rem;background:#fff;border:1px solid #d8e4e6;border-radius:12px}.delivery-period-bar>div{margin-right:auto}.delivery-period-bar strong,.delivery-period-bar>div span{display:block}.delivery-period-bar>div span,#period-status{font-size:.8rem;color:#4c626a}.delivery-period-bar label{min-width:120px}.delivery-period-bar select{width:100%}.delivery-period-bar #period-status{align-self:center}.summary-period-hidden{display:none!important}@media(max-width:650px){.delivery-period-bar>div{flex-basis:100%}.delivery-period-bar label{flex:1}.delivery-period-bar button{flex:1}}

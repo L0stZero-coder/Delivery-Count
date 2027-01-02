@@ -518,6 +518,11 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/maintenance":
             self.json(200, {"units": maintenance.read_units(self.server.database), "contacts":maintenance.read_contacts(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
         elif url.path == "/api/deliveries":
+            query=parse_qs(url.query)
+            summary_month=query.get("summary_month", [date.today().isoformat()[:7]])[0]
+            year=query.get("summary_year", [summary_month[:4]])[0]
+            if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])",summary_month) or not re.fullmatch(r"\d{4}",year) or summary_month[:4]!=year:
+                self.json(400, {"error":"Choose a valid summary month and year."});return
             with sqlite3.connect(self.server.database) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")
@@ -525,9 +530,8 @@ class Handler(BaseHTTPRequestHandler):
                     SELECT COALESCE(SUM(i.qty), 0) FROM delivery_lines i
                     JOIN deliveries d ON d.id=i.delivery
                     WHERE d.status='arrived' AND substr(d.arrival, 1, 7)=?
-                """, (date.today().isoformat()[:7],)).fetchone()[0]
-                year=date.today().isoformat()[:4]
-                monthly_value=stock_value(db,date.today().isoformat()[:7]);yearly_value=stock_value(db,year)
+                """, (summary_month,)).fetchone()[0]
+                monthly_value=stock_value(db,summary_month);yearly_value=stock_value(db,year)
                 yearly_deliveries=db.execute("SELECT COUNT(*) FROM deliveries WHERE status='arrived' AND substr(arrival,1,4)=?",(year,)).fetchone()[0]
                 yearly_boxes=db.execute("SELECT COALESCE(SUM(boxes),0) FROM deliveries WHERE status='arrived' AND substr(arrival,1,4)=?",(year,)).fetchone()[0]
                 yearly_units=db.execute("SELECT COALESCE(SUM(i.qty),0) FROM delivery_lines i JOIN deliveries d ON d.id=i.delivery WHERE d.status='arrived' AND substr(d.arrival,1,4)=?",(year,)).fetchone()[0]

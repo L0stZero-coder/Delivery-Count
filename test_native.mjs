@@ -156,3 +156,10 @@ test('history orders arrivals newest first with natural model order within each 
  assert.deepEqual(result.map(row=>row.id),[3,2,4,1]);
  assert.equal(result.reduce((sum,row)=>sum+row.qty,0),4);
 });
+
+test('reporting periods calculate selected historical month and year without filtering the live schedule',()=>{
+ const state=new Records();for(const [id,arrival,status,boxes] of [[1,'2024-02-29','arrived',2],[2,'2024-12-31','arrived',3],[3,'2025-01-01','arrived',99],[4,'2024-02-20','expected',99]]){state.insert('deliveries',{arrival,status,boxes},id);state.insert('delivery_lines',{delivery:id,qty:id*10,wholesale_unit_price_pence:100,box_number:'A1'});}
+ const result=delivery.deliveryList(state,new URLSearchParams({summary_year:'2024',summary_month:'2024-02'}));
+ assert.equal(result.deliveries.length,4);assert.equal(result.summary_year,'2024');assert.equal(result.summary_month,'2024-02');assert.equal(result.yearly_arrived_deliveries,2);assert.equal(result.yearly_arrived_boxes,5);assert.equal(result.yearly_arrived_units,30);assert.equal(result.monthly_arrived_units,10);assert.equal(result.monthly_stock_value.value_pence,1000);assert.equal(result.yearly_stock_value.value_pence,3000);
+ for(const query of [{summary_month:'2024-13'},{summary_year:'2025',summary_month:'2024-02'},{summary_year:'bad'}])assert.throws(()=>delivery.deliveryList(state,new URLSearchParams(query)),/valid summary/);
+});

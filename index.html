@@ -18,6 +18,7 @@
 <h1>Delivery tracker</h1>
 <p>Log incoming stock and check what arrived, when.</p>
 </section>
+<div class="delivery-period-bar" aria-label="Delivery period filters"><div><strong>Reporting period</strong><span>Choose a year or month for summary totals and delivery history.</span></div><label>Year<select id="period-year" aria-label="Reporting year"></select></label><label>Month<select id="period-month" aria-label="Reporting month"><option value="">All months</option></select></label><button id="period-apply" type="button">Apply period</button><span id="period-status" role="status">History · last 7 days</span></div>
 <section class="delivery-summary" aria-label="Delivery summary" aria-busy="true">
 <div><span>Upcoming · next 7 days</span><strong id="summary-upcoming">—</strong></div>
 <div class="summary-overdue"><span>Overdue · unconfirmed</span><strong id="summary-overdue">—</strong></div>
