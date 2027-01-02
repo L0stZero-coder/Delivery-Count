@@ -68,9 +68,10 @@ function historyQuery() {
         date_from: byId('date-from').value,
         date_to: byId('date-to').value,
     });
-    for (const [id,param] of [['colour-filter','colours'],['boxes-filter','boxes'],['status-filter','status']]) {
+    for (const [id,param] of [['colour-filter','colours'],['status-filter','status']]) {
         for (const value of MultiFilters.values(id)) query.append(param,value);
     }
+    DeliveryBoxGroups.append(query,MultiFilters.values('boxes-filter'));
     return query;
 }
 
@@ -294,7 +295,8 @@ async function showHistory() {
         const { rows, total } = result;
         if (result.filter_options) {
             MultiFilters.setOptions('colour-filter',result.filter_options.colours);
-            MultiFilters.setOptions('boxes-filter',result.filter_options.boxes.map(value => ({value,label:number.format(value) + ' boxes'})));
+            if(result.filter_options.box_deliveries)MultiFilters.setGroups('boxes-filter',DeliveryBoxGroups.build(result.filter_options.box_deliveries));
+            else MultiFilters.setOptions('boxes-filter',result.filter_options.boxes.map(value => ({value,label:number.format(value) + ' boxes'})));
         }
         if (search.signal.aborted) return;
         historyRows = rows;

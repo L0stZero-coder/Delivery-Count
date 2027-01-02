@@ -10,6 +10,25 @@ import {today} from './cloud/core.mjs';
 const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
 function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
 const body=operation=>({operation,description:'Unit work',cost:'5',parts:operation.type==='closing'?[]:[{name:'Tablet',quantity:2,unit_cost:'50'}],parts_vat_rate:'20',request_id:randomUUID()});
+test('each M/GM staff member has independent hours and penny-rounded pay with a shared total',()=>{
+ const state=setup();for(const [id,name] of [[1,'Alex'],[2,'Sam']])state.set('maintenance_contacts',id,{id,name,role:'maintenance',active:1});
+ const staff=[{contact_id:1,name:'forged name',time_in:'2027-01-01T09:00',time_out:'2027-01-01T11:30'},{contact_id:2,name:'Sam',time_in:'2027-01-01T10:00',time_out:'2027-01-01T11:45'}];
+ const id=saveIssue(state,1,null,body({...opening,maintenance_hours:'999',maintenance_staff:staff})),record=readUnits(state)[0].issues[0];
+ assert.deepEqual(record.operation.maintenance_staff.map(person=>[person.name,person.cost_pence]),[['Alex',2500],['Sam',1750]]);assert.equal(record.operation.maintenance_cost_pence,4250);assert.equal(record.final_cost_pence,28750);
+ state.get('maintenance_contacts',1).name='Alexander';assert.equal(readUnits(state)[0].issues[0].operation.maintenance_staff[0].name,'Alexander');
+ const oneMinute=staff.map(person=>({...person,name:'Name',time_out:person.time_in.slice(0,14)+'01'}));assert.equal(UnitOperations.maintenance({maintenance_staff:oneMinute}).maintenance_cost_pence,34);
+ for(const people of [[staff[0],staff[0]],[{...staff[0],time_out:''}],[{...staff[0],contact_id:999}]])assert.throws(()=>saveIssue(state,1,null,body({...opening,maintenance_staff:people})));
+ state.get('maintenance_contacts',1).active=0;assert.throws(()=>saveIssue(state,1,null,body({...opening,maintenance_staff:staff})));
+ saveIssue(state,1,id,{...body({...opening,maintenance_staff:staff}),revision:0});assert.equal(readUnits(state)[0].issues[0].operation.maintenance_cost_pence,4250);
+});
+test('offline staff references remap when another PC has already used that contact ID',async()=>{
+ const state=setup(),base=state.export();state.set('maintenance_contacts',1,{id:1,name:'Alex',name_key:'alex',role:'maintenance',phone:'02012345678',active:1,revision:0});
+ saveIssue(state,1,null,body({...opening,maintenance_staff:[{contact_id:1,name:'Alex',time_in:'2027-01-01T09:00',time_out:'2027-01-01T10:00'}]}));
+ const conflict={collection:'maintenance_contacts',record_id:'1',data:{id:1,name:'Other contact',name_key:'other contact',role:'manager',phone:'02098765432',active:1,revision:0}},store=new MemoryStore([...base,conflict]);
+ const actor={username:'admin',section:'unit_maintenance'},actors=Object.fromEntries(state.export().map(row=>[row.collection+':'+row.record_id,actor]));
+ const result=await applyChanges(store,{async get(){return null;}},{format:'delivery-offline-changes-v1',id:randomUUID(),changes:changes(base,state.export(),actors)},'admin');assert.equal(result.saved,true);
+ const record=await store.read(['maintenance_units','maintenance_contacts','maintenance_issues','maintenance_route_charges','maintenance_route_trips','maintenance_attachments','maintenance_unit_photos'],state=>readUnits(state)[0].issues[0]);assert.equal(record.operation.maintenance_staff[0].name,'Alex');assert.notEqual(record.operation.maintenance_staff[0].contact_id,1);assert.equal(record.operation.maintenance_cost_pence,1000);
+});
 test('maintenance timestamps calculate overnight pay at £10 per hour and persist through edits',()=>{
  const times={maintenance_time_in:'2026-12-31T23:30',maintenance_time_out:'2027-01-01T02:00'},operation={...opening,...times,maintenance_hours:'999'};
  const quote=UnitOperations.maintenance(operation);assert.equal(quote.maintenance_duration_minutes,150);assert.equal(quote.maintenance_cost_pence,2500);

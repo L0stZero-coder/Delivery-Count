@@ -498,7 +498,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/vendor/leaflet/leaflet.css": ("vendor/leaflet/leaflet.css", "text/css"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
         assets.update({'/login':('login.html','text/html'),'/login.html':('login.html','text/html'),'/login.js':('login.js','text/javascript'),'/admin-settings':('admin-settings.html','text/html'),'/admin-settings.html':('admin-settings.html','text/html'),'/admin-settings.js':('admin-settings.js','text/javascript'),'/admin-settings.css':('admin-settings.css','text/css')})
-        assets.update({"/unit-record-core.js":("unit-record-core.js","text/javascript"),"/unit-records.js":("unit-records.js","text/javascript")})
+        assets.update({"/delivery-box-groups.js":("delivery-box-groups.js","text/javascript"),"/maintenance-team.js":("maintenance-team.js","text/javascript"),"/unit-record-core.js":("unit-record-core.js","text/javascript"),"/unit-records.js":("unit-records.js","text/javascript")})
         assets.update(INVOICE_ASSETS)
         assets.update({"/invoice-core.js":("invoice-core.js","text/javascript"),"/invoice-runtime.js":("invoice-runtime.js","text/javascript"),"/invoice-reader.js":("invoice-reader.js","text/javascript")})
         if url.path in assets:
@@ -576,6 +576,7 @@ class Handler(BaseHTTPRequestHandler):
                     for row in db.execute("SELECT id, boxes FROM deliveries")
                 }
                 filter_options = {
+                    "box_deliveries": [dict(row) for row in db.execute("SELECT id,arrival,boxes FROM deliveries WHERE status='arrived' ORDER BY arrival DESC,id DESC")],
                     "colours": [row[0] for row in db.execute("""SELECT MIN(p.colour) FROM delivery_lines i
                         JOIN products p ON p.id=i.product WHERE p.colour_key<>''
                         GROUP BY p.colour_key ORDER BY p.colour_key""")],
@@ -598,9 +599,9 @@ class Handler(BaseHTTPRequestHandler):
             statuses = {value.strip() for value in filters.get("status", []) if value.strip()}
             if statuses:
                 rows = [row for row in rows if row["status"] in statuses]
-            delivery_id = filters.get("delivery", [""])[0]
-            if delivery_id:
-                rows = [row for row in rows if str(row["id"]) == delivery_id]
+            delivery_ids = {value.strip() for value in filters.get("delivery", []) if value.strip()}
+            if delivery_ids:
+                rows = [row for row in rows if str(row["id"]) in delivery_ids]
             boxes = {value.strip() for value in filters.get("boxes", []) if value.strip()}
             if boxes:
                 rows = [row for row in rows if str(row["boxes"]) in boxes]

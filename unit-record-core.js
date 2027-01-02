@@ -1,7 +1,7 @@
 /* Unit lifecycle data and exact-pence charge calculations. */
 (function(root){
  const titles={opening:'Unit Opening',closing:'Unit Closing',upgrade:'Unit Upgrade'};
- function maintenance(value){
+ function singleMaintenance(value){
   const timeIn=String(value.maintenance_time_in||'').trim(),timeOut=String(value.maintenance_time_out||'').trim();
   if(timeIn||timeOut){
    if(!timeIn||!timeOut)throw Error('Enter the date and time for both Time in and Time out.');
@@ -14,6 +14,20 @@
   const raw=String(value.maintenance_hours??'0');if(!/^\d+(?:\.\d{1,2})?$/.test(raw))throw Error('Enter valid maintenance hours.');
   const [whole,fraction='']=raw.split('.'),hours=Number(whole)*100+Number(fraction.padEnd(2,'0'));if(!Number.isSafeInteger(hours)||hours>1000000)throw Error('Maintenance hours cannot exceed 10,000.');
   return {maintenance_time_in:'',maintenance_time_out:'',maintenance_duration_minutes:null,maintenance_hours_hundredths:hours,maintenance_rate_pence:1000,maintenance_cost_pence:hours*10};
+ }
+ function maintenance(value){
+  const staff=value.maintenance_staff;
+  if(staff!==undefined&&(!Array.isArray(staff)||staff.length>50))throw Error('Select up to 50 maintenance staff.');
+  if(!staff?.length)return {...singleMaintenance(value),maintenance_staff:[]};
+  const seen=new Set(),people=staff.map(person=>{
+   if(!person||!Number.isInteger(person.contact_id)||person.contact_id<1||seen.has(person.contact_id))throw Error('Choose each maintenance staff member once from M/GM.');
+   seen.add(person.contact_id);const name=String(person.name||'').trim();if(!name||name.length>200)throw Error('Choose maintenance staff from M/GM.');
+   if(!person.time_in||!person.time_out)throw Error('Enter Time in and Time out, including dates, for '+name+'.');
+   const quote=singleMaintenance({maintenance_time_in:person.time_in,maintenance_time_out:person.time_out});
+   return {contact_id:person.contact_id,name,time_in:quote.maintenance_time_in,time_out:quote.maintenance_time_out,duration_minutes:quote.maintenance_duration_minutes,hours_hundredths:quote.maintenance_hours_hundredths,rate_pence:1000,cost_pence:quote.maintenance_cost_pence};
+  });
+  const minutes=people.reduce((sum,p)=>sum+p.duration_minutes,0);if(minutes>600000)throw Error('Total maintenance hours cannot exceed 10,000.');
+  return {maintenance_time_in:'',maintenance_time_out:'',maintenance_duration_minutes:minutes,maintenance_hours_hundredths:Math.floor((minutes*100+30)/60),maintenance_rate_pence:1000,maintenance_cost_pence:people.reduce((sum,p)=>sum+p.cost_pence,0),maintenance_staff:people};
  }
  function normalize(value){
   if(value==null)return null;
@@ -30,5 +44,5 @@
  }
  const cost=o=>o?(o.design_cost_pence||0)+(o.maintenance_cost_pence||0):0;
  function unitStatus(issues){const records=issues.filter(issue=>!issue.deleted_at&&issue.status==='solved'&&['opening','closing'].includes(issue.operation?.type)).sort((a,b)=>(b.solved_date||'').localeCompare(a.solved_date||'')||(b.lifecycle_completed_at||b.created_at||'').localeCompare(a.lifecycle_completed_at||a.created_at||'')||b.id-a.id);return records[0]?.operation.type==='closing'?'closed':'open';}
- const api={titles,normalize,cost,unitStatus,maintenance};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UnitOperations=api;
+ const api={titles,normalize,cost,unitStatus,maintenance,singleMaintenance};if(typeof window!=='undefined')root.UnitOperations=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

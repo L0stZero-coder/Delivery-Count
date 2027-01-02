@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 
 
-def maintenance(value):
+def single_maintenance(value):
     time_in = str(value.get('maintenance_time_in') or '').strip()
     time_out = str(value.get('maintenance_time_out') or '').strip()
     if time_in or time_out:
@@ -32,6 +32,32 @@ def maintenance(value):
         raise ValueError('Maintenance hours cannot exceed 10,000.')
     return dict(maintenance_time_in='', maintenance_time_out='', maintenance_duration_minutes=None,
                 maintenance_hours_hundredths=hours, maintenance_rate_pence=1000, maintenance_cost_pence=hours * 10)
+
+
+def maintenance(value):
+    staff = value.get('maintenance_staff', [])
+    if not isinstance(staff, list) or len(staff) > 50:
+        raise ValueError('Select up to 50 maintenance staff.')
+    if not staff:
+        return dict(single_maintenance(value), maintenance_staff=[])
+    people, seen = [], set()
+    for person in staff:
+        if not isinstance(person, dict) or type(person.get('contact_id')) is not int or person['contact_id'] < 1 or person['contact_id'] in seen:
+            raise ValueError('Choose each maintenance staff member once from M/GM.')
+        seen.add(person['contact_id'])
+        name = str(person.get('name', '')).strip()
+        if not name or len(name) > 200:
+            raise ValueError('Choose maintenance staff from M/GM.')
+        if not person.get('time_in') or not person.get('time_out'):
+            raise ValueError('Enter Time in and Time out, including dates, for ' + name + '.')
+        quote = single_maintenance(dict(maintenance_time_in=person['time_in'], maintenance_time_out=person['time_out']))
+        people.append(dict(contact_id=person['contact_id'], name=name, time_in=quote['maintenance_time_in'], time_out=quote['maintenance_time_out'],
+                           duration_minutes=quote['maintenance_duration_minutes'], hours_hundredths=quote['maintenance_hours_hundredths'], rate_pence=1000, cost_pence=quote['maintenance_cost_pence']))
+    minutes = sum(person['duration_minutes'] for person in people)
+    if minutes > 600000:
+        raise ValueError('Total maintenance hours cannot exceed 10,000.')
+    return dict(maintenance_time_in='', maintenance_time_out='', maintenance_duration_minutes=minutes, maintenance_hours_hundredths=(minutes * 100 + 30) // 60,
+                maintenance_rate_pence=1000, maintenance_cost_pence=sum(person['cost_pence'] for person in people), maintenance_staff=people)
 
 
 def normalize(value):

@@ -15,12 +15,12 @@
  const titles=UnitOperations.titles,dispositions={warehouse:'Stored in Warehouse',binned:'Dismantled & Binned',sold:'Sold'};
  const fieldLabel=(id,value)=>{const label=$(id).closest('label');for(const node of label.childNodes)if(node.nodeType===3){node.textContent=value;return;}};
  const labelText=(selector,value)=>{const node=document.querySelector(selector);if(node)node.textContent=value;};
- function payload(){return kind?{type:kind,stock_value:$('operation-stock').value,design_charge:$('operation-design').value,maintenance_hours:$('operation-hours').value,maintenance_time_in:$('operation-time-in').value,maintenance_time_out:$('operation-time-out').value,from_kiosk_type:$('operation-from').value,to_kiosk_type:$('operation-to').value,disposition:$('operation-disposition').value,buyer:$('operation-buyer').value,sale_value:$('operation-sale').value}:null;}
+ function payload(){return kind?{type:kind,stock_value:$('operation-stock').value,design_charge:$('operation-design').value,maintenance_hours:$('operation-hours').value,maintenance_time_in:$('operation-time-in').value,maintenance_time_out:$('operation-time-out').value,maintenance_staff:window.MaintenanceTeam?.read()||[],from_kiosk_type:$('operation-from').value,to_kiosk_type:$('operation-to').value,disposition:$('operation-disposition').value,buyer:$('operation-buyer').value,sale_value:$('operation-sale').value}:null;}
  function maintenanceQuote(){try{return UnitOperations.maintenance(payload()||{});}catch{return null;}}
  function invalidMaintenance(){return Boolean(kind&&!maintenanceQuote());}
  function extraCost(){return kind?(maintenanceQuote()?.maintenance_cost_pence||0)+(kind==='closing'?0:Math.round(Number($('operation-design').value||0)*100)):0;}
  function refreshMaintenance(){
-  const hasTimes=Boolean($('operation-time-in').value||$('operation-time-out').value),hours=$('operation-hours');
+  const hasTimes=Boolean($('operation-time-in').value||$('operation-time-out').value||window.MaintenanceTeam?.hasStaff()),hours=$('operation-hours');
   if(!hasTimes&&hours.readOnly)hours.value=Number(hours.value||0).toFixed(2);
   hours.readOnly=hasTimes;hours.step=hasTimes?'any':'0.01';
   for(const id of ['operation-hours','operation-time-in','operation-time-out'])$(id).disabled=!kind;
@@ -59,6 +59,7 @@
  function opened(issue,requested){
   const operation=issue?.operation;kind=operation?.type||requested||null;if(!titles[kind])kind=null;
   for(const [id,value] of Object.entries({'operation-stock':operation?.stock_value_pence==null?'0':(operation.stock_value_pence/100).toFixed(2),'operation-design':((operation?.design_cost_pence||0)/100).toFixed(2),'operation-hours':((operation?.maintenance_hours_hundredths||0)/100).toFixed(2),'operation-time-in':operation?.maintenance_time_in||'','operation-time-out':operation?.maintenance_time_out||'','operation-from':operation?.from_kiosk_type||editing?.unit?.details['Kiosk type']||'','operation-to':operation?.to_kiosk_type||'','operation-disposition':operation?.disposition||'','operation-buyer':operation?.buyer||'','operation-sale':((operation?.sale_value_pence||0)/100).toFixed(2)}))$(id).value=value;
+  window.MaintenanceTeam?.load(operation);
   if(kind)$('issue-description').value=titles[kind];$('operation-maintenance-details').open=false;$('kiosk-type-message').textContent='';closeKiosk('operation-from');closeKiosk('operation-to');refresh();
  }
  function describe(operation){
@@ -68,6 +69,7 @@
   if(o.design_cost_pence)result.push('Design '+money.format(o.design_cost_pence/100));
   const hours=o.maintenance_duration_minutes==null?o.maintenance_hours_hundredths/100:Number((o.maintenance_duration_minutes/60).toFixed(4));
   result.push('Maintenance '+hours+'h × £10 = '+money.format(o.maintenance_cost_pence/100));
+  for(const person of o.maintenance_staff||[]){const format=value=>new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(new Date(value+'Z'));result.push(person.name+': '+format(person.time_in)+' to '+format(person.time_out)+' · '+Math.floor(person.duration_minutes/60)+'h '+person.duration_minutes%60+'m · '+money.format(person.cost_pence/100));}
   if(o.maintenance_time_in&&o.maintenance_time_out){const format=value=>new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(new Date(value+'Z'));result.push('Time in '+format(o.maintenance_time_in)+' · Time out '+format(o.maintenance_time_out));}
   if(o.disposition)result.push('Previous kiosk: '+dispositions[o.disposition]+(o.disposition==='sold'?' to '+o.buyer+' for '+money.format(o.sale_value_pence/100):''));
   return result;

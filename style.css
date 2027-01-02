@@ -234,3 +234,4 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
  #stock-print-report .num{text-align:center;white-space:nowrap}#stock-print-report tfoot{display:table-row-group}
  #stock-print-report tfoot th,#stock-print-report tfoot td{background:#e1f0eb;font-weight:700}
 }
+.multi-filter-month{border:1px solid #dbe5e9;border-radius:7px;margin:5px 0;background:#fff}.multi-filter-month>summary{cursor:pointer;padding:10px 9px;font-size:13px;font-weight:650;color:#244d5a;list-style-position:inside}.multi-filter-month>summary>small{float:right;font-size:10px;font-weight:400;color:#6c818b;padding:2px 0 0 5px}.multi-filter-month[open]>summary{background:#eff6f5;border-bottom:1px solid #dbe5e9}.multi-filter-month .multi-filter-option{margin:3px 4px;font-size:12px}.multi-filter-month .multi-filter-empty{font-size:11px;margin:8px 12px}

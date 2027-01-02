@@ -70,6 +70,7 @@ export function readUnits(state){
         Object.assign(row,{assignees:issueNames(row),assignee_contact_ids:issueIds(row),raised_date:row.raised_date || row.created_at?.slice(0,10),travel,parts,parts_incomplete:parts.some(part=>part.unit_cost_pence==null),route_charges:routeCharges(state,row.id)});
         row.assigned_to=row.assignees.join('; ');row.recorded_route_cost_pence=row.route_charges.reduce((sum,charge)=>sum+charge.cost_pence,0);row.route_cost_pence=travel?.billing_method==='saved_route' && !travel.enabled?0:row.recorded_route_cost_pence;row.travel_cost_pence=row.route_charges.length?row.route_cost_pence:tripCost(travel);row.travel_source=row.route_charges.length?'saved_route':travel?'issue':'none';
         row.operation=parseJSON(row.operation,null);
+        if(row.operation?.maintenance_staff)row.operation.maintenance_staff=row.operation.maintenance_staff.map(person=>({...person,name:state.get('maintenance_contacts',person.contact_id)?.name||person.name}));
         row.final_cost_pence=row.parts_incomplete || (row.cost_pence==null && row.parts_cost_pence==null && !travel && !row.route_charges.length && !row.operation)?null:safeTotal(row.cost_pence,row.parts_cost_pence,row.travel_cost_pence,UnitOperations.cost(row.operation));
         row.attachments=state.rows('maintenance_attachments').filter(file=>file.issue===row.id).map(({blob_key,digest,...file})=>file);
         if(!issues.has(row.unit))issues.set(row.unit,[]);issues.get(row.unit).push(row);
@@ -84,9 +85,13 @@ export function setUnitDeleted(state,id,values,deleted,actor){
     Object.assign(unit,{deleted_at:deleted?now():null,deleted_by:deleted?actor.username:null,revision:unit.revision+1});return true;
 }
 function parseParts(values){requireValue(Array.isArray(values) && values.length<=100,'Use up to 100 parts.');return values.map(item=>{requireValue(item && text(item.name) && text(item.name).length<=500 && Number.isInteger(item.quantity) && item.quantity>=1 && item.quantity<=1000000,'Each part needs a name and a positive whole-number quantity.');return {name:text(item.name),quantity:item.quantity,unit_cost_pence:moneyPence(item.unit_cost)};});}
+function normalizeOperation(state,value,previous){
+    if(value&&Array.isArray(value.maintenance_staff)){const old=parseJSON(previous?.operation,null),allowed=new Set((old?.maintenance_staff||[]).map(person=>person.contact_id));value={...value,maintenance_staff:value.maintenance_staff.map(person=>{const contact=person&&state.get('maintenance_contacts',person.contact_id);requireValue(contact&&(contact.active||allowed.has(contact.id)),'Choose available maintenance staff from M/GM.');return {...person,name:contact.name};})};}
+    return UnitOperations.normalize(value);
+}
 export function saveIssue(state,unitId,id,values){
     const unit=state.get('maintenance_units',unitId);requireValue(unit && !unit.deleted_at,'Restore this unit before recording or updating its issues.');const previous=id!=null?state.get('maintenance_issues',id):null;if(id!=null){checkRevision(previous,values.revision);requireValue(previous.unit===unitId && !previous.deleted_at,'Restore this repair before editing it.');}
-    let operation;try{operation=values.operation===undefined?parseJSON(previous?.operation,null):UnitOperations.normalize(values.operation);}catch(error){requireValue(false,error.message);}
+    let operation;try{operation=values.operation===undefined?parseJSON(previous?.operation,null):normalizeOperation(state,values.operation,previous);}catch(error){requireValue(false,error.message);}
     requireValue(!(operation?.type==='closing' && (values.parts?.length || values.parts_cost || values.parts_used)),'Closing records do not have an assets list.');
     const description=text(values.description),instructions=text(values.instructions),status=values.status || 'open',priority=values.priority || 'medium',planned=validDate(values.planned_date || ''),solved=status==='solved'?validDate(values.solved_date,true):'',raised=validDate(values.raised_date ?? today(),true);
     requireValue(description && description.length<=5000 && description.replace(/^\s*\d+\.\s*/gm,'').trim() && instructions.length<=5000,'Describe at least one issue, up to 5,000 characters.');

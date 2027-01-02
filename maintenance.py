@@ -323,6 +323,11 @@ def read_units(database):
             record['travel_source'] = 'saved_route' if record['route_charges'] else 'issue' if record['travel'] else 'none'
             record["parts"] = json.loads(record["parts"]) if record["parts"] is not None else legacy_parts(record)
             record["operation"] = json.loads(record["operation"]) if record["operation"] else None
+            if record['operation'] and record['operation'].get('maintenance_staff'):
+                for person in record['operation']['maintenance_staff']:
+                    contact = db.execute('SELECT name FROM maintenance_contacts WHERE id=?', (person['contact_id'],)).fetchone()
+                    if contact:
+                        person['name'] = contact[0]
             record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
             record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"] and not record['route_charges'] and not record["operation"]) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"] + unit_records.cost(record["operation"])
             issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
@@ -414,7 +419,21 @@ def save_issue(database, unit_id, issue_id, values):
             old_operation = operation_db.execute("SELECT operation FROM maintenance_issues WHERE id=? AND unit=?", (issue_id, unit_id)).fetchone()
             operation = json.loads(old_operation[0]) if old_operation and old_operation[0] else None
     else:
-        operation = unit_records.normalize(values.get("operation"))
+        raw_operation = values.get("operation")
+        if isinstance(raw_operation, dict) and isinstance(raw_operation.get('maintenance_staff'), list):
+            with closing(sqlite3.connect(database)) as staff_db:
+                people = {row[0]: dict(id=row[0], name=row[1], active=row[2]) for row in staff_db.execute('SELECT id,name,active FROM maintenance_contacts')}
+                old = staff_db.execute('SELECT operation FROM maintenance_issues WHERE id=? AND unit=?', (issue_id, unit_id)).fetchone() if issue_id else None
+                previous_operation = json.loads(old[0]) if old and old[0] else {}
+            allowed = {person['contact_id'] for person in previous_operation.get('maintenance_staff', [])}
+            clean_staff = []
+            for person in raw_operation['maintenance_staff']:
+                contact = people.get(person.get('contact_id')) if isinstance(person, dict) else None
+                if not contact or not (contact['active'] or contact['id'] in allowed):
+                    raise ValueError('Choose available maintenance staff from M/GM.')
+                clean_staff.append(dict(person, name=contact['name']))
+            raw_operation = dict(raw_operation, maintenance_staff=clean_staff)
+        operation = unit_records.normalize(raw_operation)
     if operation and operation['type'] == 'closing' and (values.get('parts') or values.get('parts_cost') or values.get('parts_used')):
         raise ValueError('Closing records do not have an assets list.')
     operation_json = json.dumps(operation) if operation else None

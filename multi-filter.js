@@ -10,6 +10,7 @@
     const values = id => [...document.getElementById(id).selectedOptions].map(option => option.value).filter(Boolean);
     function mount(select) {
         const id = select.id;
+        let groups = null;
         const oldLabel = select.parentElement;
         const labelText = oldLabel.firstChild.textContent.trim();
         const placeholder = select.querySelector('option[value=""]')?.textContent || 'All options';
@@ -28,7 +29,7 @@
         oldLabel.replaceWith(field);
         field.append(label,button,select);
 
-        // A body-level panel avoids clipping inside the contact directory card.
+        // Keep modal options inside the native dialog top layer; page filters use the body.
         const panel = node('section',null,'multi-filter-panel');
         panel.id = id + '-panel';
         panel.setAttribute('aria-label',labelText + ' options');
@@ -47,8 +48,9 @@
         const done = node('button','Done');
         clear.type = done.type = 'button';
         footer.append(count,clear,done);
-        panel.append(search,list,footer);
-        document.body.append(panel);
+        const groupHint=node('p','Date and other filters still apply.','multi-filter-empty');groupHint.hidden=true;
+        panel.append(search,groupHint,list,footer);
+        (select.closest('dialog')||document.body).append(panel);
 
         function summary() {
             const chosen = [...select.selectedOptions];
@@ -62,7 +64,8 @@
         function renderOptions() {
             const query = search.value.trim().toLocaleLowerCase();
             const fragment = document.createDocumentFragment();
-            for (const option of [...select.options].filter(option => option.textContent.toLocaleLowerCase().includes(query))) {
+            const expanded=new Set([...list.querySelectorAll('details[open]')].map(group=>group.dataset.group));
+            const optionRow=option=>{
                 const row = node('label',null,'multi-filter-option');
                 const checkbox = node('input');
                 checkbox.type = 'checkbox';
@@ -74,7 +77,20 @@
                     select.dispatchEvent(new Event('change',{bubbles:true}));
                 });
                 row.append(checkbox,node('span',option.textContent));
-                fragment.append(row);
+                return row;
+            };
+            if(groups){
+                const indexed=new Map([...select.options].map(option=>[option.value,option])),seen=new Set();
+                for(const group of groups){const headingMatch=group.label.toLocaleLowerCase().includes(query),options=group.options.map(option=>indexed.get(String(option.value))).filter(Boolean);for(const option of options)seen.add(option.value);
+                    const matching=options.filter(option=>headingMatch||option.textContent.toLocaleLowerCase().includes(query));if(query&&!headingMatch&&!matching.length)continue;
+                    const details=node('details',null,'multi-filter-month');details.dataset.group=group.label;details.open=Boolean(query)||expanded.has(group.label);
+                    const title=node('summary');title.append(node('span',group.label),node('small',options.length+' '+(options.length===1?'delivery':'deliveries')));details.append(title);
+                    if(matching.length)for(const option of matching)details.append(optionRow(option));else details.append(node('p','No arrivals recorded.','multi-filter-empty'));fragment.append(details);
+                }
+                const retained=[...select.options].filter(option=>option.selected&&!seen.has(option.value)&&(!query||option.textContent.toLocaleLowerCase().includes(query)));
+                if(retained.length){fragment.append(node('p','Other selected options','multi-filter-empty'));for(const option of retained)fragment.append(optionRow(option));}
+            }else{
+                for(const option of [...select.options].filter(option=>option.textContent.toLocaleLowerCase().includes(query)))fragment.append(optionRow(option));
             }
             if (!fragment.childNodes.length) fragment.append(node('p','No matching options.','multi-filter-empty'));
             list.replaceChildren(fragment);
@@ -102,6 +118,7 @@
             panel.hidden = false;
             button.setAttribute('aria-expanded','true');
             search.value = '';
+            if(groups)list.replaceChildren();
             renderOptions();
             position();
             search.focus();
@@ -112,7 +129,7 @@
         });
         search.addEventListener('input',renderOptions);
         search.addEventListener('keydown',event => {
-            if (event.key === 'ArrowDown') { event.preventDefault(); list.querySelector('input')?.focus(); }
+            if (event.key === 'ArrowDown') { event.preventDefault(); list.querySelector('summary, input')?.focus(); }
         });
         panel.addEventListener('keydown',event => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
@@ -141,7 +158,10 @@
                 summary();
                 if (!panel.hidden) renderOptions();
             },
-            setOptions(options) {
+            setValues(next,emit=false){const chosen=new Set(next.map(String));for(const option of select.options)option.selected=chosen.has(option.value);summary();if(!panel.hidden)renderOptions();if(emit)select.dispatchEvent(new Event('change',{bubbles:true}));},
+            setGroups(next){groupHint.hidden=false;groups=next.map(group=>({label:String(group.label),options:group.options.map(option=>({value:String(option.value),label:String(option.label)}))}));this.setOptions(groups.flatMap(group=>group.options),true);if(!panel.hidden)renderOptions();},
+            setOptions(options,keepGroups=false) {
+                if(!keepGroups){groups=null;groupHint.hidden=true;}
                 const previous = new Set(values(id));
                 const next = options.map(option => typeof option === 'object' ? {value:String(option.value),label:String(option.label)} : {value:String(option),label:String(option)});
                 for (const option of select.selectedOptions) {
@@ -160,6 +180,8 @@
         values,
         clear:id => controls.get(id).clear(),
         setOptions:(id,options) => controls.get(id).setOptions(options),
+        setValues:(id,values,emit=false)=>controls.get(id).setValues(values,emit),
+        setGroups:(id,groups)=>controls.get(id).setGroups(groups),
         isOpen:() => [...controls.values()].some(control => control.isOpen()),
     };
     for (const select of document.querySelectorAll('select[data-multi-filter]')) mount(select);

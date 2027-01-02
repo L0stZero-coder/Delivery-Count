@@ -10,6 +10,29 @@ import unit_records
 
 
 class UnitRecordTests(unittest.TestCase):
+    def test_separate_staff_hours_pay_and_contact_validation(self):
+        staff = [dict(contact_id=1, name='Alex', time_in='2027-01-01T09:00', time_out='2027-01-01T11:30'),
+                 dict(contact_id=2, name='Sam', time_in='2027-01-01T10:00', time_out='2027-01-01T11:45')]
+        quote = unit_records.maintenance(dict(maintenance_staff=staff))
+        self.assertEqual([person['cost_pence'] for person in quote['maintenance_staff']], [2500, 1750])
+        self.assertEqual(quote['maintenance_cost_pence'], 4250)
+        with self.assertRaises(ValueError):
+            unit_records.maintenance(dict(maintenance_staff=[staff[0], staff[0]]))
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'team.sqlite3'
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES('1','{}')")
+                db.executemany("INSERT INTO maintenance_contacts(id,role,name,name_key) VALUES(?,'maintenance',?,?)", [(1, 'Alex', 'alex'), (2, 'Sam', 'sam')])
+            values = dict(description='Unit Opening', operation=dict(type='opening', maintenance_staff=staff), parts=[], request_id=str(uuid.uuid4()))
+            maintenance.save_issue(database, 1, None, values)
+            record = maintenance.read_units(database)[0]['issues'][0]
+            self.assertEqual(record['final_cost_pence'], 4250)
+            self.assertEqual(record['operation']['maintenance_staff'][1]['time_out'], '2027-01-01T11:45')
+            values['operation']['maintenance_staff'] = [dict(staff[0], contact_id=999)]
+            with self.assertRaises(ValueError):
+                maintenance.save_issue(database, 1, None, values | dict(request_id=str(uuid.uuid4())))
+
     def test_maintenance_dates_times_and_minute_accurate_hourly_pay(self):
         base = dict(maintenance_time_in='2026-12-31T23:30', maintenance_time_out='2027-01-01T02:00', maintenance_hours='999')
         result = unit_records.maintenance(base)

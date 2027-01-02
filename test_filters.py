@@ -36,6 +36,7 @@ class DeliveryFilterTests(unittest.TestCase):
                         return json.load(response)
                 try:
                     cases=[({},[1,2,3,4]),
+                           ({'delivery':['1','4']},[1,4]),
                            ({'status':['arrived','expected']},[1,2,4]),
                            ({'boxes':['69','95','100']},[1,3,4]),
                            ({'colours':['Black','blue']},[1,2]),
