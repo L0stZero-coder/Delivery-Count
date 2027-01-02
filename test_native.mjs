@@ -163,3 +163,14 @@ test('reporting periods calculate selected historical month and year without fil
  assert.equal(result.deliveries.length,4);assert.equal(result.summary_year,'2024');assert.equal(result.summary_month,'2024-02');assert.equal(result.yearly_arrived_deliveries,2);assert.equal(result.yearly_arrived_boxes,5);assert.equal(result.yearly_arrived_units,30);assert.equal(result.monthly_arrived_units,10);assert.equal(result.monthly_stock_value.value_pence,1000);assert.equal(result.yearly_stock_value.value_pence,3000);
  for(const query of [{summary_month:'2024-13'},{summary_year:'2025',summary_month:'2024-02'},{summary_year:'bad'}])assert.throws(()=>delivery.deliveryList(state,new URLSearchParams(query)),/valid summary/);
 });
+
+test('parts VAT is rounded once, included in final costs, retained on edit and rejected when invalid',()=>{
+ const state=new Records();state.insert('maintenance_units',{details:{},revision:0},1);
+ const values={description:'Replace hinge',cost:'10.00',parts:[{name:'Hinge',quantity:3,unit_cost:'2.15'}],parts_vat_rate:'20',request_id:randomUUID()};
+ const id=maintenance.saveIssue(state,1,null,values);let issue=maintenance.readUnits(state)[0].issues[0];
+ assert.equal(issue.parts_net_cost_pence,645);assert.equal(issue.parts_vat_pence,129);assert.equal(issue.parts_cost_pence,774);assert.equal(issue.final_cost_pence,1774);
+ maintenance.saveIssue(state,1,id,{...values,parts_vat_rate:undefined,revision:0});assert.equal(state.get('maintenance_issues',id).parts_vat_rate_bp,2000);
+ for(const rate of ['-1','100.01','bad'])assert.throws(()=>maintenance.saveIssue(state,1,null,{...values,parts_vat_rate:rate,request_id:randomUUID()}));
+ const tiny=maintenance.saveIssue(state,1,null,{...values,parts:[{name:'Bolt',quantity:1,unit_cost:'0.03'}],request_id:randomUUID()});assert.equal(state.get('maintenance_issues',tiny).parts_vat_pence,1);
+ const zero=maintenance.saveIssue(state,1,null,{...values,parts_vat_rate:'0',request_id:randomUUID()});assert.equal(state.get('maintenance_issues',zero).parts_cost_pence,645);
+});

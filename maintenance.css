@@ -653,3 +653,5 @@ button.contact-remove:hover { background:#f9e4dc; }
 .multi-unit-files { font-size:.75rem; margin:.6rem 0 0; }
 .multi-issue-owner { background:#eef6f1; border-left:3px solid #539b80; padding:.7rem 1rem; margin:0; font-size:.8125rem; color:#2b6651; }
 @media(max-width:650px) { .multi-unit-block { padding:.6rem; } }
+
+.issue-costs{border:1px solid #d5e4e4;border-radius:10px;padding:.6rem 1rem;background:#fff}.issue-costs+ .issue-costs{margin-top:.25rem}.issue-costs>summary{color:#174f46}.parts-vat-row{display:flex;align-items:end;gap:1rem;margin:1rem 0}.parts-vat-row label{max-width:150px}.parts-vat-row .issue-meta{margin:0 0 .5rem}.issue-costs .parts-section,.issue-costs .travel-section{border-top:0;padding-top:.7rem}@media(max-width:600px){.parts-vat-row{align-items:stretch;flex-direction:column}}

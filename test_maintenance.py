@@ -255,5 +255,22 @@ class MaintenanceTests(unittest.TestCase):
 
 
 
+    def test_parts_vat(self):
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as folder:
+            database=Path(folder)/"vat.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES ('vat','{}')")
+            values=dict(description="VAT test",cost="10.00",parts=[dict(name="Hinge",quantity=3,unit_cost="2.15")],parts_vat_rate="20",request_id=str(uuid.uuid4()))
+            issue_id=maintenance.save_issue(database,1,None,values)
+            record=maintenance.read_units(database)[0]["issues"][0]
+            self.assertEqual((record["parts_net_cost_pence"],record["parts_vat_pence"],record["parts_cost_pence"],record["final_cost_pence"]),(645,129,774,1774))
+            for rate in ("-1","100.01","bad"):
+                with self.assertRaises(ValueError):maintenance.save_issue(database,1,None,dict(values,parts_vat_rate=rate,request_id=str(uuid.uuid4())))
+            maintenance.save_issue(database,1,issue_id,dict(values,revision=0,parts_vat_rate="0"))
+            self.assertEqual(maintenance.read_units(database)[0]["issues"][0]["parts_cost_pence"],645)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -88,12 +88,16 @@ export function saveIssue(state,unitId,id,values){
     const cost=moneyPence(values.cost);let parts=null,partsUsed=text(values.parts_used),partsCost=moneyPence(values.parts_cost);
     if(values.parts!==undefined){parts=parseParts(values.parts);partsUsed=parts.map(part=>part.name).join(', ');partsCost=!parts.length || parts.some(part=>part.unit_cost_pence==null)?null:safeTotal(...parts.map(part=>part.quantity*part.unit_cost_pence));}
     else requireValue(partsUsed.length<=2000,'Parts description is too long.');
+    const partsVatRate=moneyPence(values.parts_vat_rate ?? ((previous?.parts_vat_rate_bp || 0)/100).toFixed(2)) ?? 0;
+    requireValue(partsVatRate<=10000,'Parts VAT must be between 0 and 100 percent.');
+    const partsNet=partsCost,partsVat=partsNet==null?null:Number((BigInt(partsNet)*BigInt(partsVatRate)+5000n)/10000n);
+    if(partsCost!=null)partsCost=safeTotal(partsNet,partsVat);
     const travel=normalizeTravel(values.travel),names=values.assignees ?? (text(values.assigned_to)?[text(values.assigned_to)]:[]),assignments=resolveAssignees(state,names,values.assignee_contact_ids,previous || {});
     requireValue(travel?.billing_method!=='mileage' || travel.legs.every(leg=>leg.charge_unit_id==null || leg.charge_unit_id===unitId),'Charge standalone travel to this issue’s unit.');
     const extra=Object.fromEntries(['contractor','contractor_contact','invoice_reference'].map(field=>[field,text(values[field])]));requireValue(Object.values(extra).every(value=>value.length<=500),'Contractor and invoice details must be under 500 characters.');
     const charges=id!=null?routeCharges(state,id):[];
     safeTotal(cost,partsCost,travel?.billing_method==='saved_route' && !travel.enabled?0:charges.length?charges.reduce((sum,row)=>sum+row.cost_pence,0):tripCost(travel));
-    const fields={description,instructions,status,priority,planned_date:planned,solved_date:solved,raised_date:raised,cost_pence:cost,parts,parts_used:partsUsed,parts_cost_pence:partsCost,travel,...assignments,...extra};
+    const fields={description,instructions,status,priority,planned_date:planned,solved_date:solved,raised_date:raised,cost_pence:cost,parts,parts_used:partsUsed,parts_cost_pence:partsCost,parts_net_cost_pence:partsNet,parts_vat_rate_bp:partsVatRate,parts_vat_pence:partsVat,travel,...assignments,...extra};
     if(previous){Object.assign(previous,fields,{revision:previous.revision+1});return id;}
     const request=uuid(values.request_id),duplicate=state.rows('maintenance_issues').find(issue=>issue.request_id===request);if(duplicate)return duplicate.id;
     return state.insert('maintenance_issues',{unit:unitId,...fields,request_id:request,revision:0,created_at:now()}).id;

@@ -111,8 +111,8 @@
 <label class="issue-field issue-status-field">Status<select id="issue-status"><option value="open">Open</option><option value="postponed">Postponed</option><option value="solved">Resolved</option></select></label>
 <label class="issue-field issue-instructions-field">Instructions<textarea id="issue-instructions" rows="3" maxlength="5000" placeholder="Instructions for completing the repair"></textarea></label>
 <label class="issue-field issue-raised-field">Raised issue date<input id="issue-raised" type="date" required></label>
-<div class="issue-field issue-travel-field"><span>Travel charges</span><button id="issue-travel-shortcut" type="button" class="issue-charge-button" aria-label="View travel charges in Contractor, cost and invoice"><strong id="issue-travel-summary">£0.00</strong><span>View / edit travel <span aria-hidden="true">↗</span></span></button></div>
-<div class="issue-field issue-parts-field"><span>Parts charge</span><button id="issue-parts-shortcut" type="button" class="issue-charge-button" aria-label="Edit parts charge in Contractor, cost and invoice"><strong id="issue-parts-summary">£0.00</strong><span>View / edit parts <span aria-hidden="true">↗</span></span></button></div>
+<div class="issue-field issue-travel-field"><span>Travel charges</span><button id="issue-travel-shortcut" type="button" class="issue-charge-button" aria-label="View travel charges"><strong id="issue-travel-summary">£0.00</strong><span>View / edit travel <span aria-hidden="true">↗</span></span></button></div>
+<div class="issue-field issue-parts-field"><span>Parts charge</span><button id="issue-parts-shortcut" type="button" class="issue-charge-button" aria-label="Edit parts charge"><strong id="issue-parts-summary">£0.00</strong><span>View / edit parts <span aria-hidden="true">↗</span></span></button></div>
 <label class="issue-field issue-planned-field">Planned resolution date<input id="issue-planned" type="date"></label>
 <div class="assignee-picker issue-field issue-assignee-field">
 <label for="issue-assignee">Who can do it</label>
@@ -125,16 +125,7 @@
 <button id="issue-add-unit" type="button" class="secondary issue-add-unit">Add Unit</button>
 </div>
 <label id="solved-label" class="issue-resolved-field" hidden>Resolved date<input id="issue-solved" type="date"></label>
-<details class="issue-costs"><summary>Contractor, cost and invoice</summary><div class="issue-dates">
-<label>Contractor<input id="issue-contractor" maxlength="500"></label><label>Contractor contact<input id="issue-contact" maxlength="500"></label>
-<label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label>
-</div>
-<section id="issue-parts-section" class="parts-section" aria-label="Parts used">
-<div class="parts-heading"><h3>Parts used</h3><button id="add-part" class="secondary" type="button">Add part</button></div>
-<div id="issue-parts-list"></div>
-<div class="parts-total"><span>Parts total (GBP)</span><output id="issue-parts-total">£0.00</output></div>
-</section>
-<section id="issue-travel-section" class="travel-section" aria-label="Travel charges">
+<details id="issue-travel-details" class="issue-costs"><summary>Travel charges</summary><section id="issue-travel-section" class="travel-section" aria-label="Travel charges">
 <h3>Travel</h3>
 <p id="issue-route-charge-note" class="trip-charge-note" hidden></p>
 <label class="travel-toggle"><input id="include-travel" type="checkbox">Include van travel charges</label>
@@ -161,10 +152,24 @@
 <p class="issue-meta">Postcode driving estimates by openrouteservice / OpenStreetMap contributors, using your van’s height and loaded weight. Each leg is rounded to the nearest penny; the total is the sum of the leg charges.</p>
 </div>
 </section>
-<div class="final-cost"><span>Final total (GBP)</span><output id="issue-final-cost">£0.00</output></div>
+</details>
+<details id="issue-parts-details" class="issue-costs"><summary>Parts</summary><section id="issue-parts-section" class="parts-section" aria-label="Parts used">
+<div class="parts-heading"><h3>Parts used</h3><button id="add-part" class="secondary" type="button">Add part</button></div>
+<div id="issue-parts-list"></div>
+<div class="parts-vat-row"><label>VAT (%)<input id="issue-parts-vat" type="number" min="0" max="100" step="0.01" value="0"></label><p class="issue-meta">Enter part unit costs before VAT. VAT applies to parts only; use 0 for no additional VAT.</p></div>
+<div class="parts-total"><span>Parts subtotal (GBP)</span><output id="issue-parts-subtotal">£0.00</output></div>
+<div class="parts-total"><span>VAT amount (GBP)</span><output id="issue-parts-vat-total">£0.00</output></div>
+<div class="parts-total"><span>Parts total including VAT (GBP)</span><output id="issue-parts-total">£0.00</output></div>
 <label class="invoice-upload">Invoice attachment<input id="invoice-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"></label>
 <ul id="invoice-attachments"></ul>
+</section>
 </details>
+<details id="issue-contractor-details" class="issue-costs"><summary>Contractor</summary><div class="issue-dates">
+<label>Contractor<input id="issue-contractor" maxlength="500"></label><label>Contractor contact<input id="issue-contact" maxlength="500"></label>
+<label>Repair cost (GBP)<input id="issue-cost" type="number" min="0" max="999999999" step="0.01"></label>
+</div>
+</details>
+<div class="final-cost"><span>Final total (GBP)</span><output id="issue-final-cost">£0.00</output></div>
 <section class="attachment-panel"><h3>Photos, videos and documents</h3><ul id="issue-attachments"></ul>
 <label>Category<select id="attachment-kind"><option value="photo">Damage photo / video</option><option value="completion">Completion evidence</option><option value="document">Document</option><option value="invoice">Invoice</option></select></label>
 <label>Add files<input id="issue-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.mp4,.m4v,.mov,.webm"></label>

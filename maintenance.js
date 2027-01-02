@@ -84,6 +84,7 @@ function openIssue(unit = null, issue = null) {
     el('issue-contact').value = issue?.contractor_contact || '';
     el('issue-instructions').value = issue?.instructions || '';
     el('issue-raised').value = issue?.raised_date || issue?.created_at?.slice(0,10) || todayIso();
+    el('issue-parts-vat').value=((issue?.parts_vat_rate_bp || 0)/100).toFixed(2);
     el('issue-parts-list').replaceChildren();
     for (const part of issue?.parts || []) addPartRow(part);
     if (!issue?.parts?.length) addPartRow();
@@ -416,6 +417,7 @@ function issuePayload() {
             instructions: el('issue-instructions').value,
             raised_date: el('issue-raised').value,
             parts: readPartRows(),
+            parts_vat_rate: el('issue-parts-vat').value,
             travel: readTravel(),
             description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
             assigned_to: issueAssignees.map(person => person.name).join('; '),
@@ -1117,12 +1119,12 @@ el('export-issues').addEventListener('click', () => {
     const report = selectedIssues.size
         ? units.flatMap((unit) => unit.issues.filter((issue) => selectedIssues.has(issue.id)).map((issue) => ({unit,issue})))
         : issuesInCurrentView();
-    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts cost GBP','Final cost GBP','Instructions','Driver','Travel date','Initial postcode','Destination stops','Final postcode','Total miles','Charge per mile GBP','Travel cost GBP','Travel legs','Legacy diesel GBP per litre','Attachments'];
+    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts subtotal GBP','Parts VAT %','Parts VAT GBP','Parts cost GBP','Final cost GBP','Instructions','Driver','Travel date','Initial postcode','Destination stops','Final postcode','Total miles','Charge per mile GBP','Travel cost GBP','Travel legs','Legacy diesel GBP per litre','Attachments'];
     downloadCsv('maintenance-issues.csv', headings, report.map(({unit,issue}) => [
         unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
         issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.raised_date || issue.created_at,issue.planned_date,issue.solved_date,
         issue.contractor,issue.contractor_contact,issue.cost_pence == null ? '' : (issue.cost_pence/100).toFixed(2),
-        issue.parts?.map(partDescription).join('; ') || '', issue.parts_cost_pence == null ? '' : (issue.parts_cost_pence/100).toFixed(2),
+        issue.parts?.map(partDescription).join('; ') || '', issue.parts_net_cost_pence==null?(issue.parts_cost_pence==null?'':(issue.parts_cost_pence/100).toFixed(2)):(issue.parts_net_cost_pence/100).toFixed(2), (issue.parts_vat_rate_bp || 0)/100, ((issue.parts_vat_pence || 0)/100).toFixed(2), issue.parts_cost_pence == null ? '' : (issue.parts_cost_pence/100).toFixed(2),
         issue.final_cost_pence == null ? '' : (issue.final_cost_pence/100).toFixed(2), issue.instructions,
         issueTravel(issue)?.driver || issue.route_charges?.[0]?.driver || '', issueTravel(issue)?.trip_date || issue.route_charges?.[0]?.trip_date || '', issueTravel(issue) ? tripPostcodes(issueTravel(issue))[0] : '',
         issueTravel(issue) ? tripPostcodes(issueTravel(issue)).slice(1,-1).join('; ') : '', issueTravel(issue) ? tripPostcodes(issueTravel(issue)).at(-1) : '',
@@ -1368,6 +1370,12 @@ function updateFinalCost() {
         if (active && !valid) incomplete = true;
         total += subtotal;
     }
+    const vatRate=el('issue-parts-vat').value,vatBp=Math.round(Number(vatRate || 0)*100);
+    if(!Number.isFinite(Number(vatRate)) || Number(vatRate)<0 || Number(vatRate)>100 || !Number.isSafeInteger(total))incomplete=true;
+    const vat=incomplete?0:Number((BigInt(total)*BigInt(vatBp)+5000n)/10000n);
+    el('issue-parts-subtotal').textContent=incomplete?'Not set':money.format(total/100);
+    el('issue-parts-vat-total').textContent=incomplete?'Not set':money.format(vat/100);
+    total+=vat;
     el('issue-parts-total').textContent = incomplete ? 'Not set' : money.format(total / 100);
     el('issue-parts-summary').textContent = el('issue-parts-total').textContent;
     el('issue-route-charge-note').hidden=!hasSavedRouteCharges();
@@ -1384,11 +1392,12 @@ for (const [button,section,focus] of [
     ['issue-parts-shortcut','issue-parts-section','.part-name'],
     ['issue-travel-shortcut','issue-travel-section','#include-travel'],
 ]) el(button).addEventListener('click', () => {
-    el('issue-form').querySelector('.issue-costs').open = true;
+    el(section).closest('details').open = true;
     el(section).scrollIntoView({block:'nearest'});
     el(section).querySelector(focus)?.focus({preventScroll:true});
 });
 el('issue-cost').addEventListener('input', updateFinalCost);
+el('issue-parts-vat').addEventListener('input',updateFinalCost);
 el('add-part').addEventListener('click', () => { addPartRow(); updateFinalCost(); });
 
 function partDescription(part) {
@@ -1400,6 +1409,7 @@ function issueCostText(issue) {
     const values = [];
     if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
     if (issue.parts?.length) values.push('Parts: ' + issue.parts.map(partDescription).join('; '));
+    if (issue.parts_vat_pence) values.push('Parts VAT '+(issue.parts_vat_rate_bp/100)+'% '+money.format(issue.parts_vat_pence/100));
     if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
     if (issue.travel || issue.route_charges?.length) values.push('Travel ' + money.format(issue.travel_cost_pence / 100));
     if (issue.parts_incomplete) values.push('Total not set — missing part cost');

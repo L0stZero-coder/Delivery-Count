@@ -76,6 +76,9 @@ def initialize(db):
             "parts": "TEXT",
             "parts_used": "TEXT NOT NULL DEFAULT ''",
             "parts_cost_pence": "INTEGER",
+            "parts_net_cost_pence": "INTEGER",
+            "parts_vat_rate_bp": "INTEGER NOT NULL DEFAULT 0",
+            "parts_vat_pence": "INTEGER",
             "priority": "TEXT NOT NULL DEFAULT 'medium'",
             "cost_pence": "INTEGER",
             "contractor": "TEXT NOT NULL DEFAULT ''",
@@ -391,6 +394,20 @@ def save_issue(database, unit_id, issue_id, values):
         parts_cost = None if not parts or any(part["unit_cost_pence"] is None for part in parts) else sum(part["quantity"] * part["unit_cost_pence"] for part in parts)
         if (parts_cost or 0) + (cost_pence or 0) > 9007199254740991:
             raise ValueError("The final cost is too large.")
+    old_vat = 0
+    if issue_id and "parts_vat_rate" not in values:
+        with closing(sqlite3.connect(database)) as vat_db:
+            existing_vat = vat_db.execute("SELECT parts_vat_rate_bp FROM maintenance_issues WHERE id=? AND unit=?", (issue_id,unit_id)).fetchone()
+            old_vat = (existing_vat[0] or 0) if existing_vat else 0
+    vat_rate = money_pence(values.get("parts_vat_rate", str(Decimal(old_vat)/100))) or 0
+    if vat_rate > 10000:
+        raise ValueError("Parts VAT must be between 0 and 100 percent.")
+    parts_net = parts_cost
+    parts_vat = None if parts_net is None else (parts_net * vat_rate + 5000) // 10000
+    if parts_cost is not None:
+        parts_cost += parts_vat
+    if (parts_cost or 0) + (cost_pence or 0) > 9007199254740991:
+        raise ValueError("The final cost is too large.")
     raised = valid_date(str(values.get("raised_date", date.today().isoformat())))
     if not raised or len(instructions) > 5000 or (parts_json is None and len(parts_used) > 2000):
         raise ValueError("Enter a raised date, instructions up to 5,000 characters and parts up to 2,000 characters.")
@@ -422,14 +439,14 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError('The final cost is too large.')
         names,contact_ids=assignees.resolve(db,names,values.get("assignee_contact_ids"),previous)
         assigned="; ".join(names)
-        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json,json.dumps(names),json.dumps(contact_ids))
+        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json,json.dumps(names),json.dumps(contact_ids),parts_net,vat_rate,parts_vat)
         if issue_id:
             revision = values.get("revision")
             if not isinstance(revision, int):
                 raise ValueError("Reload the issue before saving.")
             changed = db.execute("""
                 UPDATE maintenance_issues SET description=?, assigned_to=?, status=?, planned_date=?,
-                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, travel=?, assignees=?, assignee_contact_ids=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
+                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, travel=?, assignees=?, assignee_contact_ids=?, parts_net_cost_pence=?, parts_vat_rate_bp=?, parts_vat_pence=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
             """, (*fields, issue_id, unit_id, revision)).rowcount
             if not changed:
                 return False
@@ -441,8 +458,8 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError("Reload the page before adding an issue.") from None
             db.execute("""
                 INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date,
-                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, travel, assignees, assignee_contact_ids, request_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, travel, assignees, assignee_contact_ids, parts_net_cost_pence, parts_vat_rate_bp, parts_vat_pence, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(request_id) DO NOTHING
             """, (unit_id, *fields, request_id))
             issue_id = db.execute("SELECT id FROM maintenance_issues WHERE request_id=?", (request_id,)).fetchone()[0]
