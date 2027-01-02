@@ -243,7 +243,8 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
 :is(#repairs, #resolved) .repair-issue-heading .issue-edit { margin:0 0 0 auto; min-height:34px; background:#176a59; color:white; font-size:.8125rem; border-radius:6px; }
 :is(#repairs, #resolved) .repair-issue-heading .issue-edit:hover { background:#0f5245; }
 :is(#repairs, #resolved) .repair-issue-content > .repair-description { font-size:1rem; line-height:1.7; color:#1b3441; margin:.5rem 0 1.1rem; }
-.repair-info { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.85rem; }
+.repair-info { grid-template-columns:repeat(5,minmax(0,1fr)); gap:.85rem; }
+.repair-total-cost dd { color:#116758; font-weight:700; font-variant-numeric:tabular-nums; }
 .repair-info-field { display:grid; align-content:start; gap:.4rem; min-width:0; }
 .repair-info-field dt { font-size:.75rem; font-weight:500; }
 .repair-info-field dd { font-size:.875rem; font-weight:600; line-height:1.5; }

@@ -753,9 +753,11 @@ function renderRepairs(resolved) {
                 ['Raised', showDate(issue.raised_date || issue.created_at)],
                 ['Planned', showDate(issue.planned_date)],
                 [resolved ? 'Resolved' : 'Evidence', resolved ? showDate(issue.solved_date) : issue.attachments.length + (issue.attachments.length === 1 ? ' file' : ' files')],
+                ['Total cost', issue.final_cost_pence == null ? 'Not recorded' : money.format(issue.final_cost_pence / 100)],
                 ['Who can do it', issue.assigned_to || 'Unassigned'],
             ]) {
                 const field = textElement('div','','repair-info-field');
+                if (label === 'Total cost') field.classList.add('repair-total-cost');
                 field.append(textElement('dt', label), label === 'Who can do it' ? assigneeTags(issue,!resolved) : textElement('dd', value));
                 info.append(field);
             }
