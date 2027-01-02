@@ -217,9 +217,13 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 
 #stock-print-report{display:none}
 @media print{
+ @page stock-template{
+  size:landscape;margin:12mm 12mm 16mm;
+  @bottom-center{content:"Page " counter(page) " of " counter(pages);font-family:Arial,sans-serif;font-size:8pt;color:#42635b;vertical-align:middle}
+ }
  body.printing-stock{background:#fff;color:#12313b;font-size:9pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
  body.printing-stock> :not(#stock-print-report){display:none!important}
- body.printing-stock>#stock-print-report{display:block!important;width:100%}
+ body.printing-stock>#stock-print-report{display:block!important;width:100%;page:stock-template}
  #stock-print-report h1{font-size:18pt;margin:0 0 5mm}#stock-print-report p{font-size:9pt;margin:0 0 3mm}
  #stock-print-report table{width:100%;min-width:0;border-collapse:collapse;table-layout:auto;font-size:9pt}
  #stock-print-report th,#stock-print-report td{padding:2.5mm;border:1px solid #b8cdca;white-space:normal;overflow-wrap:anywhere}
