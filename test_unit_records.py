@@ -10,6 +10,18 @@ import unit_records
 
 
 class UnitRecordTests(unittest.TestCase):
+    def test_warehouse_attendance_is_a_schedule_time_not_paid_hours(self):
+        for kind in ('issue', 'opening', 'closing', 'upgrade'):
+            operation = dict(type=kind, disposition='warehouse', from_kiosk_type='Old', to_kiosk_type='New', warehouse_attendance_time='08:30', maintenance_hours='2.25')
+            normalized = unit_records.normalize(operation)
+            self.assertEqual(normalized['warehouse_attendance_time'], '08:30')
+            self.assertEqual(normalized['maintenance_cost_pence'], 2250)
+            for invalid in ('24:00', '09:60', '9:00', '2027-01-05T08:30'):
+                with self.assertRaises(ValueError):
+                    unit_records.normalize(dict(operation, warehouse_attendance_time=invalid))
+        self.assertEqual(unit_records.normalize(dict(type='issue', warehouse_attendance_time='08:30'))['maintenance_cost_pence'], 0)
+        self.assertEqual(unit_records.normalize(dict(type='issue'))['warehouse_attendance_time'], '')
+
     def test_attendance_calculates_maintenance_pay_and_travel_is_recorded_separately(self):
         period = dict(start='2027-01-01T23:30', end='2027-01-02T00:30', duration_minutes=999)
         self.assertEqual(unit_records.record_period(period)['duration_minutes'], 60)

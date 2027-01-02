@@ -46,7 +46,8 @@
   const text=(name,required=false)=>{const s=String(value[name]??'').trim();if(s.length>500||(required&&!s))fail('Complete the '+name.replaceAll('_',' ')+'.');return s;};
   const amount=name=>{const s=String(value[name]??'0');if(!/^\d+(?:\.\d{1,2})?$/.test(s))fail('Enter a valid '+name.replaceAll('_',' ')+'.');const [whole,fraction='']=s.split('.');const n=Number(whole)*100+Number(fraction.padEnd(2,'0'));if(!Number.isSafeInteger(n)||n>99999999900)fail('The amount is too large.');return n;};
   const labour=maintenance(value);
-  const timing={attendance:recordPeriod(value.attendance,'Attendance'),travel_time:recordPeriod(value.travel_time,'Travel time')};
+  const warehouseTime=String(value.warehouse_attendance_time??'').trim();if(warehouseTime&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(warehouseTime))fail('Enter a valid warehouse attendance time.');
+  const timing={warehouse_attendance_time:warehouseTime,attendance:recordPeriod(value.attendance,'Attendance'),travel_time:recordPeriod(value.travel_time,'Travel time')};
   if(labour.maintenance_staff.length){const starts=labour.maintenance_staff.map(person=>person.time_in).sort(),ends=labour.maintenance_staff.map(person=>person.time_out).sort();timing.attendance=recordPeriod({start:starts[0],end:ends.at(-1)},'Attendance');}
   if(type==='issue')return {type,...labour,...timing,stock_value_pence:null,design_cost_pence:0,from_kiosk_type:'',to_kiosk_type:'',disposition:'',buyer:'',sale_value_pence:null};
   const disposition=type==='opening'?'':text('disposition',true);

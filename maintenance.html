@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unit maintanance · Delivery Count</title>
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/maintenance.css"><link rel="stylesheet" href="/trip-map.css"><link rel="stylesheet" href="/trip-stop-details.css">
-<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js?v=assignee-attendance-2" defer></script><script src="/unit-admin.js" defer></script><script src="/multi-issues.js" defer></script><script src="/unit-record-core.js?v=attendance-pay-2" defer></script><script src="/maintenance-team.js?v=assignee-attendance-2" defer></script><script src="/unit-records.js" defer></script><script src="/invoice-core.js" defer></script><script src="/invoice-runtime.js" defer></script><script src="/invoice-reader.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
+<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js?v=warehouse-attendance-1" defer></script><script src="/unit-admin.js" defer></script><script src="/multi-issues.js" defer></script><script src="/unit-record-core.js?v=warehouse-attendance-1" defer></script><script src="/maintenance-team.js?v=warehouse-attendance-1" defer></script><script src="/unit-records.js?v=warehouse-attendance-1" defer></script><script src="/invoice-core.js" defer></script><script src="/invoice-runtime.js" defer></script><script src="/invoice-reader.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
 <body>
 <header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/mobile-phones">Mobile phones entry</a><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/unit-tracker">Unit Tracker</a><a class="nav-link" href="/maintenance" aria-current="page">Unit maintanance</a><a class="nav-link nav-dispatch" href="/dispatch" data-dispatch-nav>Dispatch Tasks<span class="dispatch-count" data-dispatch-count aria-hidden="true" hidden>0</span></a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
 <main class="wrap">
@@ -104,10 +104,7 @@
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
 <form id="issue-form" class="issue-form">
-<section id="record-attendance" class="record-attendance" aria-labelledby="record-attendance-title"><div class="record-time-heading"><h3 id="record-attendance-title">Attendance time</h3><span>£10/hour per person</span></div><div class="maintenance-staff-picker"><label>Maintenance staff · M/GM<select id="operation-staff-select" data-multi-filter><option value="">Select staff</option></select></label><p class="issue-meta">Select staff, then enter each person’s Time in and Time out, including dates. These times calculate their maintenance pay at £10/hour.</p></div>
-<div id="operation-staff-rows" class="maintenance-staff-rows"></div>
-<details id="operation-manual-time-details"><summary>Unassigned attendance / previous hours</summary><div class="operation-maintenance-grid"><label>Time in · date &amp; time<input id="operation-time-in" type="datetime-local" step="60"></label><label>Time out · date &amp; time<input id="operation-time-out" type="datetime-local" step="60"></label><label>Maintenance hours · £10/hour<input id="operation-hours" type="number" min="0" max="10000" step="0.01" value="0"></label></div></details>
-<div class="attendance-paid-summary"><span>Total paid attendance</span><strong id="attendance-duration">Not recorded</strong></div><p id="attendance-time-message" class="error" role="status"></p></section>
+
 <section id="unit-record-fields" class="unit-record-fields" hidden aria-label="Kiosk and stock details">
 <div class="unit-record-header"><h3>Kiosk &amp; stock</h3><span id="unit-record-kind" class="unit-record-badge"></span></div>
 <div class="unit-record-grid">
@@ -135,7 +132,7 @@
 <label class="issue-field issue-raised-field">Raised issue date<input id="issue-raised" type="date" required></label>
 <div class="issue-field issue-travel-field"><span>Travel charges</span><button id="issue-travel-shortcut" type="button" class="issue-charge-button" aria-label="View travel charges"><strong id="issue-travel-summary">£0.00</strong><span>View / edit travel <span aria-hidden="true">↗</span></span></button></div>
 <div class="issue-field issue-parts-field"><span>Parts charge</span><button id="issue-parts-shortcut" type="button" class="issue-charge-button" aria-label="Edit parts charge"><strong id="issue-parts-summary">£0.00</strong><span>View / edit parts <span aria-hidden="true">↗</span></span></button></div>
-<label class="issue-field issue-planned-field">Planned resolution date<input id="issue-planned" type="date"></label>
+<div class="issue-field issue-planned-field"><div class="issue-schedule-fields"><label>Planned resolution date<input id="issue-planned" type="date"></label><label>Warehouse attendance time<input id="warehouse-attendance-time" type="time" step="60"></label></div><p class="issue-meta">Time the maintenance team needs to be at the warehouse on the planned date.</p></div>
 <div class="assignee-picker issue-field issue-assignee-field">
 <label for="issue-assignee">Who can do it</label>
 <div id="issue-assignee-tags" class="assignee-tags" aria-label="Assigned contacts"></div>
@@ -177,6 +174,10 @@
 </section>
 </details>
 <details id="operation-maintenance-details" class="issue-costs" hidden><summary>Maintenance hours <span id="operation-hours-summary">£0.00</span></summary>
+<section id="record-attendance" class="record-attendance" aria-labelledby="record-attendance-title"><div class="record-time-heading"><h3 id="record-attendance-title">Staff attendance</h3><span>£10/hour per person</span></div><div class="maintenance-staff-picker"><label>Maintenance staff · M/GM<select id="operation-staff-select" data-multi-filter><option value="">Select staff</option></select></label><p class="issue-meta">Select staff, then enter each person’s Time in and Time out, including dates. These times calculate their maintenance pay at £10/hour.</p></div>
+<div id="operation-staff-rows" class="maintenance-staff-rows"></div>
+<details id="operation-manual-time-details"><summary>Unassigned attendance / previous hours</summary><div class="operation-maintenance-grid"><label>Time in · date &amp; time<input id="operation-time-in" type="datetime-local" step="60"></label><label>Time out · date &amp; time<input id="operation-time-out" type="datetime-local" step="60"></label><label>Maintenance hours · £10/hour<input id="operation-hours" type="number" min="0" max="10000" step="0.01" value="0"></label></div></details>
+<div class="attendance-paid-summary"><span>Total paid attendance</span><strong id="attendance-duration">Not recorded</strong></div><p id="attendance-time-message" class="error" role="status"></p></section>
 <div class="maintenance-staff-total"><div><span>Total maintenance pay</span><p id="operation-duration-help" class="issue-meta">Hours worked × £10 hourly pay</p></div><strong id="operation-labour">£0.00</strong></div><p id="operation-time-message" class="error" role="status"></p></details>
 <details id="issue-parts-details" class="issue-costs"><summary>Parts</summary><section id="issue-parts-section" class="parts-section" aria-label="Parts used">
 <div class="parts-heading"><h3>Parts used</h3><button id="add-part" class="secondary" type="button">Add part</button></div>

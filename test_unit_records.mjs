@@ -10,6 +10,17 @@ import {today} from './cloud/core.mjs';
 const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
 function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
 const body=operation=>({operation,description:'Unit work',cost:'5',parts:operation.type==='closing'?[]:[{name:'Tablet',quantity:2,unit_cost:'50'}],parts_vat_rate:'20',request_id:randomUUID()});
+
+test('warehouse attendance is a planned time, persisted separately from paid maintenance',()=>{
+ for(const type of ['issue','opening','closing','upgrade']){
+  const state=setup(),operation={...opening,type,disposition:'warehouse',from_kiosk_type:'Old',warehouse_attendance_time:'08:30'};
+  const id=saveIssue(state,1,null,{...body(operation),planned_date:'2027-01-05'}),record=readUnits(state)[0].issues.find(row=>row.id===id);
+  assert.equal(record.operation.warehouse_attendance_time,'08:30');assert.equal(record.planned_date,'2027-01-05');assert.equal(record.operation.maintenance_cost_pence,2250);
+  for(const invalid of ['24:00','09:60','9:00','2027-01-05T08:30'])assert.throws(()=>UnitOperations.normalize({...operation,warehouse_attendance_time:invalid}));
+ }
+ assert.equal(UnitOperations.normalize({type:'issue',warehouse_attendance_time:'08:30'}).maintenance_cost_pence,0);
+ assert.equal(UnitOperations.normalize({type:'issue'}).warehouse_attendance_time,'');
+});
 test('attendance drives maintenance pay on all record types while travel is recorded separately',()=>{
  for(const type of ['issue','opening','closing','upgrade']){const state=setup(),operation={...opening,type,from_kiosk_type:'Old',disposition:'warehouse',attendance:{start:'2027-01-01T09:00',end:'2027-01-01T17:00',duration_minutes:999},travel_time:{start:'2027-01-01T08:00',end:'2027-01-01T09:00'}};
  const id=saveIssue(state,1,null,body(operation)),record=readUnits(state)[0].issues[0];assert.equal(record.operation.attendance.duration_minutes,480);assert.equal(record.operation.travel_time.duration_minutes,60);assert.equal(record.operation.maintenance_cost_pence,8000);

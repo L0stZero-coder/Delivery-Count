@@ -114,7 +114,10 @@ def normalize(value):
         return result
 
     labour = maintenance(value)
-    timing = dict(attendance=record_period(value.get('attendance'), 'Attendance'), travel_time=record_period(value.get('travel_time'), 'Travel time'))
+    warehouse_time = str(value.get('warehouse_attendance_time') or '').strip()
+    if warehouse_time and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', warehouse_time):
+        raise ValueError('Enter a valid warehouse attendance time.')
+    timing = dict(warehouse_attendance_time=warehouse_time, attendance=record_period(value.get('attendance'), 'Attendance'), travel_time=record_period(value.get('travel_time'), 'Travel time'))
     if labour['maintenance_staff']:
         timing['attendance'] = record_period(dict(start=min(person['time_in'] for person in labour['maintenance_staff']), end=max(person['time_out'] for person in labour['maintenance_staff'])), 'Attendance')
     if kind == 'issue':
