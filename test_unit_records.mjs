@@ -10,6 +10,17 @@ import {today} from './cloud/core.mjs';
 const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
 function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
 const body=operation=>({operation,description:'Unit work',cost:'5',parts:operation.type==='closing'?[]:[{name:'Tablet',quantity:2,unit_cost:'50'}],parts_vat_rate:'20',request_id:randomUUID()});
+test('attendance drives maintenance pay on all record types while travel is recorded separately',()=>{
+ for(const type of ['issue','opening','closing','upgrade']){const state=setup(),operation={...opening,type,from_kiosk_type:'Old',disposition:'warehouse',attendance:{start:'2027-01-01T09:00',end:'2027-01-01T17:00',duration_minutes:999},travel_time:{start:'2027-01-01T08:00',end:'2027-01-01T09:00'}};
+ const id=saveIssue(state,1,null,body(operation)),record=readUnits(state)[0].issues[0];assert.equal(record.operation.attendance.duration_minutes,480);assert.equal(record.operation.travel_time.duration_minutes,60);assert.equal(record.operation.maintenance_cost_pence,8000);
+ assert.equal(record.final_cost_pence,type==='closing'?8500:type==='issue'?20500:32500);
+ assert.throws(()=>saveIssue(state,1,id,{...body({...operation,attendance:{start:'2027-01-02T10:00',end:''}}),revision:0}));
+ }
+});
+test('recorded time periods accept ongoing journeys and reject invalid or reversed dates',()=>{
+ assert.equal(UnitOperations.recordPeriod(null),null);assert.equal(UnitOperations.recordPeriod({start:'2027-01-01T09:00'}).duration_minutes,null);assert.equal(UnitOperations.recordPeriod({start:'2027-01-01T23:30',end:'2027-01-02T00:30'}).duration_minutes,60);
+ for(const value of [{end:'2027-01-01T10:00'},{start:'2027-02-30T09:00'},{start:'2027-01-01T10:00',end:'2027-01-01T09:00'},{start:'2027-01-01T10:00',end:'2030-01-01T09:00'}])assert.throws(()=>UnitOperations.recordPeriod(value));
+});
 test('ordinary repair issues persist maintenance pay without becoming lifecycle records',()=>{
  const state=setup();state.set('maintenance_contacts',1,{id:1,name:'Alex',role:'maintenance',active:1});
  saveIssue(state,1,null,{...body({type:'closing',disposition:'warehouse'}),status:'solved',solved_date:today()});

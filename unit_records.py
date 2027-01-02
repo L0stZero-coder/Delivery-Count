@@ -3,6 +3,34 @@ import re
 from datetime import datetime
 
 
+def record_period(value, label='Time period'):
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError('Enter valid ' + label.lower() + ' details.')
+    start, end = str(value.get('start') or '').strip(), str(value.get('end') or '').strip()
+    if not start and not end:
+        return None
+    def parse(text):
+        if not re.fullmatch(r'[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}', text):
+            raise ValueError('Enter valid dates and times for ' + label.lower() + '.')
+        try:
+            return datetime.fromisoformat(text)
+        except ValueError:
+            raise ValueError('Enter valid dates and times for ' + label.lower() + '.') from None
+    if not start:
+        raise ValueError(label + ': enter the starting date and time.')
+    first = parse(start)
+    if not end:
+        return dict(start=start, end='', duration_minutes=None)
+    minutes = int((parse(end) - first).total_seconds() // 60)
+    if minutes < 0:
+        raise ValueError(label + ': the end must not be before the start. Check both dates.')
+    if minutes > 600000:
+        raise ValueError(label + ': check the dates; the period exceeds 10,000 hours.')
+    return dict(start=start, end=end, duration_minutes=minutes)
+
+
 def single_maintenance(value):
     time_in = str(value.get('maintenance_time_in') or '').strip()
     time_out = str(value.get('maintenance_time_out') or '').strip()
@@ -39,7 +67,9 @@ def maintenance(value):
     if not isinstance(staff, list) or len(staff) > 50:
         raise ValueError('Select up to 50 maintenance staff.')
     if not staff:
-        return dict(single_maintenance(value), maintenance_staff=[])
+        attendance = record_period(value.get('attendance'), 'Attendance')
+        paid = dict(value, maintenance_time_in=attendance['start'], maintenance_time_out=attendance['end']) if attendance else value
+        return dict(single_maintenance(paid), maintenance_staff=[])
     people, seen = [], set()
     for person in staff:
         if not isinstance(person, dict) or type(person.get('contact_id')) is not int or person['contact_id'] < 1 or person['contact_id'] in seen:
@@ -84,14 +114,17 @@ def normalize(value):
         return result
 
     labour = maintenance(value)
+    timing = dict(attendance=record_period(value.get('attendance'), 'Attendance'), travel_time=record_period(value.get('travel_time'), 'Travel time'))
+    if labour['maintenance_staff']:
+        timing['attendance'] = record_period(dict(start=min(person['time_in'] for person in labour['maintenance_staff']), end=max(person['time_out'] for person in labour['maintenance_staff'])), 'Attendance')
     if kind == 'issue':
-        return dict(type=kind, **labour, stock_value_pence=None, design_cost_pence=0, from_kiosk_type='', to_kiosk_type='', disposition='', buyer='', sale_value_pence=None)
+        return dict(type=kind, **labour, **timing, stock_value_pence=None, design_cost_pence=0, from_kiosk_type='', to_kiosk_type='', disposition='', buyer='', sale_value_pence=None)
     disposition = '' if kind == 'opening' else text('disposition', True)
     if disposition and disposition not in ('warehouse', 'binned', 'sold'):
         raise ValueError('Choose what happens to the previous kiosk.')
     return dict(type=kind, stock_value_pence=None if kind == 'upgrade' else amount('stock_value'),
                 design_cost_pence=0 if kind == 'closing' else amount('design_charge'),
-                **labour,
+                **labour, **timing,
                 from_kiosk_type=text('from_kiosk_type', True) if kind == 'upgrade' else '',
                 to_kiosk_type='' if kind == 'closing' else text('to_kiosk_type', kind == 'upgrade'),
                 disposition=disposition, buyer=text('buyer', True) if disposition == 'sold' else '',

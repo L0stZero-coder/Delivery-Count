@@ -10,6 +10,26 @@ import unit_records
 
 
 class UnitRecordTests(unittest.TestCase):
+    def test_attendance_calculates_maintenance_pay_and_travel_is_recorded_separately(self):
+        period = dict(start='2027-01-01T23:30', end='2027-01-02T00:30', duration_minutes=999)
+        self.assertEqual(unit_records.record_period(period)['duration_minutes'], 60)
+        self.assertIsNone(unit_records.record_period(dict(start='2027-01-01T09:00'))['duration_minutes'])
+        for value in [dict(end='2027-01-01T09:00'), dict(start='2027-02-30T09:00'), dict(start='2027-01-01T09:00', end='2027-01-01T08:00')]:
+            with self.assertRaises(ValueError):
+                unit_records.record_period(value)
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'record-times.sqlite3'
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES('1','{}')")
+            for kind in ('issue', 'opening', 'closing', 'upgrade'):
+                operation = dict(type=kind, maintenance_hours='2.25', disposition='warehouse', from_kiosk_type='Old', to_kiosk_type='New', attendance=period, travel_time=period)
+                issue_id = maintenance.save_issue(database, 1, None, dict(description=kind, parts=[], operation=operation, request_id=str(uuid.uuid4())))
+                record = next(row for row in maintenance.read_units(database)[0]['issues'] if row['id'] == issue_id)
+                self.assertEqual(record['operation']['attendance']['duration_minutes'], 60)
+                self.assertEqual(record['operation']['travel_time']['duration_minutes'], 60)
+                self.assertEqual(record['final_cost_pence'], 1000)
+
     def test_ordinary_issue_can_have_maintenance_pay(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / 'issue-pay.sqlite3'
