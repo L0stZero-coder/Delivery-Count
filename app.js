@@ -124,14 +124,13 @@ byId('print-stock').addEventListener('click', async()=>{
         if(filterNames.length)subtitle.textContent+=' · '+filterNames.join(' · ');
         const summary=document.createElement('p'),total=rows.reduce((sum,row)=>sum+row.qty,0);summary.textContent=number.format(rows.length)+' variants · '+number.format(total)+' units'+(printSelection.size?' · Selected products only':' · All filtered products');
         const table=document.createElement('table');table.className='stock-template-table';
-        const header=table.createTHead().insertRow();for(const label of ['Select','Product Name','Product Model','Colour','QTY','Boxes Containing Product']){const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
+        const header=table.createTHead().insertRow();for(const label of ['Product Name','Product Model','Colour','QTY','Boxes Containing Product']){const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
         const body=table.createTBody(),spans=StockTemplate.spans(rows);
         rows.forEach((row,index)=>{const tr=body.insertRow();tr.className=spans[index].name?'stock-product-start':spans[index].model?'stock-model-start':'';
-            const selection=StockTemplate.selection(row,printSelection);tr.insertCell().textContent=selection.checked?'☑':selection.indeterminate?'−':'☐';
             for(const [field,className] of [['name','stock-product-name'],['model','stock-product-model']])if(spans[index][field]){const cell=tr.insertCell();cell.rowSpan=spans[index][field];cell.className=className;cell.textContent=row[field] || '—';}
             tr.insertCell().textContent=row.colour || '—';for(const value of [number.format(row.qty),productBoxText(row.product_box_count)]){const cell=tr.insertCell();cell.className='num';cell.textContent=value;}
         });
-        const footer=table.createTFoot().insertRow(),label=document.createElement('th');label.colSpan=4;label.scope='row';label.textContent='Total quantity';footer.append(label);const qty=footer.insertCell();qty.className='num';qty.textContent=number.format(total);footer.insertCell();
+        const footer=table.createTFoot().insertRow(),label=document.createElement('th');label.colSpan=3;label.scope='row';label.textContent='Total quantity';footer.append(label);const qty=footer.insertCell();qty.className='num';qty.textContent=number.format(total);footer.insertCell();
         report.append(title,subtitle,summary,table);document.body.append(report);
         const oldTitle=document.title;const cleanup=()=>{document.body.classList.remove('printing-stock');document.title=oldTitle;report.remove();};
         window.addEventListener('afterprint',cleanup,{once:true});document.title='Stock overview';document.body.classList.add('printing-stock');
