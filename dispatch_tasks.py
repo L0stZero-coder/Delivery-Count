@@ -3,7 +3,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timezone
 
 import assignees
 
@@ -163,6 +163,8 @@ def update_issue(database, issue_id, values):
             'status':values.get('status'),'planned_date':values.get('planned_date',previous['planned_date']),'solved_date':values.get('solved_date','')})
         if clean['status']=='postponed' and (clean['planned_date']!=previous['planned_date'] or previous['status']!='postponed') and clean['planned_date']<=date.today().isoformat():
             raise ValueError('Choose a new planned date after today when postponing an issue.')
-        db.execute('UPDATE maintenance_issues SET status=?,planned_date=?,solved_date=?,revision=revision+1 WHERE id=?',
-                   (clean['status'],clean['planned_date'],clean['solved_date'],issue_id))
+        operation = json.loads(previous['operation']) if previous.get('operation') else None
+        completed_at = (previous.get('lifecycle_completed_at') if previous['status'] == 'solved' and previous.get('lifecycle_completed_at') else datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')) if clean['status'] == 'solved' and operation and operation['type'] in ('opening', 'closing') else None
+        db.execute('UPDATE maintenance_issues SET status=?,planned_date=?,solved_date=?,lifecycle_completed_at=?,revision=revision+1 WHERE id=?',
+                   (clean['status'],clean['planned_date'],clean['solved_date'],completed_at,issue_id))
     return {'kind':'issue','id':issue_id}

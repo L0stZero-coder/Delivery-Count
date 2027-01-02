@@ -4,12 +4,28 @@ import {randomUUID} from 'node:crypto';
 import UnitOperations from './unit-record-core.js';
 import {Records,MemoryStore} from './cloud/store.mjs';
 import {changes,applyChanges} from './cloud/offline-sync.mjs';
-import {saveIssue,readUnits,updateIssueStatus,kioskTypes,addKioskType} from './cloud/maintenance.mjs';
+import {saveIssue,readUnits,updateIssueStatus,kioskTypes,addKioskType,setIssueDeleted} from './cloud/maintenance.mjs';
 import {Service} from './cloud/service.mjs';
 import {today} from './cloud/core.mjs';
 const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
 function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
 const body=operation=>({operation,description:'Unit work',cost:'5',parts:operation.type==='closing'?[]:[{name:'Tablet',quantity:2,unit_cost:'50'}],parts_vat_rate:'20',request_id:randomUUID()});
+test('unit status follows completed opening and closing work, including older planned openings completed later',()=>{
+ const state=setup(),status=()=>readUnits(state)[0].unit_status;
+ assert.equal(status(),'open');const openingId=saveIssue(state,1,null,body(opening));
+ const closing={type:'closing',stock_value:'0',maintenance_hours:'0',disposition:'warehouse'};
+ const closingId=saveIssue(state,1,null,{...body(closing),status:'postponed',planned_date:'2099-01-01'});assert.equal(status(),'open');
+ updateIssueStatus(state,closingId,{revision:0,status:'solved',solved_date:today()});assert.equal(status(),'closed');assert.ok(state.get('maintenance_issues',closingId).lifecycle_completed_at);
+ state.get('maintenance_issues',closingId).lifecycle_completed_at=today()+'T00:00:00.000Z';
+ const upgrade={...opening,type:'upgrade',from_kiosk_type:'Old',to_kiosk_type:'New',disposition:'warehouse'};
+ saveIssue(state,1,null,{...body(upgrade),status:'solved',solved_date:today()});assert.equal(status(),'closed');
+ updateIssueStatus(state,openingId,{revision:0,status:'solved',solved_date:today()});assert.equal(status(),'open');
+ saveIssue(state,1,null,{...body(closing),status:'solved',solved_date:'2000-01-01'});assert.equal(status(),'open');
+ const actor={is_admin:true,username:'admin'};
+ setIssueDeleted(state,openingId,{revision:1},true,actor);assert.equal(status(),'closed');
+ setIssueDeleted(state,openingId,{revision:2},false,actor);assert.equal(status(),'open');
+ saveIssue(state,1,openingId,{...body(opening),revision:3,status:'open'});assert.equal(status(),'closed');
+});
 test('opening charges include design, assets VAT, contractor and maintenance exactly once, excluding stock',()=>{
  const state=setup(),id=saveIssue(state,1,null,body(opening)),record=readUnits(state)[0].issues[0];
  assert.equal(record.id,id);assert.equal(record.operation.stock_value_pence,500000);assert.equal(record.operation.maintenance_cost_pence,2250);assert.equal(record.final_cost_pence,26750);

@@ -3,12 +3,39 @@ import sqlite3
 import tempfile
 import unittest
 import uuid
+from datetime import date
 from pathlib import Path
 import maintenance
 import unit_records
 
 
 class UnitRecordTests(unittest.TestCase):
+    def test_unit_status_tracks_completed_closing_and_reopening(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'status.sqlite3'
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES('1','{}')")
+            def status():
+                return maintenance.read_units(database)[0]['unit_status']
+            def record(kind):
+                return dict(description='Unit '+kind, operation=dict(type=kind, stock_value='0', design_charge='0', maintenance_hours='0', disposition='warehouse'), request_id=str(uuid.uuid4()))
+            self.assertEqual(status(), 'open')
+            opening = maintenance.save_issue(database, 1, None, record('opening'))
+            closing_id = maintenance.save_issue(database, 1, None, record('closing'))
+            self.assertEqual(status(), 'open')
+            maintenance.update_issue_status(database, closing_id, dict(revision=0, status='solved', solved_date=date.today().isoformat()))
+            self.assertEqual(status(), 'closed')
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("UPDATE maintenance_issues SET lifecycle_completed_at='2000-01-01T00:00:00.000Z' WHERE id=?", (closing_id,))
+            maintenance.update_issue_status(database, opening, dict(revision=0, status='solved', solved_date=date.today().isoformat()))
+            self.assertEqual(status(), 'open')
+            actor = dict(is_admin=True, username='admin')
+            maintenance.set_issue_deleted(database, opening, dict(revision=1), True, actor)
+            self.assertEqual(status(), 'closed')
+            maintenance.set_issue_deleted(database, opening, dict(revision=2), False, actor)
+            self.assertEqual(status(), 'open')
+
     def test_kiosk_types_from_units_and_new_types_are_deduplicated(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / 'kiosks.sqlite3'

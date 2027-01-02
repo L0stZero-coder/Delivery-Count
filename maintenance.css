@@ -112,7 +112,7 @@
 .units-list > table > thead > tr > th { background:#edf4f4; }
 .units-list > table > :is(thead,tbody) > tr > :is(th,td) { padding:.65rem .85rem; }
 .units-list > table > tbody > tr > td { white-space:normal; }
-.units-list td:nth-child(2), .units-list td:nth-child(6), .units-list td:nth-child(9), .units-list td:nth-child(10) { white-space:nowrap; }
+.units-list td:nth-child(2), .units-list td:nth-child(6), .units-list td:nth-child(9), .units-list td:nth-child(10), .units-list td:nth-child(11) { white-space:nowrap; }
 .units-list td:nth-child(3) { font-weight:650; }
 .unit-toggle { min-height:32px; padding:.3rem .65rem; font-size:.8rem; }
 .units-list .unit-detail-row > td { padding:0; background:#f7fafa; white-space:normal; }
@@ -359,7 +359,7 @@ button.unit-toggle.has-unresolved:hover { background:#873d00; border-color:#873d
  .unit-directory .units-list > table > :is(thead,tbody) > tr:not(.unit-detail-row) > :is(th,td):nth-child(8) { display:none; }
  .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):first-child { width:32px; }
  .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):nth-child(9) { width:auto; white-space:normal; }
- .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):nth-child(10) { width:auto; }
+ .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):nth-child(11) { width:auto; }
  .unit-directory .units-list > table > thead > tr > th:first-child { font-size:0; }
  .unit-directory .units-list > table > :is(thead,tbody) > tr > :is(th,td):nth-child(4) { font-size:.6875rem; white-space:normal; overflow-wrap:anywhere; }
  .unit-directory .units-list .unit-detail-row > td:first-child { width:auto; }
@@ -676,3 +676,5 @@ button.contact-remove:hover { background:#f9e4dc; }
 @media(max-width:900px){#issue-dialog[data-record-kind]:not([data-record-kind=issue]) .issue-information-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"unit unit" "priority status" "raised planned" "instructions instructions" "assignee assignee"}.unit-record-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:580px){#issue-dialog[data-record-kind]:not([data-record-kind=issue]) .multi-unit-block{padding:14px}.unit-record-grid,.operation-maintenance-grid{grid-template-columns:1fr}#issue-dialog[data-record-kind]:not([data-record-kind=issue]) .unit-record-fields{padding:14px}}
 .repair-queue-controls{display:flex;align-items:end;gap:1rem;flex-wrap:wrap}.repair-type-control{width:195px;max-width:100%}.repair-type-control .multi-filter-field>label{font-size:.75rem;color:#5b6e77;font-weight:500}.repair-type-control .multi-filter-toggle{min-height:36px;font-size:.8125rem;padding:.35rem .55rem}.repair-queue-controls .repair-sort{padding-bottom:1px}@media(max-width:600px){.repair-queue-controls{width:100%;align-items:stretch}.repair-type-control{flex:1 1 180px}.repair-queue-controls .repair-sort{flex:1 1 180px}}
+
+.unit-operating-tag{display:inline-flex;align-items:center;border-radius:5px;padding:.3rem .55rem;font-size:.72rem;font-weight:700;line-height:1.2;white-space:nowrap}.unit-operating-open{background:#e0f3e7;color:#16613d;border:1px solid #c6e6d1}.unit-operating-closed{background:#fbe7e7;color:#963b3b;border:1px solid #eccccc}.unit-status-mobile{display:none}.unit-status-cell{white-space:nowrap}@media(max-width:650px){.unit-directory .units-list>table>:is(thead,tbody)>tr:not(.unit-detail-row)>:is(th,td):nth-child(10){display:none}.unit-status-mobile{display:inline-flex;margin-top:.4rem;font-size:.625rem;padding:.2rem .35rem}}

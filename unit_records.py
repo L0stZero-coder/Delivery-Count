@@ -42,3 +42,10 @@ def normalize(value):
 
 def cost(operation):
     return (operation.get('design_cost_pence', 0) + operation.get('maintenance_cost_pence', 0)) if operation else 0
+
+
+def unit_status(issues):
+    records = [issue for issue in issues if not issue.get('deleted_at') and issue.get('status') == 'solved'
+               and (issue.get('operation') or {}).get('type') in ('opening', 'closing')]
+    latest = max(records, key=lambda issue: (issue.get('solved_date') or '', issue.get('lifecycle_completed_at') or issue.get('created_at') or '', issue.get('id') or 0), default=None)
+    return 'closed' if latest and latest['operation']['type'] == 'closing' else 'open'

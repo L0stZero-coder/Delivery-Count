@@ -49,7 +49,7 @@ const selectedIssues = new Set();
 const money = new Intl.NumberFormat('en-GB', {style:'currency', currency:'GBP'});
 const todayIso = () => new Date().toLocaleDateString('sv-SE');
 const legacyUnitIssueFields = new Set(['Issue', 'Who can do it', 'When', 'postponded']);
-const unitInformation = (unit) => Object.entries(unit.details).filter(([name]) => !legacyUnitIssueFields.has(name));
+const unitInformation = (unit) => [...Object.entries(unit.details).filter(([name]) => !legacyUnitIssueFields.has(name) && name!=='Unit status'),['Unit status',unit.unit_status==='closed'?'Closed':'Open']];
 const priorities = {low:'Low', medium:'Medium', high:'High', urgent:'Urgent'};
 
 function textElement(tag, text, className) {
@@ -214,6 +214,7 @@ function renderUnits() {
             if (field === 'Units number') cell.append(textElement('span',unit.details[field] || '—','unit-number-label'));
             else if (field === 'Unit name') {
                 cell.append(textElement('strong',unit.details[field] || 'Unnamed unit','unit-directory-name'));
+                cell.append(unitStatusTag(unit,'unit-status-mobile'));
                 cell.append(textElement('span',[unit.details['Units number'],unit.details['Town / City'],unit.details['Post code']].filter(Boolean).join(' · '),'unit-mobile-meta'));
             } else if (['Manager','GM'].includes(field)) {
                 const staff = textElement('div','','unit-staff-contact');
@@ -233,6 +234,7 @@ function renderUnits() {
         const issueCell = row.insertCell();
         issueCell.append(textElement('span',unresolved ? unresolved + ' unresolved' : 'All clear','unit-state ' + (unresolved ? 'unit-state-attention' : 'unit-state-clear')));
         issueCell.append(textElement('span',unit.issues.length + ' recorded','unit-issue-total'));
+        const statusCell=row.insertCell();statusCell.className='unit-status-cell';statusCell.append(unitStatusTag(unit));
         const toggle = textElement('button', expandedUnits.has(unit.id) ? 'Hide details' : 'View details', 'secondary unit-toggle');
         if (unresolved) {
             toggle.classList.add('has-unresolved');
@@ -248,7 +250,7 @@ function renderUnits() {
         detailRow.hidden = !expandedUnits.has(unit.id);
         detailRow.className = 'unit-detail-row';
         const detailCell = detailRow.insertCell();
-        detailCell.colSpan = 10;
+        detailCell.colSpan = 11;
         const card = textElement('div', '', 'unit-expanded');
         detailCell.append(card);
         toggle.addEventListener('click', () => {
@@ -304,7 +306,7 @@ function renderUnits() {
         const profileHeader = textElement('div','','unit-profile-header');
         const profileIdentity = textElement('div');
         profileIdentity.append(textElement('span','UNIT PROFILE','unit-profile-eyebrow'));
-        profileIdentity.append(textElement('h3',unit.details['Unit name'] || unit.details['Units number']));
+        profileIdentity.append(textElement('h3',unit.details['Unit name'] || unit.details['Units number']),unitStatusTag(unit));
         const profileActions = textElement('div','','unit-profile-actions');
         profileActions.append(editUnit,print);
         profileHeader.append(profileIdentity,profileActions);
@@ -362,7 +364,7 @@ function renderUnits() {
     if (!matches.length) {
         const empty = document.createElement('tr');
         const cell = empty.insertCell();
-        cell.colSpan = 10;
+        cell.colSpan = 11;
         cell.textContent = 'No units match these filters.';
         fragment.append(empty);
     }
@@ -1119,6 +1121,7 @@ el('export-units').addEventListener('click', () => {
     const fields = [...new Set(units.flatMap((unit) => unitInformation(unit).map(([name]) => name)))];
     const headings = [...new Set(fields.flatMap(field => phoneColumns[field] ? [field,phoneColumns[field]] : [field]))];
     downloadCsv('maintenance-units.csv', headings, report.map(unit => headings.map(heading => {
+        if (heading === 'Unit status') return unit.unit_status==='closed'?'Closed':'Open';
         if (heading === phoneColumns.Manager) return findUnitContact('Manager',unit.details.Manager || '')?.phone || '';
         if (heading === phoneColumns.GM) return findUnitContact('GM',unit.details.GM || '')?.phone || '';
         return unit.details[heading] || '';
@@ -1200,6 +1203,13 @@ for (const name of ['units','repairs','trips','resolved','contacts']) {
         if (setMaintenanceView(name) && name === 'trips') openSavedVanTrips();
     });
 }
+function unitStatusTag(unit,extra='') {
+    const closed=unit.unit_status==='closed';
+    const tag=textElement('span',closed?'Closed':'Open','unit-operating-tag '+(closed?'unit-operating-closed':'unit-operating-open')+' '+extra);
+    tag.setAttribute('aria-label','Unit status: '+(closed?'Closed':'Open'));
+    return tag;
+}
+
 function unitLabel(unit) {
     return unit.details['Units number'] + ' · ' + (unit.details['Unit name'] || 'Unnamed unit');
 }

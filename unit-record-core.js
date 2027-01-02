@@ -15,5 +15,6 @@
    from_kiosk_type:type==='upgrade'?text('from_kiosk_type',true):'',to_kiosk_type:type==='closing'?'':text('to_kiosk_type',type==='upgrade'),disposition,buyer:disposition==='sold'?text('buyer',true):'',sale_value_pence:disposition==='sold'?amount('sale_value'):null};
  }
  const cost=o=>o?(o.design_cost_pence||0)+(o.maintenance_cost_pence||0):0;
- const api={titles,normalize,cost};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UnitOperations=api;
+ function unitStatus(issues){const records=issues.filter(issue=>!issue.deleted_at&&issue.status==='solved'&&['opening','closing'].includes(issue.operation?.type)).sort((a,b)=>(b.solved_date||'').localeCompare(a.solved_date||'')||(b.lifecycle_completed_at||b.created_at||'').localeCompare(a.lifecycle_completed_at||a.created_at||'')||b.id-a.id);return records[0]?.operation.type==='closing'?'closed':'open';}
+ const api={titles,normalize,cost,unitStatus};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UnitOperations=api;
 })(typeof window!=='undefined'?window:globalThis);
