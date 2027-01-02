@@ -1,0 +1,1 @@
+Local invoice reader assets: pdfjs-dist 6.5.438 (Apache-2.0), tesseract.js/core 7.0.0 (Apache-2.0), @tesseract.js-data/eng 1.0.0 (MIT). No invoice data is transmitted to these projects.

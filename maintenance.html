@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unit maintanance · Delivery Count</title>
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/maintenance.css"><link rel="stylesheet" href="/trip-map.css"><link rel="stylesheet" href="/trip-stop-details.css">
-<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/unit-admin.js" defer></script><script src="/multi-issues.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
+<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/unit-admin.js" defer></script><script src="/multi-issues.js" defer></script><script src="/invoice-core.js" defer></script><script src="/invoice-runtime.js" defer></script><script src="/invoice-reader.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
 <body>
 <header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/mobile-phones">Mobile phones entry</a><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/unit-tracker">Unit Tracker</a><a class="nav-link" href="/maintenance" aria-current="page">Unit maintanance</a><a class="nav-link nav-dispatch" href="/dispatch" data-dispatch-nav>Dispatch Tasks<span class="dispatch-count" data-dispatch-count aria-hidden="true" hidden>0</span></a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
 <main class="wrap">
@@ -161,7 +161,17 @@
 <div class="parts-total"><span>VAT amount (GBP)</span><output id="issue-parts-vat-total">£0.00</output></div>
 <div class="parts-total"><span>Parts total including VAT (GBP)</span><output id="issue-parts-total">£0.00</output></div>
 <label class="invoice-upload">Invoice attachment<input id="invoice-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"></label>
-<ul id="invoice-attachments"></ul>
+<ul id="invoice-attachments"></ul><div class="invoice-reader" aria-label="Invoice reader">
+<div class="invoice-reader-heading"><div><strong>Invoice reader</strong><p class="issue-meta">PDFs and images are read on this device. Review the detected parts and VAT before applying them. Your invoice is attached only when you save the issue.</p></div><button id="read-invoice" type="button" class="secondary">Read invoice</button><button id="stop-invoice-read" type="button" class="secondary" hidden>Stop reading</button></div>
+<p id="invoice-reader-status" role="status"></p>
+<div id="invoice-reader-review" hidden><h4>Review detected parts</h4><ul id="invoice-reader-warnings" class="invoice-reader-warnings"></ul>
+<div class="invoice-review-scroll"><table class="invoice-review-table"><thead><tr><th>Part name</th><th>QTY</th><th>Unit cost before VAT (GBP)</th><th></th></tr></thead><tbody id="invoice-review-rows"></tbody></table></div>
+<button id="add-invoice-review-row" type="button" class="secondary">Add review row</button>
+<div class="invoice-review-options"><label>Invoice VAT (%)<input id="invoice-review-vat" type="number" min="0" max="100" step="0.01" placeholder="Check invoice VAT"></label><label>Apply to parts<select id="invoice-apply-mode"><option value="append">Add to existing parts</option><option value="replace">Replace parts for this unit</option></select></label></div>
+<p class="issue-meta">One VAT percentage applies to all parts in this unit issue. Check invoices with discounts, VAT-inclusive prices or mixed VAT rates carefully.</p>
+<details class="invoice-text"><summary>Detected invoice text</summary><textarea id="invoice-detected-text" rows="8" maxlength="200000" aria-label="Detected invoice text"></textarea><button id="parse-invoice-text" type="button" class="secondary">Read edited text again</button></details>
+<div class="invoice-reader-actions"><button id="apply-invoice-parts" type="button">Use these parts</button><button id="discard-invoice-review" type="button" class="secondary">Keep parts unchanged</button></div></div>
+</div>
 </section>
 </details>
 <details id="issue-contractor-details" class="issue-costs"><summary>Contractor</summary><div class="issue-dates">

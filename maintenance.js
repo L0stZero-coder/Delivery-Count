@@ -69,6 +69,7 @@ function updateDateFields() {
 
 function openIssue(unit = null, issue = null) {
     if (saving) return;
+    window.InvoiceReader?.reset();
     editing = {unit, issue, requestId: makeRequestId()};
     el('issue-title').textContent = issue ? 'Update issue' : 'Record an issue';
     el('issue-unit').textContent = issue ? unitLabel(unit) : 'Choose a unit to record an issue.';

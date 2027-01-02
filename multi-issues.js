@@ -6,7 +6,7 @@
     let drafts=[],active=0,restoring=false;
     const text=(tag,value,className)=>{const node=document.createElement(tag);node.textContent=value;if(className)node.className=className;return node;};
     function capture(){
-        const fields={};for(const input of form.querySelectorAll('input[id],select[id],textarea[id]'))if(input.type!=='file')fields[input.id]={value:input.value,checked:input.checked};
+        const fields={};for(const input of form.querySelectorAll('input[id],select[id],textarea[id]'))if(input.type!=='file' && !input.closest('.invoice-reader'))fields[input.id]={value:input.value,checked:input.checked};
         return {editing:{...editing},fields,parts:readPartRows(),assignees:issueAssignees.map(person=>({...person})),quote:travelQuote,
             stops:[...el('travel-stops').querySelectorAll('input')].map(input=>input.value),
             files:[...el('issue-files').files],invoices:[...el('invoice-files').files],
