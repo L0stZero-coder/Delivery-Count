@@ -10,6 +10,29 @@ import unit_records
 
 
 class UnitRecordTests(unittest.TestCase):
+    def test_maintenance_dates_times_and_minute_accurate_hourly_pay(self):
+        base = dict(maintenance_time_in='2026-12-31T23:30', maintenance_time_out='2027-01-01T02:00', maintenance_hours='999')
+        result = unit_records.maintenance(base)
+        self.assertEqual((result['maintenance_duration_minutes'], result['maintenance_cost_pence']), (150, 2500))
+        self.assertEqual(unit_records.maintenance(dict(maintenance_time_in='2027-01-01T10:00', maintenance_time_out='2027-01-01T10:01'))['maintenance_cost_pence'], 17)
+        self.assertEqual(unit_records.maintenance(dict(maintenance_hours='2.25'))['maintenance_cost_pence'], 2250)
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'times.sqlite3'
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES('1','{}')")
+            values = dict(description='Unit Opening', operation=dict(type='opening', **base), parts=[], request_id=str(uuid.uuid4()))
+            issue_id = maintenance.save_issue(database, 1, None, values)
+            record = maintenance.read_units(database)[0]['issues'][0]
+            self.assertEqual(record['operation']['maintenance_time_in'], base['maintenance_time_in'])
+            self.assertEqual(record['final_cost_pence'], 2500)
+            values['operation']['maintenance_time_out'] = '2027-01-01T02:30'
+            maintenance.save_issue(database, 1, issue_id, values | dict(revision=0))
+            self.assertEqual(maintenance.read_units(database)[0]['issues'][0]['final_cost_pence'], 3000)
+        for change in [dict(maintenance_time_out=''), dict(maintenance_time_out='2026-12-31T22:00'), dict(maintenance_time_in='2027-02-30T10:00'), dict(maintenance_time_out='2030-01-01T10:00')]:
+            with self.assertRaises(ValueError):
+                unit_records.maintenance(base | change)
+
     def test_unit_status_tracks_completed_closing_and_reopening(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / 'status.sqlite3'

@@ -171,7 +171,7 @@
 </div>
 </section>
 </details>
-<details id="operation-maintenance-details" class="issue-costs" hidden><summary>Maintenance hours <span id="operation-hours-summary">£0.00</span></summary><div class="operation-maintenance-grid"><label>Maintenance hours · £10/hour<input id="operation-hours" type="number" min="0" max="10000" step="0.01" value="0"><small>On-site work only. Travel is calculated separately.</small></label><div class="unit-record-labour"><span>Maintenance hours charge</span><strong id="operation-labour">£0.00</strong></div></div></details>
+<details id="operation-maintenance-details" class="issue-costs" hidden><summary>Maintenance hours <span id="operation-hours-summary">£0.00</span></summary><div class="operation-maintenance-grid"><label>Time in · date &amp; time<input id="operation-time-in" type="datetime-local" step="60"></label><label>Time out · date &amp; time<input id="operation-time-out" type="datetime-local" step="60"></label><label>Maintenance hours · £10/hour<input id="operation-hours" type="number" min="0" max="10000" step="0.01" value="0"><small id="operation-duration-help">Enter both dates and times to calculate hours worked, or enter hours manually.</small></label><div class="unit-record-labour"><span>Maintenance hours charge</span><strong id="operation-labour">£0.00</strong><small>Hours worked × £10 hourly pay</small></div></div><p id="operation-time-message" class="error" role="status"></p></details>
 <details id="issue-parts-details" class="issue-costs"><summary>Parts</summary><section id="issue-parts-section" class="parts-section" aria-label="Parts used">
 <div class="parts-heading"><h3>Parts used</h3><button id="add-part" class="secondary" type="button">Add part</button></div>
 <div id="issue-parts-list"></div>

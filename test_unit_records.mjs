@@ -10,6 +10,21 @@ import {today} from './cloud/core.mjs';
 const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
 function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
 const body=operation=>({operation,description:'Unit work',cost:'5',parts:operation.type==='closing'?[]:[{name:'Tablet',quantity:2,unit_cost:'50'}],parts_vat_rate:'20',request_id:randomUUID()});
+test('maintenance timestamps calculate overnight pay at £10 per hour and persist through edits',()=>{
+ const times={maintenance_time_in:'2026-12-31T23:30',maintenance_time_out:'2027-01-01T02:00'},operation={...opening,...times,maintenance_hours:'999'};
+ const quote=UnitOperations.maintenance(operation);assert.equal(quote.maintenance_duration_minutes,150);assert.equal(quote.maintenance_cost_pence,2500);
+ const state=setup(),id=saveIssue(state,1,null,body(operation)),record=readUnits(state)[0].issues[0];
+ assert.equal(record.operation.maintenance_time_in,times.maintenance_time_in);assert.equal(record.operation.maintenance_time_out,times.maintenance_time_out);assert.equal(record.final_cost_pence,27000);
+ saveIssue(state,1,id,{...body({...operation,maintenance_time_out:'2027-01-01T02:30'}),revision:0});assert.equal(readUnits(state)[0].issues[0].operation.maintenance_cost_pence,3000);
+});
+test('time-based pay uses exact minutes, validates complete dates and preserves manual hours',()=>{
+ const base={maintenance_time_in:'2027-01-01T10:00',maintenance_time_out:'2027-01-01T10:01'};
+ assert.equal(UnitOperations.maintenance(base).maintenance_cost_pence,17);
+ assert.equal(UnitOperations.maintenance({...base,maintenance_time_out:'2027-01-01T10:02'}).maintenance_cost_pence,33);
+ assert.equal(UnitOperations.maintenance({maintenance_time_in:'2028-02-28T23:00',maintenance_time_out:'2028-03-01T01:00'}).maintenance_cost_pence,26000);
+ assert.equal(UnitOperations.maintenance({maintenance_hours:'2.25'}).maintenance_cost_pence,2250);
+ for(const patch of [{maintenance_time_out:''},{maintenance_time_out:'2027-01-01T09:00'},{maintenance_time_out:base.maintenance_time_in},{maintenance_time_in:'2027-02-30T10:00'},{maintenance_time_out:'2027-01-01'},{maintenance_time_out:'2030-01-01T10:00'}])assert.throws(()=>UnitOperations.maintenance({...base,...patch}));
+});
 test('unit status follows completed opening and closing work, including older planned openings completed later',()=>{
  const state=setup(),status=()=>readUnits(state)[0].unit_status;
  assert.equal(status(),'open');const openingId=saveIssue(state,1,null,body(opening));

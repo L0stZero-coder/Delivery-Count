@@ -1,5 +1,37 @@
 """Validated lifecycle record information, in integer pence."""
 import re
+from datetime import datetime
+
+
+def maintenance(value):
+    time_in = str(value.get('maintenance_time_in') or '').strip()
+    time_out = str(value.get('maintenance_time_out') or '').strip()
+    if time_in or time_out:
+        if not time_in or not time_out:
+            raise ValueError('Enter the date and time for both Time in and Time out.')
+        def parse(text):
+            if not re.fullmatch(r'[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}', text):
+                raise ValueError('Enter valid dates and times for maintenance.')
+            try:
+                return datetime.fromisoformat(text)
+            except ValueError:
+                raise ValueError('Enter valid dates and times for maintenance.') from None
+        minutes = int((parse(time_out) - parse(time_in)).total_seconds() // 60)
+        if minutes <= 0:
+            raise ValueError('Time out must be after Time in. Check both dates.')
+        if minutes > 600000:
+            raise ValueError('Maintenance hours cannot exceed 10,000.')
+        return dict(maintenance_time_in=time_in, maintenance_time_out=time_out, maintenance_duration_minutes=minutes,
+                    maintenance_hours_hundredths=(minutes * 100 + 30) // 60, maintenance_rate_pence=1000, maintenance_cost_pence=(minutes * 1000 + 30) // 60)
+    raw = str(value.get('maintenance_hours', '0'))
+    if not re.fullmatch(r'\d+(?:\.\d{1,2})?', raw):
+        raise ValueError('Enter valid maintenance hours.')
+    whole, _, fraction = raw.partition('.')
+    hours = int(whole) * 100 + int(fraction.ljust(2, '0'))
+    if hours > 1000000:
+        raise ValueError('Maintenance hours cannot exceed 10,000.')
+    return dict(maintenance_time_in='', maintenance_time_out='', maintenance_duration_minutes=None,
+                maintenance_hours_hundredths=hours, maintenance_rate_pence=1000, maintenance_cost_pence=hours * 10)
 
 
 def normalize(value):
@@ -25,15 +57,13 @@ def normalize(value):
             raise ValueError('The amount is too large.')
         return result
 
-    hours = amount('maintenance_hours')
-    if hours > 1000000:
-        raise ValueError('Maintenance hours cannot exceed 10,000.')
+    labour = maintenance(value)
     disposition = '' if kind == 'opening' else text('disposition', True)
     if disposition and disposition not in ('warehouse', 'binned', 'sold'):
         raise ValueError('Choose what happens to the previous kiosk.')
     return dict(type=kind, stock_value_pence=None if kind == 'upgrade' else amount('stock_value'),
                 design_cost_pence=0 if kind == 'closing' else amount('design_charge'),
-                maintenance_hours_hundredths=hours, maintenance_rate_pence=1000, maintenance_cost_pence=hours * 10,
+                **labour,
                 from_kiosk_type=text('from_kiosk_type', True) if kind == 'upgrade' else '',
                 to_kiosk_type='' if kind == 'closing' else text('to_kiosk_type', kind == 'upgrade'),
                 disposition=disposition, buyer=text('buyer', True) if disposition == 'sold' else '',
