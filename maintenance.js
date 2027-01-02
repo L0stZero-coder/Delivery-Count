@@ -1998,6 +1998,7 @@ function renderAssigneeTags() {
         remove.addEventListener('click', () => {
             issueAssignees = issueAssignees.filter(item => item !== person);
             renderAssigneeTags();
+            window.MaintenanceTeam?.removeContact(person);
             el('assignee-picker-message').textContent = person.name + ' removed from this issue.';
             el('issue-assignee').focus();
         });

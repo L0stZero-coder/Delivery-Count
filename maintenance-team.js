@@ -41,5 +41,11 @@
   if(!person?.active||entries.has(person.id))return;
   MultiFilters.setValues('operation-staff-select',[...entries.keys(),person.id].map(String),true);
  }
- window.MaintenanceTeam={load,read,hasStaff:()=>entries.size>0,update,addContact};
+ function removeContact(person){
+  let id=person?.contact_id;
+  if(id==null){const matches=read().filter(entry=>personKey(entry.name)===personKey(person?.name||''));if(matches.length!==1)return;id=matches[0].contact_id;}
+  if(!entries.has(id))return;
+  MultiFilters.setValues('operation-staff-select',[...entries.keys()].filter(key=>key!==id).map(String),true);
+ }
+ window.MaintenanceTeam={load,read,hasStaff:()=>entries.size>0,update,addContact,removeContact};
 })();
