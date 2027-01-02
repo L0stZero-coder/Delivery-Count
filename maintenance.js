@@ -563,7 +563,12 @@ function populateFilters() {
 
 function issuesInCurrentView() {
     return matchedIssues.filter(({issue}) => view === 'units' ||
-        (view === 'repairs' ? issue.status !== 'solved' && matchesRepairFocus(issue) : issue.status === 'solved'));
+        (view === 'repairs' ? issue.status !== 'solved' && matchesRepairType(issue) && matchesRepairFocus(issue) : issue.status === 'solved'));
+}
+
+function matchesRepairType(issue) {
+    const selected = MultiFilters.values('repair-type-filter');
+    return !selected.length || selected.includes(issue.operation?.type || 'issue');
 }
 
 function matchesRepairFocus(issue, focus = repairFocus) {
@@ -647,7 +652,7 @@ function renderRepairs(resolved) {
     const groups = new Map();
     for (const {unit, issue} of matchedIssues) {
         if ((issue.status === 'solved') !== resolved) continue;
-        if (!resolved && !matchesRepairFocus(issue)) continue;
+        if (!resolved && (!matchesRepairType(issue) || !matchesRepairFocus(issue))) continue;
         if (!groups.has(unit.id)) groups.set(unit.id, {unit, issues: []});
         groups.get(unit.id).issues.push(issue);
     }
@@ -666,7 +671,7 @@ function renderRepairs(resolved) {
         return nextDate(a).localeCompare(nextDate(b)) || nameOrder(a,b);
     });
     if (!resolved) {
-        const pending = matchedIssues.filter(({issue}) => issue.status !== 'solved');
+        const pending = matchedIssues.filter(({issue}) => issue.status !== 'solved' && matchesRepairType(issue));
         for (const focus of ['all','due','priority','unplanned']) {
             el('repair-focus-' + focus).textContent = pending.filter(({issue}) => matchesRepairFocus(issue,focus)).length;
         }
@@ -1162,12 +1167,12 @@ function printUnit(unit) {
     window.print();
 }
 
-for (const id of ['priority-filter','assignee-filter','manager-filter','gm-filter','planned-from','planned-to']) {
+for (const id of ['repair-type-filter','priority-filter','assignee-filter','manager-filter','gm-filter','planned-from','planned-to']) {
     el(id).addEventListener('change',renderUnits);
 }
 el('clear-filters').addEventListener('click', () => {
     for (const id of ['unit-search','planned-from','planned-to']) el(id).value = '';
-    for (const id of ['issue-filter','priority-filter','assignee-filter','manager-filter','gm-filter']) MultiFilters.clear(id);
+    for (const id of ['repair-type-filter','issue-filter','priority-filter','assignee-filter','manager-filter','gm-filter']) MultiFilters.clear(id);
     repairFocus.clear();
     unitFocus.clear();
     for (const button of document.querySelectorAll('[data-repair-focus]')) {
