@@ -10,6 +10,15 @@ import {today} from './cloud/core.mjs';
 const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
 function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
 const body=operation=>({operation,description:'Unit work',cost:'5',parts:operation.type==='closing'?[]:[{name:'Tablet',quantity:2,unit_cost:'50'}],parts_vat_rate:'20',request_id:randomUUID()});
+test('ordinary repair issues persist maintenance pay without becoming lifecycle records',()=>{
+ const state=setup();state.set('maintenance_contacts',1,{id:1,name:'Alex',role:'maintenance',active:1});
+ saveIssue(state,1,null,{...body({type:'closing',disposition:'warehouse'}),status:'solved',solved_date:today()});
+ const operation={type:'issue',stock_value:'9999',design_charge:'9999',maintenance_staff:[{contact_id:1,name:'Alex',time_in:'2027-01-01T09:00',time_out:'2027-01-01T11:30'}]};
+ const id=saveIssue(state,1,null,{...body(operation),description:'1. Repair light'}),record=readUnits(state)[0].issues.find(row=>row.id===id);
+ assert.equal(record.description,'1. Repair light');assert.equal(record.operation.type,'issue');assert.equal(record.operation.design_cost_pence,0);assert.equal(record.operation.stock_value_pence,null);assert.equal(record.final_cost_pence,15000);
+ updateIssueStatus(state,id,{revision:0,status:'solved',solved_date:today()});assert.equal(readUnits(state)[0].unit_status,'closed');
+ saveIssue(state,1,id,{...body(operation),description:'1. Repair light',operation:null,revision:1});assert.equal(readUnits(state)[0].issues.find(row=>row.id===id).final_cost_pence,12500);
+});
 test('each M/GM staff member has independent hours and penny-rounded pay with a shared total',()=>{
  const state=setup();for(const [id,name] of [[1,'Alex'],[2,'Sam']])state.set('maintenance_contacts',id,{id,name,role:'maintenance',active:1});
  const staff=[{contact_id:1,name:'forged name',time_in:'2027-01-01T09:00',time_out:'2027-01-01T11:30'},{contact_id:2,name:'Sam',time_in:'2027-01-01T10:00',time_out:'2027-01-01T11:45'}];

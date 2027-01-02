@@ -15,23 +15,24 @@
  const titles=UnitOperations.titles,dispositions={warehouse:'Stored in Warehouse',binned:'Dismantled & Binned',sold:'Sold'};
  const fieldLabel=(id,value)=>{const label=$(id).closest('label');for(const node of label.childNodes)if(node.nodeType===3){node.textContent=value;return;}};
  const labelText=(selector,value)=>{const node=document.querySelector(selector);if(node)node.textContent=value;};
- function payload(){return kind?{type:kind,stock_value:$('operation-stock').value,design_charge:$('operation-design').value,maintenance_hours:$('operation-hours').value,maintenance_time_in:$('operation-time-in').value,maintenance_time_out:$('operation-time-out').value,maintenance_staff:window.MaintenanceTeam?.read()||[],from_kiosk_type:$('operation-from').value,to_kiosk_type:$('operation-to').value,disposition:$('operation-disposition').value,buyer:$('operation-buyer').value,sale_value:$('operation-sale').value}:null;}
- function maintenanceQuote(){try{return UnitOperations.maintenance(payload()||{});}catch{return null;}}
- function invalidMaintenance(){return Boolean(kind&&!maintenanceQuote());}
- function extraCost(){return kind?(maintenanceQuote()?.maintenance_cost_pence||0)+(kind==='closing'?0:Math.round(Number($('operation-design').value||0)*100)):0;}
+ function timeValues(){return {maintenance_hours:$('operation-hours').value,maintenance_time_in:$('operation-time-in').value,maintenance_time_out:$('operation-time-out').value,maintenance_staff:window.MaintenanceTeam?.read()||[]};}
+ function payload(){const time=timeValues();if(!kind)return time.maintenance_staff.length||time.maintenance_time_in||time.maintenance_time_out||Number(time.maintenance_hours)?{type:'issue',...time}:null;return {type:kind,stock_value:$('operation-stock').value,design_charge:$('operation-design').value,...time,from_kiosk_type:$('operation-from').value,to_kiosk_type:$('operation-to').value,disposition:$('operation-disposition').value,buyer:$('operation-buyer').value,sale_value:$('operation-sale').value};}
+ function maintenanceQuote(){try{return UnitOperations.maintenance(timeValues());}catch{return null;}}
+ function invalidMaintenance(){return !maintenanceQuote();}
+ function extraCost(){return (maintenanceQuote()?.maintenance_cost_pence||0)+(kind&&kind!=='closing'?Math.round(Number($('operation-design').value||0)*100):0);}
  function refreshMaintenance(){
   const hasTimes=Boolean($('operation-time-in').value||$('operation-time-out').value||window.MaintenanceTeam?.hasStaff()),hours=$('operation-hours');
   if(!hasTimes&&hours.readOnly)hours.value=Number(hours.value||0).toFixed(2);
   hours.readOnly=hasTimes;hours.step=hasTimes?'any':'0.01';
-  for(const id of ['operation-hours','operation-time-in','operation-time-out'])$(id).disabled=!kind;
-  try{const quote=UnitOperations.maintenance(payload()||{});if(hasTimes)hours.value=(quote.maintenance_duration_minutes/60).toFixed(4);$('operation-labour').textContent=money.format(quote.maintenance_cost_pence/100);$('operation-hours-summary').textContent=$('operation-labour').textContent;$('operation-time-message').textContent='';$('operation-duration-help').textContent=hasTimes?Math.floor(quote.maintenance_duration_minutes/60)+'h '+quote.maintenance_duration_minutes%60+'m worked · hourly pay £10.':'Enter both dates and times to calculate hours worked, or enter hours manually.';}
-  catch(error){$('operation-labour').textContent='Not calculated';$('operation-hours-summary').textContent='Check times';$('operation-time-message').textContent=kind?error.message:'';}
+  for(const id of ['operation-hours','operation-time-in','operation-time-out'])$(id).disabled=false;
+  try{const quote=UnitOperations.maintenance(timeValues());if(hasTimes)hours.value=(quote.maintenance_duration_minutes/60).toFixed(4);$('operation-labour').textContent=money.format(quote.maintenance_cost_pence/100);$('operation-hours-summary').textContent=$('operation-labour').textContent;$('operation-time-message').textContent='';$('operation-duration-help').textContent=hasTimes?Math.floor(quote.maintenance_duration_minutes/60)+'h '+quote.maintenance_duration_minutes%60+'m worked · hourly pay £10.':'Enter both dates and times to calculate hours worked, or enter hours manually.';}
+  catch(error){$('operation-labour').textContent='Not calculated';$('operation-hours-summary').textContent='Check times';$('operation-time-message').textContent=error.message;}
  }
 
  function refresh(){
   $('unit-record-fields').hidden=!kind;$('issue-dialog').dataset.recordKind=kind||'issue';
   if($('multi-issue-stack').nextElementSibling!==$('unit-record-fields'))$('multi-issue-stack').after($('unit-record-fields'));
-  $('operation-maintenance-details').hidden=!kind;$('operation-hours').disabled=!kind;
+  $('operation-maintenance-details').hidden=false;$('operation-hours').disabled=false;
   document.querySelector('.issue-description-field').hidden=Boolean(kind);$('issue-description').required=!kind;
   for(const input of $('unit-record-fields').querySelectorAll('input,select'))input.disabled=!kind;
   for(const field of document.querySelectorAll('[data-operation]')){const show=Boolean(kind&&field.dataset.operation.split(' ').includes(kind));field.hidden=!show;for(const input of field.querySelectorAll('input,select'))input.disabled=!show;}
@@ -57,13 +58,13 @@
   updateFinalCost();
  }
  function opened(issue,requested){
-  const operation=issue?.operation;kind=operation?.type||requested||null;if(!titles[kind])kind=null;
+  const operation=issue?.operation;kind=operation?.type||requested||null;if(!['opening','closing','upgrade'].includes(kind))kind=null;
   for(const [id,value] of Object.entries({'operation-stock':operation?.stock_value_pence==null?'0':(operation.stock_value_pence/100).toFixed(2),'operation-design':((operation?.design_cost_pence||0)/100).toFixed(2),'operation-hours':((operation?.maintenance_hours_hundredths||0)/100).toFixed(2),'operation-time-in':operation?.maintenance_time_in||'','operation-time-out':operation?.maintenance_time_out||'','operation-from':operation?.from_kiosk_type||editing?.unit?.details['Kiosk type']||'','operation-to':operation?.to_kiosk_type||'','operation-disposition':operation?.disposition||'','operation-buyer':operation?.buyer||'','operation-sale':((operation?.sale_value_pence||0)/100).toFixed(2)}))$(id).value=value;
   window.MaintenanceTeam?.load(operation);
   if(kind)$('issue-description').value=titles[kind];$('operation-maintenance-details').open=false;$('kiosk-type-message').textContent='';closeKiosk('operation-from');closeKiosk('operation-to');refresh();
  }
  function describe(operation){
-  if(!operation)return [];const o=operation,result=[titles[o.type]||'Unit record'];
+  if(!operation)return [];const o=operation,result=o.type==='issue'?[]:[titles[o.type]||'Unit record'];
   if(o.stock_value_pence!=null)result.push('Stock value '+money.format(o.stock_value_pence/100));
   if(o.type==='upgrade')result.push('Kiosk '+o.from_kiosk_type+' → '+o.to_kiosk_type);else if(o.to_kiosk_type)result.push('Kiosk '+o.to_kiosk_type);
   if(o.design_cost_pence)result.push('Design '+money.format(o.design_cost_pence/100));
@@ -80,6 +81,6 @@
  for(const id of ['operation-hours','operation-time-in','operation-time-out'])$(id).addEventListener('input',refresh);
  for(const id of ['operation-from','operation-to']){const input=$(id);input.addEventListener('focus',()=>renderKiosk(id));input.addEventListener('input',()=>renderKiosk(id));input.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeKiosk(id);}else if(event.key==='ArrowDown'){event.preventDefault();renderKiosk(id);$(id+'-options').querySelector('button')?.focus();}else if(event.key==='Enter'&&!$(id+'-options').hidden){event.preventDefault();$(id+'-options').querySelector('button')?.click();}});$(id+'-options').addEventListener('keydown',event=>{const buttons=[...$(id+'-options').querySelectorAll('button')],index=buttons.indexOf(document.activeElement);if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();buttons[(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();}else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeKiosk(id);input.focus();closeKiosk(id);}});document.addEventListener('pointerdown',event=>{if(!input.closest('.kiosk-picker').contains(event.target))closeKiosk(id);});input.closest('.kiosk-picker').addEventListener('focusout',event=>{if(!input.closest('.kiosk-picker').contains(event.relatedTarget))closeKiosk(id);});}
  $('issue-unit-search').addEventListener('change',()=>{if(kind==='upgrade'&&!$('operation-from').value)$('operation-from').value=editing?.unit?.details['Kiosk type']||'';});
- $('issue-form').addEventListener('submit',event=>{if(!kind)return;try{UnitOperations.normalize(payload());}catch(error){event.preventDefault();event.stopImmediatePropagation();if(invalidMaintenance())$('operation-maintenance-details').open=true;$('issue-message').textContent=error.message;}},true);
+ $('issue-form').addEventListener('submit',event=>{try{if(invalidMaintenance())UnitOperations.maintenance(timeValues());UnitOperations.normalize(payload());}catch(error){event.preventDefault();event.stopImmediatePropagation();if(invalidMaintenance())$('operation-maintenance-details').open=true;$('issue-message').textContent=error.message;}},true);
  window.UnitRecords={setTypes:values=>{catalog=values;},kind:()=>kind,opened,refresh,payload,extraCost,invalidMaintenance,describe,unitChanged(unit,changed){if(changed&&kind==='upgrade')$('operation-from').value=unit.details['Kiosk type']||'';}};
 })();

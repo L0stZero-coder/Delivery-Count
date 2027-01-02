@@ -1,6 +1,6 @@
 /* Unit lifecycle data and exact-pence charge calculations. */
 (function(root){
- const titles={opening:'Unit Opening',closing:'Unit Closing',upgrade:'Unit Upgrade'};
+ const titles={issue:'Issue',opening:'Unit Opening',closing:'Unit Closing',upgrade:'Unit Upgrade'};
  function singleMaintenance(value){
   const timeIn=String(value.maintenance_time_in||'').trim(),timeOut=String(value.maintenance_time_out||'').trim();
   if(timeIn||timeOut){
@@ -37,6 +37,7 @@
   const text=(name,required=false)=>{const s=String(value[name]??'').trim();if(s.length>500||(required&&!s))fail('Complete the '+name.replaceAll('_',' ')+'.');return s;};
   const amount=name=>{const s=String(value[name]??'0');if(!/^\d+(?:\.\d{1,2})?$/.test(s))fail('Enter a valid '+name.replaceAll('_',' ')+'.');const [whole,fraction='']=s.split('.');const n=Number(whole)*100+Number(fraction.padEnd(2,'0'));if(!Number.isSafeInteger(n)||n>99999999900)fail('The amount is too large.');return n;};
   const labour=maintenance(value);
+  if(type==='issue')return {type,...labour,stock_value_pence:null,design_cost_pence:0,from_kiosk_type:'',to_kiosk_type:'',disposition:'',buyer:'',sale_value_pence:null};
   const disposition=type==='opening'?'':text('disposition',true);
   if(disposition&&!['warehouse','binned','sold'].includes(disposition))fail('Choose what happens to the previous kiosk.');
   return {type,stock_value_pence:type==='upgrade'?null:amount('stock_value'),design_cost_pence:type==='closing'?0:amount('design_charge'),...labour,

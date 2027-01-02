@@ -10,6 +10,24 @@ import unit_records
 
 
 class UnitRecordTests(unittest.TestCase):
+    def test_ordinary_issue_can_have_maintenance_pay(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'issue-pay.sqlite3'
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute("INSERT INTO maintenance_units(unit_key,details) VALUES('1','{}')")
+            values = dict(description='1. Repair light', cost='5', parts=[], request_id=str(uuid.uuid4()),
+                          operation=dict(type='issue', maintenance_time_in='2027-01-01T09:00', maintenance_time_out='2027-01-01T11:30', design_charge='999'))
+            issue_id = maintenance.save_issue(database, 1, None, values)
+            record = maintenance.read_units(database)[0]['issues'][0]
+            self.assertEqual(record['description'], '1. Repair light')
+            self.assertEqual(record['operation']['type'], 'issue')
+            self.assertEqual(record['operation']['design_cost_pence'], 0)
+            self.assertEqual(record['final_cost_pence'], 3000)
+            self.assertEqual(maintenance.read_units(database)[0]['unit_status'], 'open')
+            maintenance.save_issue(database, 1, issue_id, values | dict(operation=None, revision=0))
+            self.assertEqual(maintenance.read_units(database)[0]['issues'][0]['final_cost_pence'], 500)
+
     def test_separate_staff_hours_pay_and_contact_validation(self):
         staff = [dict(contact_id=1, name='Alex', time_in='2027-01-01T09:00', time_out='2027-01-01T11:30'),
                  dict(contact_id=2, name='Sam', time_in='2027-01-01T10:00', time_out='2027-01-01T11:45')]

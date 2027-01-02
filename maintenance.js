@@ -737,7 +737,7 @@ function renderRepairs(resolved) {
             heading.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
             if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
-            const button = textElement('button', issue.operation?'Update record':'Update issue', 'secondary issue-edit');
+            const button = textElement('button', issue.operation&&issue.operation.type!=='issue'?'Update record':'Update issue', 'secondary issue-edit');
             button.type = 'button';
             button.addEventListener('click', () => openIssue(unit, issue));
             heading.append(button);
@@ -1430,7 +1430,7 @@ function partDescription(part) {
 function issueCostText(issue) {
     const values = window.UnitRecords?.describe(issue.operation) || [];
     if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
-    if (issue.parts?.length) values.push((issue.operation?'Assets: ':'Parts: ') + issue.parts.map(partDescription).join('; '));
+    if (issue.parts?.length) values.push((issue.operation&&issue.operation.type!=='issue'?'Assets: ':'Parts: ') + issue.parts.map(partDescription).join('; '));
     if (issue.parts_vat_pence) values.push('Parts VAT '+(issue.parts_vat_rate_bp/100)+'% '+money.format(issue.parts_vat_pence/100));
     if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
     if (issue.travel || issue.route_charges?.length) values.push('Travel ' + money.format(issue.travel_cost_pence / 100));

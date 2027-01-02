@@ -63,7 +63,7 @@ def maintenance(value):
 def normalize(value):
     if value is None:
         return None
-    if not isinstance(value, dict) or value.get('type') not in ('opening', 'closing', 'upgrade'):
+    if not isinstance(value, dict) or value.get('type') not in ('issue', 'opening', 'closing', 'upgrade'):
         raise ValueError('Choose a valid unit record type.')
     kind = value['type']
 
@@ -84,6 +84,8 @@ def normalize(value):
         return result
 
     labour = maintenance(value)
+    if kind == 'issue':
+        return dict(type=kind, **labour, stock_value_pence=None, design_cost_pence=0, from_kiosk_type='', to_kiosk_type='', disposition='', buyer='', sale_value_pence=None)
     disposition = '' if kind == 'opening' else text('disposition', True)
     if disposition and disposition not in ('warehouse', 'binned', 'sold'):
         raise ValueError('Choose what happens to the previous kiosk.')
