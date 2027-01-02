@@ -109,6 +109,37 @@ async function downloadHistoryCsv(view = historyView) {
 }
 byId('export').addEventListener('click', () => downloadHistoryCsv());
 byId('export-stock').addEventListener('click', () => downloadHistoryCsv('stock'));
+byId('print-stock').addEventListener('click', async()=>{
+    const button=byId('print-stock'),query=historyQuery();if(button.disabled)return;button.disabled=true;
+    const status=byId('report-status');status.className='';status.textContent='Preparing stock template for printing…';
+    try{
+        const response=await Api.fetch('/api/history?'+query);const data=await Api.read(response);if(!response.ok)throw new Error(data.error || 'Could not load the stock template.');
+        const rows=StockTemplate.group(data.rows);if(!rows.length){status.textContent='No stock matches the current filters.';return;}
+        document.getElementById('stock-print-report')?.remove();
+        const report=document.createElement('section');report.id='stock-print-report';
+        const title=document.createElement('h1');title.textContent='Stock overview';
+        const subtitle=document.createElement('p');subtitle.textContent='Delivery Count · '+rangeDisplay(query.get('date_from'))+' – '+rangeDisplay(query.get('date_to'));
+        const filterNames=[];for(const [param,label] of [['q','Search'],['colours','Colour'],['boxes','Delivery boxes'],['status','Status']]){const values=query.getAll(param).filter(Boolean);if(values.length)filterNames.push(label+': '+values.join(', '));}
+        if(filterNames.length)subtitle.textContent+=' · '+filterNames.join(' · ');
+        const summary=document.createElement('p'),total=rows.reduce((sum,row)=>sum+row.qty,0);summary.textContent=number.format(rows.length)+' variants · '+number.format(total)+' units';
+        const table=document.createElement('table');table.className='stock-template-table';
+        const header=table.createTHead().insertRow();for(const label of ['Select','Product Name','Product Model','Colour','QTY','Boxes Containing Product']){const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
+        const body=table.createTBody(),spans=StockTemplate.spans(rows);
+        rows.forEach((row,index)=>{const tr=body.insertRow();tr.className=spans[index].name?'stock-product-start':spans[index].model?'stock-model-start':'';
+            const selection=StockTemplate.selection(row,selected);tr.insertCell().textContent=selection.checked?'☑':selection.indeterminate?'−':'☐';
+            for(const [field,className] of [['name','stock-product-name'],['model','stock-product-model']])if(spans[index][field]){const cell=tr.insertCell();cell.rowSpan=spans[index][field];cell.className=className;cell.textContent=row[field] || '—';}
+            tr.insertCell().textContent=row.colour || '—';for(const value of [number.format(row.qty),productBoxText(row.product_box_count)]){const cell=tr.insertCell();cell.className='num';cell.textContent=value;}
+        });
+        const footer=table.createTFoot().insertRow(),label=document.createElement('th');label.colSpan=4;label.scope='row';label.textContent='Total quantity';footer.append(label);const qty=footer.insertCell();qty.className='num';qty.textContent=number.format(total);footer.insertCell();
+        report.append(title,subtitle,summary,table);document.body.append(report);
+        const oldTitle=document.title;const cleanup=()=>{document.body.classList.remove('printing-stock');document.title=oldTitle;report.remove();};
+        window.addEventListener('afterprint',cleanup,{once:true});document.title='Stock overview';document.body.classList.add('printing-stock');
+        status.className='success';status.textContent='Print preview prepared for '+number.format(rows.length)+' product variants.';
+        try{window.print();}catch(error){window.removeEventListener('afterprint',cleanup);cleanup();throw error;}
+    }catch(error){status.className='error';status.textContent=error.message || 'Could not prepare the stock template for printing.';}
+    finally{button.disabled=false;}
+});
+
 
 function historyCount() {
     const stock = historyView === 'stock';

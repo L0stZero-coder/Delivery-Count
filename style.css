@@ -214,3 +214,19 @@ header .wrap { flex-wrap:wrap; padding-block:.65rem; }
 .delete-delivery {float:right;color:#a13333!important;border-color:#e3bcbc!important;background:#fff7f6!important;}
 
 .delivery-period-bar{display:flex;align-items:end;flex-wrap:wrap;gap:.8rem;margin-bottom:.8rem;padding:1rem;background:#fff;border:1px solid #d8e4e6;border-radius:12px}.delivery-period-bar>div{margin-right:auto}.delivery-period-bar strong,.delivery-period-bar>div span{display:block}.delivery-period-bar>div span,#period-status{font-size:.8rem;color:#4c626a}.delivery-period-bar label{min-width:120px}.delivery-period-bar select{width:100%}.delivery-period-bar #period-status{align-self:center}.summary-period-hidden{display:none!important}@media(max-width:650px){.delivery-period-bar>div{flex-basis:100%}.delivery-period-bar label{flex:1}.delivery-period-bar button{flex:1}}
+
+#stock-print-report{display:none}
+@media print{
+ body.printing-stock{background:#fff;color:#12313b;font-size:9pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body.printing-stock> :not(#stock-print-report){display:none!important}
+ body.printing-stock>#stock-print-report{display:block!important;width:100%}
+ #stock-print-report h1{font-size:18pt;margin:0 0 5mm}#stock-print-report p{font-size:9pt;margin:0 0 3mm}
+ #stock-print-report table{width:100%;min-width:0;border-collapse:collapse;table-layout:auto;font-size:9pt}
+ #stock-print-report th,#stock-print-report td{padding:2.5mm;border:1px solid #b8cdca;white-space:normal;overflow-wrap:anywhere}
+ #stock-print-report thead{display:table-header-group;background:#174f46!important;color:#fff!important}
+ #stock-print-report thead th{background:#174f46!important;color:#fff!important}
+ #stock-print-report tbody tr{break-inside:avoid}#stock-print-report td[rowspan]{vertical-align:top}
+ #stock-print-report .stock-product-name,#stock-print-report .stock-product-model{min-width:0}
+ #stock-print-report .num{text-align:center;white-space:nowrap}#stock-print-report tfoot{display:table-row-group}
+ #stock-print-report tfoot th,#stock-print-report tfoot td{background:#e1f0eb;font-weight:700}
+}
