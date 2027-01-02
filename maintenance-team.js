@@ -37,5 +37,9 @@
   if(!entries.size){$('operation-time-in').value='';$('operation-time-out').value='';$('operation-hours').value='0';$('operation-hours').readOnly=false;}
   render();update();
  });
- window.MaintenanceTeam={load,read,hasStaff:()=>entries.size>0,update};
+ function addContact(person){
+  if(!person?.active||entries.has(person.id))return;
+  MultiFilters.setValues('operation-staff-select',[...entries.keys(),person.id].map(String),true);
+ }
+ window.MaintenanceTeam={load,read,hasStaff:()=>entries.size>0,update,addContact};
 })();

@@ -2045,6 +2045,7 @@ function addAssignee(value = el('issue-assignee').value) {
     }
     el('issue-assignee').value = '';
     renderAssigneeTags();
+    window.MaintenanceTeam?.addContact(person);
     closeAssigneePicker();
     return true;
 }
