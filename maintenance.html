@@ -104,19 +104,18 @@
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
 <form id="issue-form" class="issue-form">
-<section id="unit-record-fields" class="unit-record-fields" hidden aria-label="Unit operation details">
-<div class="unit-record-header"><span id="unit-record-kind" class="unit-record-badge"></span><p>Recorded in the unit’s history. Stock value and sale proceeds are separate from work charges.</p></div>
+<section id="unit-record-fields" class="unit-record-fields" hidden aria-label="Kiosk and stock details">
+<div class="unit-record-header"><h3>Kiosk &amp; stock</h3><span id="unit-record-kind" class="unit-record-badge"></span></div>
 <div class="unit-record-grid">
 <label data-operation="opening closing">Total stock value (£)<input id="operation-stock" type="number" min="0" max="999999999" step="0.01" value="0"></label>
-<label data-operation="upgrade">Current kiosk type<input id="operation-from" maxlength="500" placeholder="Current kiosk type"></label>
-<label data-operation="opening upgrade"><span id="operation-to-label">New kiosk type</span><input id="operation-to" maxlength="500" placeholder="Kiosk type"></label>
+<div class="kiosk-picker" data-operation="upgrade"><label for="operation-from">Current kiosk type</label><input id="operation-from" maxlength="500" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="operation-from-options" autocomplete="off" placeholder="Search kiosk types"><div id="operation-from-options" class="kiosk-options" role="listbox" aria-label="Current kiosk types" hidden></div></div>
+<div class="kiosk-picker" data-operation="opening upgrade"><label for="operation-to" id="operation-to-label">New kiosk type</label><input id="operation-to" maxlength="500" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="operation-to-options" autocomplete="off" placeholder="Search kiosk types"><div id="operation-to-options" class="kiosk-options" role="listbox" aria-label="New kiosk types" hidden></div></div>
 <label data-operation="opening upgrade">Unit design charge (£)<input id="operation-design" type="number" min="0" max="999999999" step="0.01" value="0"></label>
-<label>Maintenance hours · £10/hour<input id="operation-hours" type="number" min="0" max="10000" step="0.01" value="0"><small>On-site work; driving time remains in Travel charges.</small></label>
-<div class="unit-record-labour"><span>Maintenance hours charge</span><strong id="operation-labour">£0.00</strong></div>
-<label data-operation="closing upgrade">What happens to the previous kiosk?<select id="operation-disposition"><option value="">Choose outcome</option><option value="warehouse">Stored in Warehouse</option><option value="binned">Dismantled &amp; Binned</option><option value="sold">Sold</option></select></label>
+</div><div class="unit-record-outcome" data-operation="closing upgrade"><h4>Previous kiosk</h4><div class="unit-record-grid">
+<label>What happens to the previous kiosk?<select id="operation-disposition"><option value="">Choose outcome</option><option value="warehouse">Stored in Warehouse</option><option value="binned">Dismantled &amp; Binned</option><option value="sold">Sold</option></select></label>
 <label id="operation-buyer-field" hidden>Sold to<input id="operation-buyer" maxlength="500"></label>
 <label id="operation-sale-field" hidden>Sold for (£)<input id="operation-sale" type="number" min="0" max="999999999" step="0.01" value="0"></label>
-</div></section>
+</div></div><p id="kiosk-type-message" class="issue-meta" role="status"></p><p class="unit-record-footnote">Stock value and sale proceeds are recorded separately from work charges.</p></section>
 <div class="issue-information-layout">
 <div class="issue-information-grid" aria-label="Issue and unit information">
 <div class="unit-picker issue-field issue-unit-field">
@@ -172,6 +171,7 @@
 </div>
 </section>
 </details>
+<details id="operation-maintenance-details" class="issue-costs" hidden><summary>Maintenance hours <span id="operation-hours-summary">£0.00</span></summary><div class="operation-maintenance-grid"><label>Maintenance hours · £10/hour<input id="operation-hours" type="number" min="0" max="10000" step="0.01" value="0"><small>On-site work only. Travel is calculated separately.</small></label><div class="unit-record-labour"><span>Maintenance hours charge</span><strong id="operation-labour">£0.00</strong></div></div></details>
 <details id="issue-parts-details" class="issue-costs"><summary>Parts</summary><section id="issue-parts-section" class="parts-section" aria-label="Parts used">
 <div class="parts-heading"><h3>Parts used</h3><button id="add-part" class="secondary" type="button">Add part</button></div>
 <div id="issue-parts-list"></div>

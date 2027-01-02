@@ -18,7 +18,7 @@ import {snapshot,snapshotCollections,applyChanges} from './offline-sync.mjs';
 import {gunzipSync} from 'node:zlib';
 
 export const json=(status,data)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-const maintenanceCollections=['maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments','maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges','maintenance_fuel','maintenance_mileage','dispatch_contacts'];
+const maintenanceCollections=['maintenance_kiosk_types','maintenance_units','maintenance_contacts','maintenance_issues','maintenance_attachments','maintenance_unit_photos','maintenance_route_trips','maintenance_route_charges','maintenance_fuel','maintenance_mileage','dispatch_contacts'];
 const deliveryCollections=['deliveries','products','delivery_lines','delivery_activity','delivery_activity_lines'];
 const dispatchCollections=[...maintenanceCollections,'dispatch_tasks'];
 export class Service {
@@ -74,7 +74,7 @@ export class Service {
                 else if(path==='/api/mobile-phones')result=await this.store.read(['mobile_phone_entries','mobile_phone_catalog'],mobilePhones.read);
                 else if(path==='/api/deliveries')result=await this.store.read(deliveryCollections,state=>deliveries.deliveryList(state,query));
                 else if(path==='/api/activity')result=await this.store.read(deliveryCollections,deliveries.activities);
-                else if(path==='/api/maintenance')result=await this.store.read(maintenanceCollections,state=>({units:maintenance.readUnits(state),contacts:maintenance.readContacts(state),unit_fields:maintenance.unitFields,fuel_settings:fuelSettings(state),travel_settings:settings(state)}));
+                else if(path==='/api/maintenance')result=await this.store.read(maintenanceCollections,state=>({units:maintenance.readUnits(state),contacts:maintenance.readContacts(state),unit_fields:maintenance.unitFields,kiosk_types:maintenance.kioskTypes(state),fuel_settings:fuelSettings(state),travel_settings:settings(state)}));
                 else if(path==='/api/dispatch')result=await this.store.read(dispatchCollections,dispatch.dispatchRead);
                 else if(path==='/api/dispatch/summary')result=await this.store.read(['maintenance_units','maintenance_contacts','maintenance_issues','dispatch_contacts','dispatch_tasks'],dispatch.dispatchSummary);
                 else if(path==='/api/maintenance/routes')result=await this.store.read(['maintenance_route_trips'],state=>({trips:routes.trips(state)}));
@@ -127,6 +127,7 @@ export class Service {
                         if(path==='/api/mobile-phones/clear')return mobilePhones.clearQueue(state,values,context.appUser);
                         if(path==='/api/mobile-phones/catalog')return mobilePhones.saveCatalog(state,values,context.appUser);
                         if((match=/^\/api\/mobile-phones\/(\d{15})(\/remove)?$/.exec(path)))return mobilePhones.update(state,match[1],values,context.appUser,Boolean(match[2]));
+                        if(path==='/api/maintenance/kiosk-types')return maintenance.addKioskType(state,values);
                         if(path==='/api/maintenance/units')return {unit_id:maintenance.saveUnit(state,null,values)};
                         if((match=/^\/api\/maintenance\/units\/(\d+)\/(delete|restore)$/.exec(path)))return {saved:maintenance.setUnitDeleted(state,Number(match[1]),values,match[2]==='delete',context.appUser)};
                         if((match=/^\/api\/maintenance\/units\/(\d+)\/edit$/.exec(path)))return {saved:maintenance.saveUnit(state,Number(match[1]),values)};

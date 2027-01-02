@@ -4,7 +4,8 @@ import {randomUUID} from 'node:crypto';
 import UnitOperations from './unit-record-core.js';
 import {Records,MemoryStore} from './cloud/store.mjs';
 import {changes,applyChanges} from './cloud/offline-sync.mjs';
-import {saveIssue,readUnits,updateIssueStatus} from './cloud/maintenance.mjs';
+import {saveIssue,readUnits,updateIssueStatus,kioskTypes,addKioskType} from './cloud/maintenance.mjs';
+import {Service} from './cloud/service.mjs';
 import {today} from './cloud/core.mjs';
 const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
 function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
@@ -36,4 +37,17 @@ test('lifecycle records survive offline-to-shared sync with their charges and me
  assert.equal((await applyChanges(store,{async get(){return null;}},input,'admin')).saved,true);
  const saved=await store.read(['maintenance_units','maintenance_issues','maintenance_route_charges','maintenance_route_trips','maintenance_attachments','maintenance_unit_photos'],readUnits);
  assert.equal(saved[0].issues[0].operation.stock_value_pence,500000);assert.equal(saved[0].issues[0].final_cost_pence,26750);
+});
+test('kiosk catalogue uses unit types, deduplicates names and saves new types through the API',async()=>{
+ const state=setup();state.get('maintenance_units',1).details['Kiosk type']='Y-30';state.set('maintenance_units',2,{id:2,revision:0,details:{'Kiosk type':'  y-30  '}});
+ assert.deepEqual(kioskTypes(state),['Y-30']);assert.equal(addKioskType(state,{name:'y-30'}).name,'Y-30');assert.equal(state.rows('maintenance_kiosk_types').length,0);
+ const store=new MemoryStore(state.export()),service=new Service({store,files:{async get(){return null;}},local:true});
+ const response=await service.handle(new Request('https://site.example/api/maintenance/kiosk-types',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:' Island   4 '})}),{});
+ assert.equal(response.status,200);assert.deepEqual((await response.json()).kiosk_types,['Island 4','Y-30']);
+ const maintenance=await service.handle(new Request('https://site.example/api/maintenance'),{});assert.deepEqual((await maintenance.json()).kiosk_types,['Island 4','Y-30']);
+ const stored=await store.read(['maintenance_kiosk_types'],s=>s.rows('maintenance_kiosk_types'));assert.equal(stored[0].name,'Island 4');
+ assert.throws(()=>addKioskType(state,{name:''}));assert.throws(()=>addKioskType(state,{name:'x'.repeat(501)}));
+ const cloud=new MemoryStore(),row={collection:'maintenance_kiosk_types',record_id:stored[0].id,data:stored[0]},actor={username:'admin',section:'unit_maintenance'};
+ assert.equal((await applyChanges(cloud,{async get(){return null;}},{format:'delivery-offline-changes-v1',id:randomUUID(),changes:changes([],[row],{['maintenance_kiosk_types:'+row.record_id]:actor})},'admin')).saved,true);
+ assert.deepEqual(await cloud.read(['maintenance_kiosk_types','maintenance_units'],kioskTypes),['Island 4']);
 });

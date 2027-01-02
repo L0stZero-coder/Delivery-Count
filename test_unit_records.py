@@ -9,6 +9,20 @@ import unit_records
 
 
 class UnitRecordTests(unittest.TestCase):
+    def test_kiosk_types_from_units_and_new_types_are_deduplicated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'kiosks.sqlite3'
+            with closing(sqlite3.connect(database)) as db, db:
+                maintenance.initialize(db)
+                db.execute('INSERT INTO maintenance_units(unit_key,details) VALUES(?,?)', ('1', '{"Kiosk type":"Y-30"}'))
+                db.execute('INSERT INTO maintenance_units(unit_key,details) VALUES(?,?)', ('2', '{"Kiosk type":"y-30"}'))
+            self.assertEqual(maintenance.read_kiosk_types(database), ['Y-30'])
+            self.assertEqual(maintenance.add_kiosk_type(database, {'name': ' y-30 '})['name'], 'Y-30')
+            self.assertEqual(maintenance.add_kiosk_type(database, {'name': 'Island   4'})['kiosk_types'], ['Island 4', 'Y-30'])
+            self.assertEqual(maintenance.read_kiosk_types(database), ['Island 4', 'Y-30'])
+            with self.assertRaises(ValueError):
+                maintenance.add_kiosk_type(database, {'name': ''})
+
     def test_lifecycle_round_trip_and_costs(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / 'records.sqlite3'

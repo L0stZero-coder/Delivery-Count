@@ -520,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
             if not getattr(self,'app_user',{}).get('is_admin'):self.json(403,{'error':'Only an administrator can view deleted units.'})
             else:self.json(200,{'units':maintenance.read_deleted_units(self.server.database)})
         elif url.path == "/api/maintenance":
-            self.json(200, {"units": maintenance.read_units(self.server.database), "contacts":maintenance.read_contacts(self.server.database), "unit_fields": maintenance.UNIT_FIELDS, "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
+            self.json(200, {"units": maintenance.read_units(self.server.database), "contacts":maintenance.read_contacts(self.server.database), "unit_fields": maintenance.UNIT_FIELDS,"kiosk_types":maintenance.read_kiosk_types(self.server.database), "fuel_settings":travel.fuel_settings(self.server.database),"travel_settings":travel.settings(self.server.database)})
         elif url.path == "/api/deliveries":
             query=parse_qs(url.query)
             summary_month=query.get("summary_month", [date.today().isoformat()[:7]])[0]
@@ -1061,6 +1061,20 @@ class Handler(BaseHTTPRequestHandler):
         attachment = re.fullmatch(r"/api/maintenance/issues/(\d+)/attachments", url.path)
         if attachment:
             self.maintenance_attachment(int(attachment[1]), url.query)
+            return
+        if url.path == "/api/maintenance/kiosk-types":
+            try:
+                if self.headers.get("Content-Type") != "application/json":
+                    raise ValueError("Expected JSON.")
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 10000:
+                    raise ValueError("Enter a valid kiosk type.")
+                values = json.loads(self.rfile.read(length))
+                if not isinstance(values, dict):
+                    raise ValueError("Invalid kiosk type.")
+                self.json(200, maintenance.add_kiosk_type(self.server.database, values))
+            except (ValueError, UnicodeDecodeError) as error:
+                self.json(400, {"error": str(error)})
             return
         if url.path == "/api/maintenance/units":
             self.maintenance_issue(None, None, edit_unit=True)

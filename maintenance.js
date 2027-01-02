@@ -401,6 +401,7 @@ async function loadUnits(auto = false) {
     snapshotDay = today;
     units = result.units;
     contacts = result.contacts || [];
+    window.UnitRecords?.setTypes(result.kiosk_types || []);
     unitFields = result.unit_fields;
     travelSettings = result.travel_settings || {};
     el('add-unit').disabled = false;
@@ -423,7 +424,7 @@ function issuePayload() {
             parts: readPartRows(),
             parts_vat_rate: el('issue-parts-vat').value,
             travel: readTravel(),
-            description: numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
+            description: window.UnitRecords?.kind() ? UnitOperations.titles[UnitRecords.kind()] : numberIssueLines(el('issue-description').value).replace(/(?:\n\d+\.\s*)+$/, '').trim(),
             assigned_to: issueAssignees.map(person => person.name).join('; '),
             assignees: issueAssignees.map(person => person.name),
             assignee_contact_ids: issueAssignees.map(person => person.contact_id),

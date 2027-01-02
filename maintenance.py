@@ -14,6 +14,30 @@ import uuid
 from contextlib import closing
 from datetime import date, datetime, timezone
 
+
+def read_kiosk_types(database):
+    with closing(sqlite3.connect(database)) as db:
+        names = [json.loads(row[0]).get('Kiosk type', '') for row in db.execute('SELECT details FROM maintenance_units WHERE deleted_at IS NULL')]
+        names.extend(row[0] for row in db.execute('SELECT name FROM maintenance_kiosk_types'))
+    unique = {}
+    for value in names:
+        name = ' '.join(str(value or '').split())
+        if name:
+            unique.setdefault(name.casefold(), name)
+    return sorted(unique.values(), key=lambda name: [int(part) if part.isdigit() else part.casefold() for part in re.split(r'(\d+)', name)])
+
+
+def add_kiosk_type(database, values):
+    name = ' '.join(str(values.get('name', '')).split())
+    if not name or len(name) > 500:
+        raise ValueError('Enter a kiosk type under 500 characters.')
+    existing = next((value for value in read_kiosk_types(database) if value.casefold() == name.casefold()), None)
+    if existing:
+        return dict(name=existing, kiosk_types=read_kiosk_types(database))
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute('INSERT OR IGNORE INTO maintenance_kiosk_types(id,name) VALUES(?,?)', (name.casefold(), name))
+    return dict(name=name, kiosk_types=read_kiosk_types(database))
+
 UNIT_FIELDS = (
     "Units number", "Unit in-charge", "Manager", "GM", "Issue", "Who can do it", "When",
     "postponded", "TG/PRTNR", "Address line 1", "Town / City", "County", "Post code",
@@ -47,6 +71,7 @@ def initialize(db):
             mime TEXT NOT NULL, content BLOB NOT NULL, digest TEXT NOT NULL,
             revision INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS maintenance_kiosk_types (id TEXT PRIMARY KEY, name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS maintenance_issues (
             id INTEGER PRIMARY KEY, unit INTEGER NOT NULL REFERENCES maintenance_units(id),
             description TEXT NOT NULL, assigned_to TEXT NOT NULL DEFAULT '',

@@ -2,6 +2,8 @@ import UnitOperations from '../unit-record-core.js';
 import {requireValue,key,label,text,uuid,now,today,validDate,moneyPence,positiveInt,parseJSON,safeTotal,checkRevision,clone} from './core.mjs';
 import {normalizeTravel,tripCost} from './travel.mjs';
 export const unitFields=['Units number','Unit in-charge','Manager','GM','Issue','Who can do it','When','postponded','TG/PRTNR','Address line 1','Town / City','County','Post code','Country','Kiosk type','Virtual view link','Unit name'];
+export function kioskTypes(state){const names=new Map();for(const name of [...state.rows('maintenance_units').filter(unit=>!unit.deleted_at).map(unit=>parseJSON(unit.details,{})['Kiosk type']),...state.rows('maintenance_kiosk_types').map(row=>row.name)]){if(typeof name!=='string'||!label(name))continue;const canonical=label(name);if(!names.has(key(canonical)))names.set(key(canonical),canonical);}return [...names.values()].sort((a,b)=>a.localeCompare(b,'en',{numeric:true,sensitivity:'base'}));}
+export function addKioskType(state,values){const name=label(values.name);requireValue(name&&name.length<=500,'Enter a kiosk type under 500 characters.');const existing=kioskTypes(state).find(value=>key(value)===key(name));if(existing)return {name:existing,kiosk_types:kioskTypes(state)};state.set('maintenance_kiosk_types',key(name),{id:key(name),name});return {name,kiosk_types:kioskTypes(state)};}
 const roleField={manager:'Manager',gm:'GM'};
 export const issueNames=issue=>parseJSON(issue?.assignees,null) ?? (issue?.assigned_to?[issue.assigned_to]:[]);
 export const issueIds=issue=>parseJSON(issue?.assignee_contact_ids,null) ?? issueNames(issue).map(()=>null);
