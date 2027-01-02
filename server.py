@@ -498,6 +498,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/vendor/leaflet/leaflet.css": ("vendor/leaflet/leaflet.css", "text/css"),
                   "/edit": ("edit.html", "text/html"), "/edit.js": ("edit.js", "text/javascript")}
         assets.update({'/login':('login.html','text/html'),'/login.html':('login.html','text/html'),'/login.js':('login.js','text/javascript'),'/admin-settings':('admin-settings.html','text/html'),'/admin-settings.html':('admin-settings.html','text/html'),'/admin-settings.js':('admin-settings.js','text/javascript'),'/admin-settings.css':('admin-settings.css','text/css')})
+        assets.update({"/unit-record-core.js":("unit-record-core.js","text/javascript"),"/unit-records.js":("unit-records.js","text/javascript")})
         assets.update(INVOICE_ASSETS)
         assets.update({"/invoice-core.js":("invoice-core.js","text/javascript"),"/invoice-runtime.js":("invoice-runtime.js","text/javascript"),"/invoice-reader.js":("invoice-reader.js","text/javascript")})
         if url.path in assets:

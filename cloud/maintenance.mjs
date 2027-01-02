@@ -1,3 +1,4 @@
+import UnitOperations from '../unit-record-core.js';
 import {requireValue,key,label,text,uuid,now,today,validDate,moneyPence,positiveInt,parseJSON,safeTotal,checkRevision,clone} from './core.mjs';
 import {normalizeTravel,tripCost} from './travel.mjs';
 export const unitFields=['Units number','Unit in-charge','Manager','GM','Issue','Who can do it','When','postponded','TG/PRTNR','Address line 1','Town / City','County','Post code','Country','Kiosk type','Virtual view link','Unit name'];
@@ -66,7 +67,8 @@ export function readUnits(state){
         const row=clone(original),travel=parseJSON(row.travel),parts=parseJSON(row.parts,null) ?? (!row.parts_used && row.parts_cost_pence==null?[]:[{name:row.parts_used || 'Previously recorded parts',quantity:1,unit_cost_pence:row.parts_cost_pence}]);
         Object.assign(row,{assignees:issueNames(row),assignee_contact_ids:issueIds(row),raised_date:row.raised_date || row.created_at?.slice(0,10),travel,parts,parts_incomplete:parts.some(part=>part.unit_cost_pence==null),route_charges:routeCharges(state,row.id)});
         row.assigned_to=row.assignees.join('; ');row.recorded_route_cost_pence=row.route_charges.reduce((sum,charge)=>sum+charge.cost_pence,0);row.route_cost_pence=travel?.billing_method==='saved_route' && !travel.enabled?0:row.recorded_route_cost_pence;row.travel_cost_pence=row.route_charges.length?row.route_cost_pence:tripCost(travel);row.travel_source=row.route_charges.length?'saved_route':travel?'issue':'none';
-        row.final_cost_pence=row.parts_incomplete || (row.cost_pence==null && row.parts_cost_pence==null && !travel && !row.route_charges.length)?null:safeTotal(row.cost_pence,row.parts_cost_pence,row.travel_cost_pence);
+        row.operation=parseJSON(row.operation,null);
+        row.final_cost_pence=row.parts_incomplete || (row.cost_pence==null && row.parts_cost_pence==null && !travel && !row.route_charges.length && !row.operation)?null:safeTotal(row.cost_pence,row.parts_cost_pence,row.travel_cost_pence,UnitOperations.cost(row.operation));
         row.attachments=state.rows('maintenance_attachments').filter(file=>file.issue===row.id).map(({blob_key,digest,...file})=>file);
         if(!issues.has(row.unit))issues.set(row.unit,[]);issues.get(row.unit).push(row);
     }
@@ -82,6 +84,8 @@ export function setUnitDeleted(state,id,values,deleted,actor){
 function parseParts(values){requireValue(Array.isArray(values) && values.length<=100,'Use up to 100 parts.');return values.map(item=>{requireValue(item && text(item.name) && text(item.name).length<=500 && Number.isInteger(item.quantity) && item.quantity>=1 && item.quantity<=1000000,'Each part needs a name and a positive whole-number quantity.');return {name:text(item.name),quantity:item.quantity,unit_cost_pence:moneyPence(item.unit_cost)};});}
 export function saveIssue(state,unitId,id,values){
     const unit=state.get('maintenance_units',unitId);requireValue(unit && !unit.deleted_at,'Restore this unit before recording or updating its issues.');const previous=id!=null?state.get('maintenance_issues',id):null;if(id!=null){checkRevision(previous,values.revision);requireValue(previous.unit===unitId && !previous.deleted_at,'Restore this repair before editing it.');}
+    let operation;try{operation=values.operation===undefined?parseJSON(previous?.operation,null):UnitOperations.normalize(values.operation);}catch(error){requireValue(false,error.message);}
+    requireValue(!(operation?.type==='closing' && (values.parts?.length || values.parts_cost || values.parts_used)),'Closing records do not have an assets list.');
     const description=text(values.description),instructions=text(values.instructions),status=values.status || 'open',priority=values.priority || 'medium',planned=validDate(values.planned_date || ''),solved=status==='solved'?validDate(values.solved_date,true):'',raised=validDate(values.raised_date ?? today(),true);
     requireValue(description && description.length<=5000 && description.replace(/^\s*\d+\.\s*/gm,'').trim() && instructions.length<=5000,'Describe at least one issue, up to 5,000 characters.');
     requireValue(['open','postponed','solved'].includes(status) && ['low','medium','high','urgent'].includes(priority),'Choose a valid status and priority.');requireValue(status!=='postponed' || planned,'Set a planned date for a postponed issue.');requireValue(status!=='solved' || solved<=today(),'Set the resolved date to today or earlier.');
@@ -96,8 +100,8 @@ export function saveIssue(state,unitId,id,values){
     requireValue(travel?.billing_method!=='mileage' || travel.legs.every(leg=>leg.charge_unit_id==null || leg.charge_unit_id===unitId),'Charge standalone travel to this issue’s unit.');
     const extra=Object.fromEntries(['contractor','contractor_contact','invoice_reference'].map(field=>[field,text(values[field])]));requireValue(Object.values(extra).every(value=>value.length<=500),'Contractor and invoice details must be under 500 characters.');
     const charges=id!=null?routeCharges(state,id):[];
-    safeTotal(cost,partsCost,travel?.billing_method==='saved_route' && !travel.enabled?0:charges.length?charges.reduce((sum,row)=>sum+row.cost_pence,0):tripCost(travel));
-    const fields={description,instructions,status,priority,planned_date:planned,solved_date:solved,raised_date:raised,cost_pence:cost,parts,parts_used:partsUsed,parts_cost_pence:partsCost,parts_net_cost_pence:partsNet,parts_vat_rate_bp:partsVatRate,parts_vat_pence:partsVat,travel,...assignments,...extra};
+    safeTotal(UnitOperations.cost(operation),cost,partsCost,travel?.billing_method==='saved_route' && !travel.enabled?0:charges.length?charges.reduce((sum,row)=>sum+row.cost_pence,0):tripCost(travel));
+    const fields={operation,description,instructions,status,priority,planned_date:planned,solved_date:solved,raised_date:raised,cost_pence:cost,parts,parts_used:partsUsed,parts_cost_pence:partsCost,parts_net_cost_pence:partsNet,parts_vat_rate_bp:partsVatRate,parts_vat_pence:partsVat,travel,...assignments,...extra};
     if(previous){Object.assign(previous,fields,{revision:previous.revision+1});return id;}
     const request=uuid(values.request_id),duplicate=state.rows('maintenance_issues').find(issue=>issue.request_id===request);if(duplicate)return duplicate.id;
     return state.insert('maintenance_issues',{unit:unitId,...fields,request_id:request,revision:0,created_at:now()}).id;

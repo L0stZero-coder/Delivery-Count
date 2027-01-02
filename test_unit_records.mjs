@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import UnitOperations from './unit-record-core.js';
+import {Records,MemoryStore} from './cloud/store.mjs';
+import {changes,applyChanges} from './cloud/offline-sync.mjs';
+import {saveIssue,readUnits,updateIssueStatus} from './cloud/maintenance.mjs';
+import {today} from './cloud/core.mjs';
+const opening={type:'opening',stock_value:'5000',design_charge:'120',maintenance_hours:'2.25',to_kiosk_type:'Island'};
+function setup(){const state=new Records();state.set('maintenance_units',1,{id:1,revision:0,details:{'Units number':'172','Kiosk type':'Old'}});return state;}
+const body=operation=>({operation,description:'Unit work',cost:'5',parts:operation.type==='closing'?[]:[{name:'Tablet',quantity:2,unit_cost:'50'}],parts_vat_rate:'20',request_id:randomUUID()});
+test('opening charges include design, assets VAT, contractor and maintenance exactly once, excluding stock',()=>{
+ const state=setup(),id=saveIssue(state,1,null,body(opening)),record=readUnits(state)[0].issues[0];
+ assert.equal(record.id,id);assert.equal(record.operation.stock_value_pence,500000);assert.equal(record.operation.maintenance_cost_pence,2250);assert.equal(record.final_cost_pence,26750);
+ const changed={...body({...opening,maintenance_hours:'3'}),revision:0};saveIssue(state,1,id,changed);
+ assert.equal(readUnits(state)[0].issues[0].final_cost_pence,27500);
+ const {operation,...legacy}=changed;saveIssue(state,1,id,{...legacy,revision:1});assert.equal(readUnits(state)[0].issues[0].operation.maintenance_cost_pence,3000);
+});
+test('closing preserves disposition and proceeds separately; resolving keeps operation history',()=>{
+ for(const disposition of ['warehouse','binned','sold']){const state=setup(),operation={type:'closing',stock_value:'400',maintenance_hours:'1.5',disposition,buyer:'Buyer Ltd',sale_value:'200'};
+ const id=saveIssue(state,1,null,body(operation));updateIssueStatus(state,id,{revision:0,status:'solved',solved_date:today()});const record=readUnits(state)[0].issues[0];
+ assert.equal(record.operation.disposition,disposition);assert.equal(record.final_cost_pence,2000);assert.equal(record.status,'solved');assert.equal(record.operation.sale_value_pence,disposition==='sold'?20000:null);assert.equal(record.operation.design_cost_pence,0);}
+});
+test('upgrade stores both kiosk types and rejects incomplete or forged charges',()=>{
+ const operation={...opening,type:'upgrade',from_kiosk_type:'Counter',to_kiosk_type:'Island',disposition:'warehouse'};
+ assert.equal(UnitOperations.normalize({...operation,maintenance_cost_pence:1}).maintenance_cost_pence,2250);
+ for(const patch of [{from_kiosk_type:''},{to_kiosk_type:''},{disposition:''},{disposition:'sold',buyer:''},{maintenance_hours:'-1'},{design_charge:'NaN'},{maintenance_hours:'10001'},{type:'unknown'}])assert.throws(()=>UnitOperations.normalize({...operation,...patch}));
+ const state=setup();saveIssue(state,1,null,body(operation));assert.equal(readUnits(state)[0].issues[0].operation.from_kiosk_type,'Counter');assert.equal(readUnits(state)[0].details['Kiosk type'],'Old');
+ assert.throws(()=>saveIssue(state,1,null,{...body({...operation,type:'closing'}),parts:[{name:'Asset',quantity:1,unit_cost:'1'}]}));
+});
+test('ordinary issue behaviour stays unchanged',()=>{const state=setup(),values=body(opening);delete values.operation;saveIssue(state,1,null,values);const record=readUnits(state)[0].issues[0];assert.equal(record.operation,null);assert.equal(record.final_cost_pence,12500);});
+test('lifecycle records survive offline-to-shared sync with their charges and metadata',async()=>{
+ const state=setup(),unit={collection:'maintenance_units',record_id:'1',data:structuredClone(state.get('maintenance_units',1))};
+ saveIssue(state,1,null,body(opening));const row={collection:'maintenance_issues',record_id:'1',data:state.get('maintenance_issues',1)};
+ const actor={username:'admin',section:'unit_maintenance'},input={format:'delivery-offline-changes-v1',id:randomUUID(),changes:changes([unit],[unit,row],{'maintenance_issues:1':actor})},store=new MemoryStore([unit]);
+ assert.equal((await applyChanges(store,{async get(){return null;}},input,'admin')).saved,true);
+ const saved=await store.read(['maintenance_units','maintenance_issues','maintenance_route_charges','maintenance_route_trips','maintenance_attachments','maintenance_unit_photos'],readUnits);
+ assert.equal(saved[0].issues[0].operation.stock_value_pence,500000);assert.equal(saved[0].issues[0].final_cost_pence,26750);
+});

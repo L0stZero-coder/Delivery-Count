@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unit maintanance · Delivery Count</title>
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/maintenance.css"><link rel="stylesheet" href="/trip-map.css"><link rel="stylesheet" href="/trip-stop-details.css">
-<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/unit-admin.js" defer></script><script src="/multi-issues.js" defer></script><script src="/invoice-core.js" defer></script><script src="/invoice-runtime.js" defer></script><script src="/invoice-reader.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
+<script src="/api-client.js" defer></script><script src="/multi-filter.js" defer></script><script src="/maintenance.js" defer></script><script src="/unit-admin.js" defer></script><script src="/multi-issues.js" defer></script><script src="/unit-record-core.js" defer></script><script src="/unit-records.js" defer></script><script src="/invoice-core.js" defer></script><script src="/invoice-runtime.js" defer></script><script src="/invoice-reader.js" defer></script><script src="/batch-journey.js" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js" defer></script><script src="/trip-stop-details.js" defer></script><script src="/van-trips.js" defer></script><script src="/dispatch-badge.js" defer></script></head>
 <body>
 <header><div class="wrap"><span class="brand">Delivery Count</span><nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/mobile-phones">Mobile phones entry</a><a class="nav-link" href="/">Delivery tracker</a><a class="nav-link" href="/unit-tracker">Unit Tracker</a><a class="nav-link" href="/maintenance" aria-current="page">Unit maintanance</a><a class="nav-link nav-dispatch" href="/dispatch" data-dispatch-nav>Dispatch Tasks<span class="dispatch-count" data-dispatch-count aria-hidden="true" hidden>0</span></a><a class="nav-link" href="/edit">Edit deliveries</a></nav></div></header>
 <main class="wrap">
@@ -16,7 +16,7 @@
 </section>
 <div class="maintenance-toolbar"><div class="view-tabs" role="group" aria-label="Maintenance view">
 <button id="view-repairs" aria-pressed="true">Planned repairs</button><button id="view-trips" aria-pressed="false">Van trips</button><button id="view-resolved" aria-pressed="false">Resolved plans</button><button id="view-units" aria-pressed="false">Units</button><button id="view-contacts" aria-pressed="false">M/GM</button></div>
-<div id="maintenance-report-actions" class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record issue</button><button id="plan-van-trip" type="button" class="trip-plan-button" hidden>Plan van trip</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
+<div id="maintenance-report-actions" class="report-actions"><button id="add-unit" type="button" class="secondary" disabled>Add Unit</button><button id="record-issue" type="button" disabled>Record</button><button id="plan-van-trip" type="button" class="trip-plan-button" hidden>Plan van trip</button><button id="export-units" class="secondary">Export units CSV</button><button id="export-issues" class="secondary">Export issues CSV</button><button id="clear-selected" class="secondary" hidden>Clear selection</button></div></div>
 <section id="maintenance-unit-filters" class="card maintenance-filters" aria-label="Find units">
 <label>Search units<input type="search" id="unit-search" placeholder="Unit number, name, manager, address or issue"></label>
 <label>Issue status<select data-multi-filter id="issue-filter"><option value="">All units</option><option value="open">Open issues</option><option value="postponed">Postponed issues</option><option value="solved">Resolved issues</option></select></label>
@@ -95,9 +95,28 @@
 <div class="trip-footer"><span id="trip-footer-note">Charges are applied only when you save the reviewed trip.</span><div><button id="trip-cancel-edit" type="button" class="secondary" hidden>Cancel editing</button><button id="trip-print" type="button" class="secondary" hidden>Print full trip</button><button id="trip-export" type="button" class="secondary" hidden>Download trip CSV</button><button id="trip-save" type="button" hidden>Save trip &amp; apply charges</button></div></div>
 </section>
 </main>
+<dialog id="record-menu" aria-labelledby="record-menu-title"><div class="record-menu-heading"><div><p class="eyebrow">UNIT OPERATIONS</p><h2 id="record-menu-title">Record</h2><p>Choose the work you want to record.</p></div><button id="record-menu-close" type="button" class="secondary">Close</button></div><div class="record-options">
+<button type="button" data-record-kind="issue"><strong>Record an Issue</strong><span>Report a fault and plan maintenance.</span></button>
+<button type="button" data-record-kind="opening"><strong>Unit Opening</strong><span>Stock, design, assets and installation.</span></button>
+<button type="button" data-record-kind="closing"><strong>Unit Closing</strong><span>Stock value, removal and kiosk outcome.</span></button>
+<button type="button" data-record-kind="upgrade"><strong>Unit Upgrade</strong><span>Kiosk changes, new assets and old kiosk outcome.</span></button>
+</div></dialog>
 <dialog id="issue-dialog" aria-labelledby="issue-title">
 <h2 id="issue-title">Record an issue</h2><p id="issue-unit"></p>
 <form id="issue-form" class="issue-form">
+<section id="unit-record-fields" class="unit-record-fields" hidden aria-label="Unit operation details">
+<div class="unit-record-header"><span id="unit-record-kind" class="unit-record-badge"></span><p>Recorded in the unit’s history. Stock value and sale proceeds are separate from work charges.</p></div>
+<div class="unit-record-grid">
+<label data-operation="opening closing">Total stock value (£)<input id="operation-stock" type="number" min="0" max="999999999" step="0.01" value="0"></label>
+<label data-operation="upgrade">Current kiosk type<input id="operation-from" maxlength="500" placeholder="Current kiosk type"></label>
+<label data-operation="opening upgrade"><span id="operation-to-label">New kiosk type</span><input id="operation-to" maxlength="500" placeholder="Kiosk type"></label>
+<label data-operation="opening upgrade">Unit design charge (£)<input id="operation-design" type="number" min="0" max="999999999" step="0.01" value="0"></label>
+<label>Maintenance hours · £10/hour<input id="operation-hours" type="number" min="0" max="10000" step="0.01" value="0"><small>On-site work; driving time remains in Travel charges.</small></label>
+<div class="unit-record-labour"><span>Maintenance hours charge</span><strong id="operation-labour">£0.00</strong></div>
+<label data-operation="closing upgrade">What happens to the previous kiosk?<select id="operation-disposition"><option value="">Choose outcome</option><option value="warehouse">Stored in Warehouse</option><option value="binned">Dismantled &amp; Binned</option><option value="sold">Sold</option></select></label>
+<label id="operation-buyer-field" hidden>Sold to<input id="operation-buyer" maxlength="500"></label>
+<label id="operation-sale-field" hidden>Sold for (£)<input id="operation-sale" type="number" min="0" max="999999999" step="0.01" value="0"></label>
+</div></section>
 <div class="issue-information-layout">
 <div class="issue-information-grid" aria-label="Issue and unit information">
 <div class="unit-picker issue-field issue-unit-field">

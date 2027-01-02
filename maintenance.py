@@ -1,6 +1,7 @@
 """Unit records and maintenance issue histories, stored with the delivery database."""
 import csv
 import travel
+import unit_records
 import assignees
 import route_planner
 import dispatch_tasks
@@ -67,7 +68,7 @@ def initialize(db):
     route_planner.initialize(db)
     additions = {
         "maintenance_units": {"revision": "INTEGER NOT NULL DEFAULT 0", "request_id": "TEXT", "deleted_at": "TEXT", "deleted_by": "TEXT"},
-        "maintenance_issues": {"deleted_at":"TEXT", "deleted_by":"TEXT",
+        "maintenance_issues": {"operation":"TEXT", "deleted_at":"TEXT", "deleted_by":"TEXT",
             "assignees": "TEXT",
             "assignee_contact_ids": "TEXT",
             "travel": "TEXT",
@@ -296,8 +297,9 @@ def read_units(database):
             record['travel_cost_pence'] = record['route_cost_pence'] if record['route_charges'] else travel.trip_cost(record['travel'])
             record['travel_source'] = 'saved_route' if record['route_charges'] else 'issue' if record['travel'] else 'none'
             record["parts"] = json.loads(record["parts"]) if record["parts"] is not None else legacy_parts(record)
+            record["operation"] = json.loads(record["operation"]) if record["operation"] else None
             record["parts_incomplete"] = any(part["unit_cost_pence"] is None for part in record["parts"])
-            record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"] and not record['route_charges']) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"]
+            record["final_cost_pence"] = None if record["parts_incomplete"] or (record["cost_pence"] is None and record["parts_cost_pence"] is None and not record["travel"] and not record['route_charges'] and not record["operation"]) else (record["cost_pence"] or 0) + (record["parts_cost_pence"] or 0) + record["travel_cost_pence"] + unit_records.cost(record["operation"])
             issues.setdefault(row["unit"], []).append(record | {"attachments": attachments.get(row["id"], [])})
         return [{"id": row["id"], "revision": row["revision"], "details": json.loads(row["details"]), "photo":photos.get(row["id"]),
                  "issues": issues.get(row["id"], [])}
@@ -382,6 +384,15 @@ def save_issue(database, unit_id, issue_id, values):
     priority = values.get("priority", "medium")
     if priority not in ("low", "medium", "high", "urgent"):
         raise ValueError("Choose a valid priority.")
+    if issue_id and "operation" not in values:
+        with closing(sqlite3.connect(database)) as operation_db:
+            old_operation = operation_db.execute("SELECT operation FROM maintenance_issues WHERE id=? AND unit=?", (issue_id, unit_id)).fetchone()
+            operation = json.loads(old_operation[0]) if old_operation and old_operation[0] else None
+    else:
+        operation = unit_records.normalize(values.get("operation"))
+    if operation and operation['type'] == 'closing' and (values.get('parts') or values.get('parts_cost') or values.get('parts_used')):
+        raise ValueError('Closing records do not have an assets list.')
+    operation_json = json.dumps(operation) if operation else None
     cost_pence = money_pence(values.get("cost", ""))
     parts_cost = money_pence(values.get("parts_cost", ""))
     instructions = str(values.get("instructions", "")).strip()
@@ -392,7 +403,7 @@ def save_issue(database, unit_id, issue_id, values):
         parts_json = json.dumps(parts)
         parts_used = ", ".join(part["name"] for part in parts)
         parts_cost = None if not parts or any(part["unit_cost_pence"] is None for part in parts) else sum(part["quantity"] * part["unit_cost_pence"] for part in parts)
-        if (parts_cost or 0) + (cost_pence or 0) > 9007199254740991:
+        if unit_records.cost(operation) + (parts_cost or 0) + (cost_pence or 0) > 9007199254740991:
             raise ValueError("The final cost is too large.")
     old_vat = 0
     if issue_id and "parts_vat_rate" not in values:
@@ -406,7 +417,7 @@ def save_issue(database, unit_id, issue_id, values):
     parts_vat = None if parts_net is None else (parts_net * vat_rate + 5000) // 10000
     if parts_cost is not None:
         parts_cost += parts_vat
-    if (parts_cost or 0) + (cost_pence or 0) > 9007199254740991:
+    if unit_records.cost(operation) + (parts_cost or 0) + (cost_pence or 0) > 9007199254740991:
         raise ValueError("The final cost is too large.")
     raised = valid_date(str(values.get("raised_date", date.today().isoformat())))
     if not raised or len(instructions) > 5000 or (parts_json is None and len(parts_used) > 2000):
@@ -416,7 +427,7 @@ def save_issue(database, unit_id, issue_id, values):
     trip = travel.normalize_trip(values.get("travel"))
     if trip and trip.get('billing_method')=='mileage' and any(leg.get('charge_unit_id') not in (None,unit_id) for leg in trip['legs']):
         raise ValueError('Charge standalone travel to this issue’s unit.')
-    if not issue_id and (parts_cost or 0) + (cost_pence or 0) + travel.trip_cost(trip) > 9007199254740991:
+    if not issue_id and unit_records.cost(operation) + (parts_cost or 0) + (cost_pence or 0) + travel.trip_cost(trip) > 9007199254740991:
         raise ValueError("The final cost is too large.")
     trip_json = json.dumps(trip) if trip else None
     extra = tuple(str(values.get(field, "")).strip() for field in ("contractor", "contractor_contact", "invoice_reference"))
@@ -435,18 +446,18 @@ def save_issue(database, unit_id, issue_id, values):
             route_cost = db.execute('''SELECT COALESCE(SUM(c.cost_pence),0),COUNT(*) FROM maintenance_route_charges c
                 JOIN maintenance_route_trips t ON t.id=c.trip WHERE c.issue=? AND t.active=1''',(issue_id,)).fetchone()
             effective_travel=0 if trip and trip.get('billing_method')=='saved_route' and not trip['enabled'] else route_cost[0] if route_cost[1] else travel.trip_cost(trip)
-            if (parts_cost or 0)+(cost_pence or 0)+effective_travel > 9007199254740991:
+            if unit_records.cost(operation)+(parts_cost or 0)+(cost_pence or 0)+effective_travel > 9007199254740991:
                 raise ValueError('The final cost is too large.')
         names,contact_ids=assignees.resolve(db,names,values.get("assignee_contact_ids"),previous)
         assigned="; ".join(names)
-        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json,json.dumps(names),json.dumps(contact_ids),parts_net,vat_rate,parts_vat)
+        fields = (description, assigned, status, planned, solved, priority, cost_pence, *extra, instructions, raised, parts_used, parts_cost, parts_json, trip_json,json.dumps(names),json.dumps(contact_ids),parts_net,vat_rate,parts_vat,operation_json)
         if issue_id:
             revision = values.get("revision")
             if not isinstance(revision, int):
                 raise ValueError("Reload the issue before saving.")
             changed = db.execute("""
                 UPDATE maintenance_issues SET description=?, assigned_to=?, status=?, planned_date=?,
-                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, travel=?, assignees=?, assignee_contact_ids=?, parts_net_cost_pence=?, parts_vat_rate_bp=?, parts_vat_pence=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
+                    solved_date=?, priority=?, cost_pence=?, contractor=?, contractor_contact=?, invoice_reference=?, instructions=?, raised_date=?, parts_used=?, parts_cost_pence=?, parts=?, travel=?, assignees=?, assignee_contact_ids=?, parts_net_cost_pence=?, parts_vat_rate_bp=?, parts_vat_pence=?, operation=?, revision=revision+1 WHERE id=? AND unit=? AND revision=?
             """, (*fields, issue_id, unit_id, revision)).rowcount
             if not changed:
                 return False
@@ -458,8 +469,8 @@ def save_issue(database, unit_id, issue_id, values):
                 raise ValueError("Reload the page before adding an issue.") from None
             db.execute("""
                 INSERT INTO maintenance_issues(unit, description, assigned_to, status, planned_date,
-                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, travel, assignees, assignee_contact_ids, parts_net_cost_pence, parts_vat_rate_bp, parts_vat_pence, request_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    solved_date, priority, cost_pence, contractor, contractor_contact, invoice_reference, instructions, raised_date, parts_used, parts_cost_pence, parts, travel, assignees, assignee_contact_ids, parts_net_cost_pence, parts_vat_rate_bp, parts_vat_pence, operation, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(request_id) DO NOTHING
             """, (unit_id, *fields, request_id))
             issue_id = db.execute("SELECT id FROM maintenance_issues WHERE request_id=?", (request_id,)).fetchone()[0]

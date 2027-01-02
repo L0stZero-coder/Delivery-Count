@@ -67,7 +67,7 @@ function updateDateFields() {
     if (solved && !el('issue-solved').value) el('issue-solved').value = new Date().toLocaleDateString('sv-SE');
 }
 
-function openIssue(unit = null, issue = null) {
+function openIssue(unit = null, issue = null, recordKind = null) {
     if (saving) return;
     window.InvoiceReader?.reset();
     editing = {unit, issue, requestId: makeRequestId()};
@@ -136,7 +136,9 @@ function openIssue(unit = null, issue = null) {
     el('issue-message').textContent = '';
     updateDateFields();
     el('issue-dialog').showModal();
+    window.UnitRecords?.opened(issue,recordKind);
     window.MultiIssue?.opened(unit,issue);
+    window.UnitRecords?.refresh();
 }
 
 // getRandomValues works when the tracker is opened over local-network HTTP.
@@ -317,7 +319,7 @@ function renderUnits() {
             const item = document.createElement('li');
             const heading = textElement('div','','unit-history-heading');
             heading.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
-            heading.append(textElement('span','Issue #' + issue.id,'repair-reference'));
+            heading.append(textElement('span',(issue.operation ? UnitOperations.titles[issue.operation.type]+' #' : 'Issue #') + issue.id,'repair-reference'));
             heading.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
             if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
@@ -341,7 +343,7 @@ function renderUnits() {
             item.append(metadata);
             if (issueTravel(issue)) item.append(travelDetails(issueTravel(issue)));
             for (const charge of issue.route_charges || []) item.append(routeChargeDetails(charge,issue.travel?.billing_method!=='saved_route' || issue.travel.enabled));
-            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
+            if (issue.operation || issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 item.append(textElement('div', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
             }
@@ -410,6 +412,7 @@ async function loadUnits(auto = false) {
 
 function issuePayload() {
     return {
+            operation: window.UnitRecords?.payload() ?? null,
             priority: el('issue-priority').value,
             cost: el('issue-cost').value,
             contractor: el('issue-contractor').value,
@@ -722,11 +725,11 @@ function renderRepairs(resolved) {
             const content = textElement('div', '', 'repair-issue-content');
             const heading = textElement('div', '', 'repair-issue-heading');
             heading.append(selectionBox(selectedIssues, issue.id, 'Select issue ' + issue.id));
-            heading.append(textElement('span','Issue #' + issue.id,'repair-reference'));
+            heading.append(textElement('span',(issue.operation ? UnitOperations.titles[issue.operation.type]+' #' : 'Issue #') + issue.id,'repair-reference'));
             heading.append(textElement('span', states[issue.status], 'delivery-tag tag-' + issue.status));
             heading.append(textElement('span', priorities[issue.priority], 'delivery-tag priority-' + issue.priority));
             if (isOverdue(issue)) heading.append(textElement('span', 'Overdue', 'delivery-tag tag-delayed'));
-            const button = textElement('button', 'Update issue', 'secondary issue-edit');
+            const button = textElement('button', issue.operation?'Update record':'Update issue', 'secondary issue-edit');
             button.type = 'button';
             button.addEventListener('click', () => openIssue(unit, issue));
             heading.append(button);
@@ -751,7 +754,7 @@ function renderRepairs(resolved) {
             content.append(info);
             if (issueTravel(issue)) content.append(travelDetails(issueTravel(issue)));
             for (const charge of issue.route_charges || []) content.append(routeChargeDetails(charge,issue.travel?.billing_method!=='saved_route' || issue.travel.enabled));
-            if (issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
+            if (issue.operation || issue.contractor || issue.contractor_contact || issue.cost_pence != null || issue.parts_used || issue.parts_cost_pence != null || issue.travel) {
                 content.append(textElement('p', [issue.contractor, issue.contractor_contact,
                     issueCostText(issue)].filter(Boolean).join(' · '), 'issue-meta'));
             }
@@ -1120,7 +1123,7 @@ el('export-issues').addEventListener('click', () => {
     const report = selectedIssues.size
         ? units.flatMap((unit) => unit.issues.filter((issue) => selectedIssues.has(issue.id)).map((issue) => ({unit,issue})))
         : issuesInCurrentView();
-    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts subtotal GBP','Parts VAT %','Parts VAT GBP','Parts cost GBP','Final cost GBP','Instructions','Driver','Travel date','Initial postcode','Destination stops','Final postcode','Total miles','Charge per mile GBP','Travel cost GBP','Travel legs','Legacy diesel GBP per litre','Attachments'];
+    const headings = ['Unit number','Unit name','Manager','GM','Issue','Priority','Status','Who can do it','Raised','Planned resolution','Resolved date','Contractor','Contractor contact','Repair cost GBP','Parts used','Parts subtotal GBP','Parts VAT %','Parts VAT GBP','Parts cost GBP','Final cost GBP','Instructions','Driver','Travel date','Initial postcode','Destination stops','Final postcode','Total miles','Charge per mile GBP','Travel cost GBP','Travel legs','Legacy diesel GBP per litre','Attachments','Record type','Stock value GBP','Design charge GBP','Maintenance hours','Maintenance charge GBP','Previous kiosk type','New kiosk type','Previous kiosk outcome','Buyer','Sale value GBP'];
     downloadCsv('maintenance-issues.csv', headings, report.map(({unit,issue}) => [
         unit.details['Units number'],unit.details['Unit name'],unit.details.Manager,unit.details.GM,
         issue.description,priorities[issue.priority],states[issue.status],issue.assigned_to,issue.raised_date || issue.created_at,issue.planned_date,issue.solved_date,
@@ -1132,6 +1135,7 @@ el('export-issues').addEventListener('click', () => {
         issueTravel(issue) ? tripMiles(issueTravel(issue)) : '', issueTravel(issue)?.rate_per_mile ?? '',
         issue.travel || issue.route_charges?.length ? (issue.travel_cost_pence/100).toFixed(2) : '', [issueTravel(issue) ? travelLegDescription(issueTravel(issue)) : '',...(issue.route_charges || []).map(charge => 'Van trip #' + charge.trip + ': ' + money.format(charge.cost_pence/100)+(issue.travel?.billing_method==='saved_route' && !issue.travel.enabled?' (excluded)':''))].filter(Boolean).join('; '), issueTravel(issue)?.price_per_litre || '',
         issue.attachments.map((file) => file.name).join('; '),
+        issue.operation?UnitOperations.titles[issue.operation.type]:'Issue',issue.operation?.stock_value_pence==null?'':(issue.operation.stock_value_pence/100).toFixed(2),issue.operation?(issue.operation.design_cost_pence/100).toFixed(2):'',issue.operation?issue.operation.maintenance_hours_hundredths/100:'',issue.operation?(issue.operation.maintenance_cost_pence/100).toFixed(2):'',issue.operation?.from_kiosk_type||'',issue.operation?.to_kiosk_type||'',issue.operation?.disposition||'',issue.operation?.buyer||'',issue.operation?.sale_value_pence==null?'':(issue.operation.sale_value_pence/100).toFixed(2),
     ]));
 });
 
@@ -1210,6 +1214,7 @@ function closeUnitPicker() {
 function chooseUnit(unit) {
     const changed = editing.unit?.id !== unit.id;
     editing.unit = unit;
+    window.UnitRecords?.unitChanged(unit,changed);
     if (changed && !window.MultiIssue?.hasMultiple()) {
         const firstStop = el('travel-stops').querySelector('input');
         if (firstStop) firstStop.value = unit.details['Post code'] || '';
@@ -1250,7 +1255,7 @@ function showUnitOptions() {
     el('issue-unit-search').setAttribute('aria-expanded', 'true');
 }
 
-el('record-issue').addEventListener('click', () => openIssue());
+el('record-issue').addEventListener('click', () => el('record-menu').showModal());
 el('issue-unit-search').addEventListener('focus', showUnitOptions);
 el('issue-unit-search').addEventListener('click', showUnitOptions);
 el('issue-unit-search').addEventListener('input', () => {
@@ -1315,7 +1320,7 @@ el('issue-description').addEventListener('keydown', (event) => {
 function addPartRow(part = null) {
     const row = textElement('div', '', 'part-row');
     const fields = [
-        ['Part name', 'part-name', 'text', part?.name || ''],
+        [window.UnitRecords?.kind()?'Asset name':'Part name', 'part-name', 'text', part?.name || ''],
         ['Unit cost (GBP)', 'part-unit-cost', 'number', part?.unit_cost_pence == null ? '' : (part.unit_cost_pence / 100).toFixed(2)],
         ['Qty used', 'part-quantity', 'number', part?.quantity || 1],
     ];
@@ -1383,7 +1388,7 @@ function updateFinalCost() {
     if(hasSavedRouteCharges())el('issue-route-charge-note').textContent=el('include-travel').checked?'Using saved van-trip charges of '+money.format(savedRouteCost()/100)+'. No separate travel charge is added. Edit the trip in Van trips to change its route charges.':'Saved van-trip charges are excluded from this issue total. Enable travel to include them.';
     const travelPence = travelCost();
     const travelIncomplete = el('include-travel').checked && travelPence == null;
-    el('issue-final-cost').textContent = incomplete || travelIncomplete ? 'Not set' : money.format((repair + total + (travelPence || 0) + savedRouteCost()) / 100);
+    el('issue-final-cost').textContent = incomplete || travelIncomplete ? 'Not set' : money.format((repair + total + (travelPence || 0) + savedRouteCost() + (window.UnitRecords?.extraCost() || 0)) / 100);
     el('travel-miles').textContent = travelQuote ? tripMiles(travelQuote).toLocaleString('en-GB', {maximumFractionDigits:3}) + ' miles' : 'Not calculated';
     el('travel-charge').textContent = travelPence == null ? 'Not calculated' : money.format(travelPence / 100);
     el('issue-travel-summary').textContent = travelPence == null ? 'Not calculated'
@@ -1407,9 +1412,9 @@ function partDescription(part) {
 }
 
 function issueCostText(issue) {
-    const values = [];
+    const values = window.UnitRecords?.describe(issue.operation) || [];
     if (issue.cost_pence != null) values.push('Repair ' + money.format(issue.cost_pence / 100));
-    if (issue.parts?.length) values.push('Parts: ' + issue.parts.map(partDescription).join('; '));
+    if (issue.parts?.length) values.push((issue.operation?'Assets: ':'Parts: ') + issue.parts.map(partDescription).join('; '));
     if (issue.parts_vat_pence) values.push('Parts VAT '+(issue.parts_vat_rate_bp/100)+'% '+money.format(issue.parts_vat_pence/100));
     if (issue.parts_cost_pence != null) values.push('Parts cost ' + money.format(issue.parts_cost_pence / 100));
     if (issue.travel || issue.route_charges?.length) values.push('Travel ' + money.format(issue.travel_cost_pence / 100));
